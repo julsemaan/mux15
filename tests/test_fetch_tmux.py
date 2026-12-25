@@ -132,7 +132,10 @@ class FetchTmuxStagingTest(unittest.TestCase):
         self.binaries = binaries
         self.artifacts = tuple(artifacts)
         self.enterContext(patch.object(fetch_tmux, "ARTIFACTS", self.artifacts))
-        self.enterContext(patch("urllib.request.urlopen", side_effect=AssertionError("network forbidden")))
+        self.payloads = payloads
+        self.urlopen = self.enterContext(
+            patch("urllib.request.urlopen", side_effect=AssertionError("network forbidden"))
+        )
         self.enterContext(patch("socket.socket", side_effect=AssertionError("network forbidden")))
 
     def _snapshot(self, directory):
@@ -184,6 +187,36 @@ class FetchTmuxStagingTest(unittest.TestCase):
         self.assertEqual(binary.read_bytes(), self.binaries["linux-x86_64"])
         self.assertEqual(self._snapshot(self.release_dir), sources)
 
+    def test_missing_archives_are_downloaded_once_into_the_cache(self):
+        for artifact in self.artifacts:
+            (self.release_dir / artifact.filename).unlink()
+        self.release_dir.rmdir()
+        self.urlopen.side_effect = lambda url, timeout: io.BytesIO(self.payloads[url.rsplit("/", 1)[1]])
+
+        fetch_tmux.fetch(self.root)
+        fetch_tmux.fetch(self.root)
+
+        self.assertEqual(
+            [call.args[0] for call in self.urlopen.call_args_list],
+            [f"{fetch_tmux.DOWNLOAD_BASE}/{artifact.filename}" for artifact in self.artifacts],
+        )
+        self.assertEqual(
+            {path.name: path.read_bytes() for path in self.release_dir.iterdir()}, self.payloads
+        )
+        self.assertEqual((self.vendor / "linux-x86_64/tmux").read_bytes(), self.binaries["linux-x86_64"])
+
+    def test_corrupt_download_is_not_cached(self):
+        path = self.release_dir / self.artifacts[0].filename
+        path.unlink()
+        self.urlopen.side_effect = lambda url, timeout: io.BytesIO(b"corrupt archive")
+
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            fetch_tmux.fetch(self.root)
+
+        self.assertFalse(path.exists())
+        self.assertFalse(self.vendor.exists())
+        self.assertEqual(len(list(self.release_dir.iterdir())), len(self.artifacts) - 1)
+
     def test_failed_bundle_replacement_rolls_back(self):
         fetch_tmux.fetch(self.root)
         (self.vendor / "linux-x86_64/tmux").write_bytes(b"damaged")
@@ -211,7 +244,6 @@ class FetchTmuxStagingTest(unittest.TestCase):
                 path = self.release_dir / artifact.filename
                 original = path.read_bytes()
                 for kind, message in (
-                    ("missing", "Missing archive"),
                     ("corrupt", "SHA-256 mismatch"),
                     ("directory", "must be a regular file"),
                     ("symlink", "must not be a symlink"),
@@ -237,7 +269,7 @@ class FetchTmuxStagingTest(unittest.TestCase):
                         self.assertEqual(self.vendor.exists(), staged)
                         if kind == "directory":
                             path.rmdir()
-                        elif kind != "missing":
+                        else:
                             path.unlink()
                         path.write_bytes(original)
 

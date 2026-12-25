@@ -189,9 +189,9 @@ docker run --rm -v "$PWD:/src:ro" debian:stable-slim sh -c 'apt-get update -qq &
 
 ## Vendored tmux
 
-We bundle tmux `next-3.9`, build `20261212-264e7494`, from [tmux-builds preview](https://github.com/tmux/tmux-builds/releases/tag/preview). The four platform archives and `LICENSES.tar.gz` are committed under `release-assets/` so builds do not depend on the rolling upstream release. `make fetch-tmux` verifies their pinned hashes and stages them locally into the ignored `letee/_vendor/tmux/`. Missing or invalid archives fail without downloads or changes to source archives.
+We bundle tmux `next-3.9`, build `20261212-264e7494`, from [tmux-builds preview](https://github.com/tmux/tmux-builds/releases/tag/preview). Upstream's rolling release no longer has this build, so we host the four platform archives and `LICENSES.tar.gz` ourselves, at `DOWNLOAD_BASE` in `tools/fetch_tmux.py`. `make fetch-tmux` downloads missing archives into the ignored `release-assets/` cache, verifies their pinned hashes and stages them into the ignored `letee/_vendor/tmux/`. A cached archive that fails its hash check is an error. Delete it to download it again.
 
-To update manually, replace all five archives, update the build and SHA-256 pins in `tools/fetch_tmux.py`, adjust the `.gitignore` allowlist, and update the tmux build text in `.github/workflows/build-publish.yaml` together. Remove the previous platform archives from Git. Keep the release attachment paths unchanged.
+To update, attach the five new archives to a GitHub release. Then update `DOWNLOAD_BASE`, the build and the SHA-256 pins in `tools/fetch_tmux.py`, and the tmux build text in `.github/workflows/build-publish.yaml`. Each release attaches the archives from the cache.
 
 Validate with:
 

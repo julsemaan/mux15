@@ -49,7 +49,7 @@ def verify(checkout: Path, marker: str, version: str) -> None:
             for artifact in fetcher["ARTIFACTS"]
         }
         # Checks all four executable binaries, exact license bytes and provenance,
-        # verifying the committed archive hashes before comparing their contents.
+        # verifying the cached archive hashes before comparing their contents.
         assert fetcher["_vendor_matches"](
             package / "_vendor/tmux", archives, fetcher["ARTIFACTS"]
         ), "installed tmux assets differ from the pinned archives"
@@ -83,6 +83,8 @@ def main() -> None:
     helper = Path(__file__).resolve()
     real_curl = shutil.which("curl")
     assert real_curl
+    # Fill the archive cache that verify() compares installed bundles against.
+    subprocess.run([sys.executable, str(checkout / "tools/fetch_tmux.py")], check=True)
     with tempfile.TemporaryDirectory(prefix="letee-installer-ci-") as temporary:
         work = Path(temporary)
         version = subprocess.check_output(

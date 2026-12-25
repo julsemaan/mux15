@@ -1,4 +1,4 @@
-"""Stage letee's pinned tmux binaries from committed local archives."""
+"""Stage letee's pinned tmux binaries, downloading archives missing from the local cache."""
 
 from __future__ import annotations
 
@@ -12,11 +12,14 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import urllib.request
 
 TMUX_VERSION = "next-3.9"         # what `tmux -V` reports after "tmux "
 TMUX_BUILD = "20261212-264e7494"  # version part of the asset file names
 RELEASE_TAG = "preview"           # for a stable release: TMUX_BUILD = TMUX_VERSION, RELEASE_TAG = f"v{TMUX_VERSION}"
 UPSTREAM_REPOSITORY = "https://github.com/tmux/tmux-builds"
+# Upstream's rolling preview release dropped this build, so we host the archives.
+DOWNLOAD_BASE = "https://github.com/julsemaan/letee/releases/download/v0.4.4"
 RELEASE_URL = f"{UPSTREAM_REPOSITORY}/releases/tag/{RELEASE_TAG}"
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROVENANCE_FILENAME = "provenance.json"
@@ -64,7 +67,7 @@ ARTIFACTS = BINARY_ARTIFACTS + (LICENSE_ARTIFACT,)
 
 
 class ChecksumMismatch(ValueError):
-    """A local archive does not match its pinned digest."""
+    """An archive does not match its pinned digest."""
 
 
 def _is_regular(path: Path) -> bool:
@@ -129,6 +132,19 @@ def verify_sha256(path: Path, expected: str) -> None:
         raise ChecksumMismatch(
             f"SHA-256 mismatch for {path.name}: expected {expected}, got {actual}"
         )
+
+
+def _download(artifact: Artifact, destination: Path) -> None:
+    """Download an archive, moving it into the cache only once its pin matches."""
+    with tempfile.TemporaryDirectory(prefix=".download-", dir=destination.parent) as temporary_dir:
+        partial = Path(temporary_dir) / artifact.filename
+        with (
+            urllib.request.urlopen(f"{DOWNLOAD_BASE}/{artifact.filename}", timeout=60) as response,
+            partial.open("wb") as output,
+        ):
+            shutil.copyfileobj(response, output)
+        verify_sha256(partial, artifact.sha256)
+        os.replace(partial, destination)
 
 
 def _member_name(name: str) -> str:
@@ -277,12 +293,15 @@ def fetch(root: Path = PROJECT_ROOT) -> None:
     root = Path(root)
     release_dir = root / "release-assets"
     vendor_root = root / "letee" / "_vendor" / "tmux"
-    _require_directory(release_dir, "release-assets directory")
+    _ensure_directory(release_dir, "release-assets directory")
     archives = tuple(ARTIFACTS)
     archive_paths = {artifact.filename: release_dir / artifact.filename for artifact in archives}
 
     for artifact in archives:
-        verify_sha256(archive_paths[artifact.filename], artifact.sha256)
+        path = archive_paths[artifact.filename]
+        if not os.path.lexists(path):
+            _download(artifact, path)
+        verify_sha256(path, artifact.sha256)
 
     _ensure_directory(vendor_root.parent, "vendor parent directory")
     if _vendor_matches(vendor_root, archive_paths, archives):

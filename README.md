@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/julsemaan/letee/main/logo.png" alt="letee logo" width="280">
-</p>
-
 <h1 align="center">letee</h1>
 
 <p align="center">
