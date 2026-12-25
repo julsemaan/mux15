@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const SCHEMA_VERSION = "agent-status/v1alpha1";
+export const SCHEMA_VERSION = "mux15/v1alpha1";
 export const HEARTBEAT_INTERVAL_MS = 20_000;
-const OWNERS = Symbol.for("agent-status.opencode-plugin.owners");
+const OWNERS = Symbol.for("mux15.opencode-plugin.owners");
 
 export function nowUtc() { return new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); }
 
@@ -15,9 +15,9 @@ function expandHome(value, homeDir) {
 }
 
 export function getStatusDir(env = process.env, homeDir = os.homedir()) {
-  if (env.AGENT_STATUS_DIR) return path.resolve(expandHome(env.AGENT_STATUS_DIR, homeDir));
-  if (env.XDG_STATE_HOME) return path.resolve(expandHome(env.XDG_STATE_HOME, homeDir), "agent-status");
-  return path.resolve(homeDir, ".local", "state", "agent-status");
+  if (env.MUX15_AGENTS_DIR) return path.resolve(expandHome(env.MUX15_AGENTS_DIR, homeDir));
+  if (env.XDG_STATE_HOME) return path.resolve(expandHome(env.XDG_STATE_HOME, homeDir), "mux15", "agents");
+  return path.resolve(homeDir, ".local", "state", "mux15", "agents");
 }
 
 export function sanitizeAgentId(value) {
@@ -72,7 +72,7 @@ function owners() {
   return globalThis[OWNERS];
 }
 
-export async function AgentStatusPlugin({ client, directory, project } = {}) {
+export async function Mux15Plugin({ client, directory, project } = {}) {
   const owner = crypto.randomUUID();
   const sessions = new Map();
   const statusDir = getStatusDir();
@@ -229,4 +229,4 @@ export async function AgentStatusPlugin({ client, directory, project } = {}) {
   return { event, dispose, "chat.message": chatMessage, "tool.execute.before": toolBefore, "tool.execute.after": toolAfter };
 }
 
-export default { id: "agent-status", server: AgentStatusPlugin };
+export default { id: "mux15", server: Mux15Plugin };

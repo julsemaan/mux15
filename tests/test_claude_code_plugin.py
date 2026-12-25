@@ -1,7 +1,5 @@
-import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import time
@@ -9,12 +7,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import agent_status
+from mux15 import agent_emitter as emitter
+from mux15 import agent_records, agents
 
-ROOT = Path(__file__).parents[1]
-SPEC = importlib.util.spec_from_file_location("claude_emitter", ROOT / "codex-plugin" / "emitter.py")
-emitter = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(emitter)
+from .plugin_fixtures import PLUGIN, ROOT, run_hook
 
 
 class ClaudeCodePluginTests(unittest.TestCase):
@@ -31,43 +27,22 @@ class ClaudeCodePluginTests(unittest.TestCase):
     def state(self, data):
         return emitter.SessionState("claude-code-" + "a" * 32, 123, data, host="claude-code")
 
-    def test_manifests_package_hooks_only_from_repository_root(self):
-        manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+    def test_marketplace_points_at_the_plugin(self):
+        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
         marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
-        package = json.loads((ROOT / "package.json").read_text())
-        codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())
+        plugin = marketplace["plugins"][0]
+        self.assertEqual(f'{plugin["name"]}@{marketplace["name"]}', agents.PLUGIN)
+        self.assertEqual(manifest["name"], plugin["name"])
+        self.assertEqual((ROOT / plugin["source"]).resolve(), PLUGIN)
 
-        self.assertEqual(manifest["name"], "agent-status")
-        self.assertEqual(manifest["version"], package["version"])
-        self.assertEqual(manifest["version"], codex["version"])
-        self.assertEqual(marketplace["name"], "agent-status")
-        self.assertEqual(marketplace["plugins"][0]["source"], "./")
-        self.assertNotIn("mcpServers", manifest)
-        self.assertNotIn("commands", manifest)
-        self.assertTrue((ROOT / "hooks" / "hooks.json").exists())
-
-    def run_stop_hook(self, base, entrypoint):
-        """Run the packaged Stop hook as Claude Code would; return the number of queued events."""
-        plugin_root = base / "plugin root with spaces"
-        (plugin_root / "codex-plugin").mkdir(parents=True)
-        shutil.copy2(ROOT / "codex-plugin" / "emitter.py", plugin_root / "codex-plugin")
-        shutil.copy2(ROOT / "agent_status.py", plugin_root)
-        plugin_data = base / "plugin data with spaces"
-        hook = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root), "CLAUDE_PLUGIN_DATA": str(plugin_data),
-               "CLAUDE_CODE_ENTRYPOINT": entrypoint}
-        result = subprocess.run(hook["command"], shell=True, input=json.dumps(self.event("Stop")), text=True,
-                                capture_output=True, env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return len(list(emitter.control_dir(plugin_data, "claude/session").glob("events/*.json")))
-
-    def test_claude_environment_and_spaced_paths(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(self.run_stop_hook(Path(tmp), "cli"), 1)
-
-    def test_sdk_embedded_hook_queues_nothing(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(self.run_stop_hook(Path(tmp), "sdk-ts"), 0)
+    def test_hook_queues_event_except_inside_the_agent_sdk(self):
+        for entrypoint, queued in (("cli", 1), ("sdk-ts", 0)):
+            with self.subTest(entrypoint=entrypoint), tempfile.TemporaryDirectory() as tmp:
+                result, events = run_hook(Path(tmp), self.event("Stop"), {
+                    "CLAUDE_PLUGIN_ROOT": str(PLUGIN), "CLAUDE_CODE_ENTRYPOINT": entrypoint,
+                })
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len(events), queued)
 
     def test_is_sdk_embedded(self):
         for entrypoint, expected in (("sdk-ts", True), ("sdk-py", True), ("cli", False)):
@@ -76,12 +51,6 @@ class ClaudeCodePluginTests(unittest.TestCase):
                 self.assertEqual(emitter.is_sdk_embedded(env, "claude-code"), expected)
         self.assertFalse(emitter.is_sdk_embedded({}, "claude-code"))
         self.assertFalse(emitter.is_sdk_embedded({"CLAUDE_CODE_ENTRYPOINT": "sdk-ts"}, "codex"))
-
-    def test_claude_data_dir_falls_back_to_plugin_root(self):
-        env = {"CLAUDE_PLUGIN_ROOT": "/tmp/claude-plugin"}
-        self.assertEqual(emitter.plugin_data_dir(env, "claude-code"), Path("/tmp/claude-plugin/.claude-data"))
-        env["CLAUDE_PLUGIN_DATA"] = "/tmp/claude-data"
-        self.assertEqual(emitter.plugin_data_dir(env, "claude-code"), Path("/tmp/claude-data"))
 
     def test_payload_uses_claude_identity_metadata_and_prompt_id(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,7 +61,7 @@ class ClaudeCodePluginTests(unittest.TestCase):
             self.assertEqual(payload["agent_name"], "claude-code")
             self.assertEqual(payload["task"]["id"], "prompt-1")
             self.assertEqual(payload["x_meta"]["claude_code"]["session_id"], "claude/session")
-            self.assertEqual(agent_status.validate_payload(payload), [])
+            self.assertEqual(agent_records.validate_payload(payload), [])
 
     def test_claude_question_tools_stop_and_goal_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,7 +123,7 @@ class ClaudeCodePluginTests(unittest.TestCase):
             control = emitter.control_dir(data, "claude/session")
             emitter.enqueue_event(control, self.event("SessionStart", source="startup"))
             command = [
-                os.sys.executable, str(ROOT / "codex-plugin" / "emitter.py"), "sidecar",
+                os.sys.executable, "-m", "mux15.agent_emitter", "sidecar",
                 "--host", "claude-code", "--host-pid", str(os.getpid()),
                 "--control-dir", str(control), "--status-dir", str(statuses),
                 "--poll-interval", "0.02", "--heartbeat-interval", "0.05",

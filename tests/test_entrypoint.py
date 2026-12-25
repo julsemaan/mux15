@@ -47,6 +47,16 @@ assert 'tomlkit' not in sys.modules
             self.assertEqual(path.parent, Path(directory))
             self.assertEqual(path.stat().st_mode & 0o777, 0o700)
 
+    def test_agent_hook_avoids_full_cli_and_configuration_imports(self):
+        script = """
+import io, sys
+from mux15 import entrypoint
+sys.stdin = io.StringIO('{}')
+assert entrypoint.run_cli(['agent-hook', '--host-pid', '1']) == 0
+assert not {'mux15.__main__', 'mux15.config', 'tomlkit'} & set(sys.modules)
+"""
+        subprocess.run([sys.executable, "-c", script], timeout=5, check=True)
+
     def test_prepare_matches_existing_server_identity(self):
         from mux15 import clipboard, entrypoint, paste_paths
         with tempfile.TemporaryDirectory() as directory:

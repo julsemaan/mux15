@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-from pathlib import Path
 import shlex
 import signal
 import subprocess
@@ -19,20 +18,22 @@ import threading
 import time
 
 from . import diagnostics, tmux
+from .agent_records import AGENT_STALE_SECONDS, AGENTS_DIR_ENV, AGENTS_SUBDIR, SCHEMA_VERSION, TASK_STATES, agents_dir
 from .config import load_experimental_native_codex, load_hosts, load_persistent_ssh, load_timing
 from .names import SESSION_ID_RE, PaneTarget, Target, validate_host
 from . import sessions
+from .state import STATE_HOME_DEFAULT, STATE_NAME
 from .sessions import _inner_server_env, server_argv, shell_join, ssh_command
 
 
 # After the legacy colon header: TAB session_id:window_index:pane_index
 # :osc7501:program_name:program_state TAB window_name. The final name is unescaped and may contain tabs and colons.
 PANES_FORMAT = "#{session_name}:#{window_id}:#{pane_id}:#{window_bell_flag}:#{window_flags}:#{pane_active}:#{window_active}:#{socket_path}\t#{session_id}:#{window_index}:#{pane_index}:osc7501:#{pane_program_name}:#{pane_program_state}\t#{window_name}"
-REMOTE_SEPARATOR = "__MUX15_AGENT_STATUS__"
+REMOTE_SEPARATOR = "__MUX15_AGENTS__"
 # Remote record read/parse errors are aggregated in allowlisted counters.
 # Exception text, filenames, and record contents never enter the summary.
-_REMOTE_READER = """import glob,json,os,pathlib
-root=os.environ.get('AGENT_STATUS_DIR') or str(pathlib.Path(os.environ.get('XDG_STATE_HOME', '~/.local/state')).expanduser() / 'agent-status')
+_REMOTE_READER = f"""import glob,json,os
+root=os.path.expanduser(os.environ.get('{AGENTS_DIR_ENV}') or (os.environ.get('XDG_STATE_HOME') or '{STATE_HOME_DEFAULT}')+'/{STATE_NAME}/{AGENTS_SUBDIR}')
 files=loaded=failed=0
 for path in sorted(glob.glob(os.path.join(root,'*.json'))):
  files+=1
@@ -43,7 +44,7 @@ for path in sorted(glob.glob(os.path.join(root,'*.json'))):
   loaded+=1
  except Exception:
   failed+=1
-print(json.dumps({'_mux15_discovery':{'file_count':min(files,1048576),'loaded_count':min(loaded,1048576),'failed_count':min(failed,1048576)}}))
+print(json.dumps({{'_mux15_discovery':{{'file_count':min(files,1048576),'loaded_count':min(loaded,1048576),'failed_count':min(failed,1048576)}}}}))
 """
 
 
@@ -63,11 +64,7 @@ _DIAGNOSTIC_TRAILERS = re.compile(
     rb'(?:\{"_mux15_discovery": \{"file_count": [0-9]{1,7}, "loaded_count": [0-9]{1,7}, "failed_count": [0-9]{1,7}\}\}\n'
     rb'|\{"_mux15_reader_exit": [0-9]{1,3}\}\n){1,2}$'
 )
-AGENT_STALE_SECONDS = 60
-SUPPORTED_TASK_STATES = {
-    "working", "submitted", "input-required", "auth-required", "failed",
-    "rejected", "completed", "canceled",
-}
+SUPPORTED_TASK_STATES = TASK_STATES - {"unknown"}
 MAX_REMOTE_OUTPUT = 1024 * 1024
 LOCAL_POLL_INTERVAL = 0.5
 SUCCESS_POLL_INTERVAL = 10
@@ -244,14 +241,6 @@ def _parse_source_snapshot(text: str, *, kind: str, host: str | None = None, req
     return SourceSnapshot(True, tuple(sessions), frozenset(bells), panes=tuple(panes), agents=tuple(native), focused_panes=frozenset(focused_panes), request_id=request_id)
 
 
-def _status_dir() -> Path:
-    if value := os.environ.get("AGENT_STATUS_DIR"):
-        return Path(value).expanduser()
-    if value := os.environ.get("XDG_STATE_HOME"):
-        return Path(value).expanduser() / "agent-status"
-    return Path.home() / ".local/state/agent-status"
-
-
 def _parse_timestamp(value: object) -> datetime:
     timestamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if timestamp.tzinfo is None:
@@ -274,7 +263,7 @@ def _parse_agent(
     if not isinstance(payload, dict):
         return reject("invalid_payload")
     runtime, meta = payload.get("runtime"), payload.get("x_meta")
-    if payload.get("schema_version") != "agent-status/v1alpha1":
+    if payload.get("schema_version") != SCHEMA_VERSION:
         return reject("unsupported_schema")
     if not isinstance(runtime, dict) or runtime.get("lifecycle") != "running" or not isinstance(meta, dict):
         return reject("invalid_runtime")
@@ -334,7 +323,7 @@ def _read_agents(panes: tuple[PaneTarget, ...], records: Iterable[object], now: 
 def _read_local_agents(panes: tuple[PaneTarget, ...], *, request_id: str | None = None) -> tuple[AgentEntry, ...]:
     records: list[object] = []
     try:
-        paths = sorted(_status_dir().glob("*.json"))
+        paths = sorted(agents_dir().glob("*.json"))
     except OSError as error:
         diagnostics.error(handling="fallback", operation="discovery.local_agents", request_id=request_id, error_type=type(error).__name__, reason="directory_read")
         return ()

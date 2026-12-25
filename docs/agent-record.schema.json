@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.com/schema/agent-status-v1alpha1.schema.json",
-  "title": "agent-status/v1alpha1",
+  "$id": "https://raw.githubusercontent.com/julsemaan/mux15/main/docs/agent-record.schema.json",
+  "title": "mux15/v1alpha1",
   "type": "object",
   "required": ["schema_version", "agent_id", "agent_name", "runtime"],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "agent-status/v1alpha1"
+      "const": "mux15/v1alpha1"
     },
     "agent_id": {
       "type": "string",

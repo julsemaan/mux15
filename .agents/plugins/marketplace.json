@@ -1,14 +1,14 @@
 {
-  "name": "agent-status",
+  "name": "mux15",
   "interface": {
-    "displayName": "agent-status"
+    "displayName": "mux15"
   },
   "plugins": [
     {
-      "name": "agent-status",
+      "name": "mux15",
       "source": {
         "source": "local",
-        "path": "./"
+        "path": "./integrations/plugin"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -1,7 +1,7 @@
 {
-  "name": "agent-status-opencode",
-  "version": "0.1.38",
-  "description": "OpenCode plugin for local agent status snapshots",
+  "name": "mux15-opencode",
+  "version": "0.4.4",
+  "description": "OpenCode plugin that shows OpenCode sessions and their status in mux15",
   "type": "module",
   "main": "index.js",
   "files": [
@@ -14,13 +14,13 @@
   "keywords": [
     "opencode",
     "plugin",
-    "agent-status"
+    "mux15"
   ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/julsemaan/agent-status.git",
-    "directory": "opencode-plugin"
+    "url": "git+https://github.com/julsemaan/mux15.git",
+    "directory": "integrations/opencode"
   },
   "publishConfig": {
     "access": "public",

@@ -1,14 +1,14 @@
 {
-  "name": "agent-status",
+  "name": "mux15",
   "owner": {
     "name": "Julien Semaan"
   },
   "plugins": [
     {
-      "name": "agent-status",
-      "source": "./",
-      "description": "Publish Claude Code session state for local agent-status monitoring.",
-      "version": "0.1.38"
+      "name": "mux15",
+      "source": "./integrations/plugin",
+      "description": "Show Claude Code sessions and their status in mux15.",
+      "version": "0.4.4"
     }
   ]
 }

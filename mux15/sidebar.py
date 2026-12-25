@@ -139,7 +139,7 @@ class Entry:
     task_status_timestamp: datetime | None = None
 
 
-_EMPTY_AGENTS = [Entry("No active agents", "empty"), Entry("Detected via agent-status plugin", "hint")]
+_EMPTY_AGENTS = [Entry("No active agents", "empty"), Entry("Detected via mux15 plugin", "hint")]
 
 
 @dataclass(frozen=True)

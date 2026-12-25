@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import AgentStatusPlugin, {
+import Mux15Plugin, {
   HEARTBEAT_INTERVAL_MS,
   buildStatusPath,
   buildTempPath,
@@ -15,7 +15,7 @@ import AgentStatusPlugin, {
   writeStatusFile,
 } from "../index.js";
 
-function tempDir() { return fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-opencode-")); }
+function tempDir() { return fs.mkdtempSync(path.join(os.tmpdir(), "mux15-opencode-")); }
 function readOnly(dir) {
   const files = fs.readdirSync(dir).filter(file => file.endsWith(".json"));
   assert.equal(files.length, 1);
@@ -23,9 +23,9 @@ function readOnly(dir) {
 }
 async function harness({ messages = [], directory = "/work/tree" } = {}) {
   const dir = tempDir();
-  const old = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = dir;
-  const plugin = await AgentStatusPlugin.server({
+  const old = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = dir;
+  const plugin = await Mux15Plugin.server({
     directory,
     project: { id: "project-1" },
     client: { session: { messages: async () => ({ data: messages }) } },
@@ -35,18 +35,18 @@ async function harness({ messages = [], directory = "/work/tree" } = {}) {
     hooks: plugin,
     async event(type, properties) { await plugin.event({ event: { type, properties } }); },
     restore() {
-      if (old === undefined) delete process.env.AGENT_STATUS_DIR;
-      else process.env.AGENT_STATUS_DIR = old;
+      if (old === undefined) delete process.env.MUX15_AGENTS_DIR;
+      else process.env.MUX15_AGENTS_DIR = old;
     },
   };
 }
 
 test("directory resolution, ID sanitization, and unique random names", () => {
-  assert.equal(getStatusDir({ AGENT_STATUS_DIR: "~/custom" }, "/home/me"), "/home/me/custom");
-  assert.equal(getStatusDir({ XDG_STATE_HOME: "/state" }, "/home/me"), "/state/agent-status");
-  assert.equal(getStatusDir({}, "/home/me"), "/home/me/.local/state/agent-status");
+  assert.equal(getStatusDir({ MUX15_AGENTS_DIR: "~/custom" }, "/home/me"), "/home/me/custom");
+  assert.equal(getStatusDir({ XDG_STATE_HOME: "/state" }, "/home/me"), "/state/mux15/agents");
+  assert.equal(getStatusDir({}, "/home/me"), "/home/me/.local/state/mux15/agents");
   assert.equal(sanitizeAgentId("open code / one"), "open-code-one");
-  assert.equal(buildStatusPath("x / y", { AGENT_STATUS_DIR: "/tmp/s" }), "/tmp/s/x-y.json");
+  assert.equal(buildStatusPath("x / y", { MUX15_AGENTS_DIR: "/tmp/s" }), "/tmp/s/x-y.json");
   const ids = new Set(Array.from({ length: 10 }, () => createAgentId()));
   assert.equal(ids.size, 10);
   for (const id of ids) assert.match(id, /^opencode-[0-9a-f-]+$/);
@@ -97,7 +97,7 @@ test("session lifecycle keeps first goal and clears task on idle", async () => {
   try {
     await h.event("session.created", { info: { id: "s1" } });
     let record = readOnly(h.dir);
-    assert.equal(record.schema_version, "agent-status/v1alpha1");
+    assert.equal(record.schema_version, "mux15/v1alpha1");
     assert.match(record.agent_id, /^opencode-[0-9a-f-]+$/);
     assert.equal(record.agent_name, "opencode");
     assert.equal(record.runtime.lifecycle, "running");

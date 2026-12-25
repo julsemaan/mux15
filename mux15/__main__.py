@@ -94,7 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     agents_parser = sub.add_parser("agents", help="manage coding agent integrations")
     agents_sub = agents_parser.add_subparsers(dest="agents_action", required=True)
-    agents_sub.add_parser("install", help="install the agent-status plugin into coding agents on PATH")
+    agents_sub.add_parser("install", help="install the mux15 plugin into coding agents on PATH")
+    agents_sub.add_parser("list", help="list the agents reporting on this machine")
+    agents_sub.add_parser("prune", help="delete status files not updated for a day")
     return parser
 
 
@@ -224,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if resurrect.forget() == "failed" else 0
         return 0 if resurrect.save(pane_contents=not args.no_pane_contents) == "saved" else 1
     if args.command == "agents":
-        return agents.install()
+        return {"install": agents.install, "list": agents.list_agents, "prune": agents.prune}[args.agents_action]()
     _configure_server(args.server)
     if args.command == "attachment-exited":
         diagnostics.log(

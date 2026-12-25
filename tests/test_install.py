@@ -191,7 +191,6 @@ class InstallTests(unittest.TestCase):
                 for flag in ("--upgrade", "--force", "--managed-python"):
                     self.assertIn(flag, args)
                 self.assertEqual(args[args.index("--python") + 1], "3.14")
-                self.assertEqual(args[args.index("--with-executables-from") + 1], "agent-status")
                 self.assertEqual(args[-1], package)
                 self.assertEqual(len(self.events("curl")), 1)
                 self.assert_cleaned()
@@ -245,38 +244,35 @@ class InstallTests(unittest.TestCase):
         self.bin.mkdir()
         foreign = self.root / "foreign"
         foreign.write_text("foreign executable")
-        for command in ("mux15", "agent-status"):
-            for kind in ("file", "symlink", "dangling"):
-                with self.subTest(command=command, kind=kind):
-                    self.log.unlink(missing_ok=True)
-                    target = self.bin / command
-                    if kind == "file":
-                        target.write_text("foreign executable")
-                    else:
-                        target.symlink_to(foreign if kind == "symlink" else self.root / "missing")
-                    for args in ((), ("--branch", "main")):
-                        result = self.run_installer(*args)
-                        self.assertNotEqual(result.returncode, 0)
-                        self.assertEqual(self.events(), [])
-                        self.assertTrue(target.is_symlink() if kind != "file" else target.is_file())
-                        self.assertEqual(foreign.read_text(), "foreign executable")
-                    target.unlink()
-                    self.assert_cleaned()
+        for kind in ("file", "symlink", "dangling"):
+            with self.subTest(kind=kind):
+                self.log.unlink(missing_ok=True)
+                target = self.bin / "mux15"
+                if kind == "file":
+                    target.write_text("foreign executable")
+                else:
+                    target.symlink_to(foreign if kind == "symlink" else self.root / "missing")
+                for args in ((), ("--branch", "main")):
+                    result = self.run_installer(*args)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(self.events(), [])
+                    self.assertTrue(target.is_symlink() if kind != "file" else target.is_file())
+                    self.assertEqual(foreign.read_text(), "foreign executable")
+                target.unlink()
+                self.assert_cleaned()
 
     def test_uninstall_removes_only_owned_links_without_downloads(self):
         installed = self.data / "mux15"
         installed.mkdir(parents=True)
         self.bin.mkdir()
         (self.bin / "mux15").symlink_to(installed / "tools" / "mux15")
-        foreign = self.root / "foreign"
-        foreign.write_text("keep")
-        (self.bin / "agent-status").symlink_to(foreign)
+        other = self.bin / "other"
+        other.write_text("keep")
         result = self.run_installer("--uninstall")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(installed.exists())
         self.assertFalse((self.bin / "mux15").is_symlink())
-        self.assertEqual((self.bin / "agent-status").resolve(), foreign)
-        self.assertEqual(foreign.read_text(), "keep")
+        self.assertEqual(other.read_text(), "keep")
         self.assertEqual(self.events(), [])
         self.assert_cleaned()
 

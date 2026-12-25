@@ -1,7 +1,7 @@
 {
-  "name": "agent-status-pi",
-  "version": "0.1.38",
-  "description": "Pi extension for local agent status snapshots",
+  "name": "mux15-pi",
+  "version": "0.4.4",
+  "description": "Pi extension that shows Pi sessions and their status in mux15",
   "type": "module",
   "main": "index.js",
   "files": [
@@ -15,13 +15,13 @@
     "pi-package",
     "pi",
     "extension",
-    "agent-status"
+    "mux15"
   ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/julsemaan/agent-status.git",
-    "directory": "pi-extension"
+    "url": "git+https://github.com/julsemaan/mux15.git",
+    "directory": "integrations/pi"
   },
   "publishConfig": {
     "access": "public",

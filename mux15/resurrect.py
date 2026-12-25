@@ -7,7 +7,6 @@ The host-side functions run in-process for local targets and as
 from __future__ import annotations
 
 from contextlib import ExitStack
-import os
 from pathlib import Path
 import queue
 import shlex
@@ -17,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from . import diagnostics, pane_log, sessions
 from .config import file_lock, load_session_restore_pane_contents, load_timing
+from .state import state_dir as mux15_state_dir
 
 if TYPE_CHECKING:
     from .discovery import SessionSnapshot
@@ -31,8 +31,7 @@ _PLACEHOLDER_SESSION = "0"
 
 
 def state_dir() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
-    return Path(base) / "mux15" / "resurrect"
+    return mux15_state_dir() / "resurrect"
 
 
 def scripts_dir() -> Path:

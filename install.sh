@@ -6,11 +6,11 @@
 #   curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --uninstall
 #
 # A pinned uv is downloaded to a temp dir, used once to install mux15, a
-# uv-managed Python and agent-status into MUX15_HOME, then deleted.
+# uv-managed Python into MUX15_HOME, then deleted.
 #
 # Environment:
 #   MUX15_VERSION  pin a published version (cannot combine with --branch)
-#   MUX15_BIN_DIR  where to link mux15 and agent-status (default ~/.local/bin)
+#   MUX15_BIN_DIR  where to link mux15 (default ~/.local/bin)
 #   MUX15_NO_MODIFY_PATH=1  don't add MUX15_BIN_DIR to PATH in your shell config
 
 set -eu
@@ -20,7 +20,7 @@ PYTHON_VERSION=3.14
 
 MUX15_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/mux15"
 BIN_DIR="${MUX15_BIN_DIR:-$HOME/.local/bin}"
-COMMANDS="mux15 agent-status"
+LINK="$BIN_DIR/mux15"
 
 say() {
 	printf 'mux15-install: %s\n' "$*"
@@ -36,28 +36,18 @@ owned() {
 }
 
 uninstall() {
-	for cmd in $COMMANDS; do
-		link="$BIN_DIR/$cmd"
-		if owned "$link"; then
-			rm -f "$link"
-		fi
-	done
+	if owned "$LINK"; then
+		rm -f "$LINK"
+	fi
 	rm -rf "$MUX15_HOME"
 	say "removed mux15 from $MUX15_HOME"
 }
 
 install() {
 	# uv replaces whatever sits at the paths in its receipt on re-runs, so
-	# refuse to touch commands another tool put there.
-	conflict=
-	for cmd in $COMMANDS; do
-		link="$BIN_DIR/$cmd"
-		if { [ -e "$link" ] || [ -L "$link" ]; } && ! owned "$link"; then
-			say "$link was not installed by this script" >&2
-			conflict=1
-		fi
-	done
-	if [ -n "$conflict" ]; then
+	# refuse to touch a mux15 another tool put there.
+	if { [ -e "$LINK" ] || [ -L "$LINK" ]; } && ! owned "$LINK"; then
+		say "$LINK was not installed by this script" >&2
 		say "uninstall the existing mux15 first, then re-run" >&2
 		exit 1
 	fi
@@ -97,7 +87,6 @@ install() {
 	# Recreate even at the same version, including when returning to PyPI.
 	"$tmp/uv/uv" tool install --upgrade --force --managed-python \
 		--python "$PYTHON_VERSION" \
-		--with-executables-from agent-status \
 		"$package"
 	say "to make your coding agents visible in mux15, run: mux15 agents install"
 

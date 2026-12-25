@@ -110,7 +110,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         from mux15.discovery import _read_local_agents
         directory = Mock()
         directory.glob.side_effect = OSError("private directory")
-        with patch("mux15.discovery._status_dir", return_value=directory):
+        with patch("mux15.discovery.agents_dir", return_value=directory):
             self.assertEqual(_read_local_agents((), request_id="request-1"), ())
         error = next(fields for event, fields in self.events if event == "error")
         self.assertEqual(error["reason"], "directory_read")
@@ -244,7 +244,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 
     def test_parse_summary_counts_rejections_without_payloads(self):
         snapshot = _source_result(
-            0, "work:@1:%1:0:-:/private/socket\nbad line\n\n__MUX15_AGENT_STATUS__\nnot json\n{}\n",
+            0, "work:@1:%1:0:-:/private/socket\nbad line\n\n__MUX15_AGENTS__\nnot json\n{}\n",
             "private stderr", kind="ssh", host="dev",
         )
         self.assertTrue(snapshot.available)
@@ -262,7 +262,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
             Path(directory, "broken.json").write_text("private invalid json")
             result = subprocess.run(
                 [sys.executable, "-c", _REMOTE_READER], capture_output=True, text=True,
-                env=dict(os.environ, AGENT_STATUS_DIR=directory), check=True,
+                env=dict(os.environ, MUX15_AGENTS_DIR=directory), check=True,
             )
         records = [json.loads(line) for line in result.stdout.splitlines()]
         summary = records[-1]["_mux15_discovery"]
@@ -345,7 +345,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 
     def test_remote_metadata_is_allowlisted_and_capped(self):
         payload = {"_mux15_discovery": {"file_count": 10**20, "loaded_count": -1, "failed_count": "private", "private": "secret"}}
-        snapshot = _source_result(0, "\n__MUX15_AGENT_STATUS__\n" + json.dumps(payload), "", kind="ssh", host="dev")
+        snapshot = _source_result(0, "\n__MUX15_AGENTS__\n" + json.dumps(payload), "", kind="ssh", host="dev")
         self.assertTrue(snapshot.available)
         fields = next(fields for event, fields in self.events if event == "discovery.source_result")
         self.assertEqual(fields["remote_reader_counts"], {"file_count": 1024 * 1024})
@@ -353,7 +353,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         self.assertNotIn("secret", repr(self.events))
 
     def test_agent_rejection_reasons_are_aggregated_without_identifiers(self):
-        _read_agents((), [None, {}, {"schema_version": "agent-status/v1alpha1"}])
+        _read_agents((), [None, {}, {"schema_version": "mux15/v1alpha1"}])
         fields = next(fields for event, fields in self.events if event == "discovery.agents_parsed")
         self.assertEqual(fields["rejected_count"], 3)
         self.assertEqual(fields["reasons"], {"invalid_payload": 1, "unsupported_schema": 1, "invalid_runtime": 1})
@@ -404,7 +404,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
         from pathlib import Path
         from mux15.discovery import _read_local_agents
         Path(self.directory.name, "status.json").write_text("{}")
-        with patch("mux15.discovery._status_dir", return_value=Path(self.directory.name)), patch.object(Path, "read_text", side_effect=PermissionError("PRIVATE file")):
+        with patch("mux15.discovery.agents_dir", return_value=Path(self.directory.name)), patch.object(Path, "read_text", side_effect=PermissionError("PRIVATE file")):
             _read_local_agents((), request_id="read-1")
         error = next(record for record in self.records() if record["event"] == "error")
         self.assertEqual(error["handling"], "skip")
@@ -413,13 +413,13 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
         self.assertEqual(error["request_id"], "read-1")
 
     def test_missing_remote_reader_is_distinct_and_private(self):
-        snapshot = _source_result(0, "\n__MUX15_AGENT_STATUS__\n", "PRIVATE python missing", kind="ssh", host="dev")
+        snapshot = _source_result(0, "\n__MUX15_AGENTS__\n", "PRIVATE python missing", kind="ssh", host="dev")
         self.assertTrue(snapshot.available)
         error = next(record for record in self.records() if record["event"] == "error")
         self.assertEqual(error["reason"], "remote_reader_missing")
         self.assertEqual(error["handling"], "fallback")
-        _source_result(0, "\n__MUX15_AGENT_STATUS__\n", "", kind="ssh", host="dev")
-        _source_result(0, '\n__MUX15_AGENT_STATUS__\n{"_mux15_discovery": {}}', "PRIVATE stderr", kind="ssh", host="dev")
+        _source_result(0, "\n__MUX15_AGENTS__\n", "", kind="ssh", host="dev")
+        _source_result(0, '\n__MUX15_AGENTS__\n{"_mux15_discovery": {}}', "PRIVATE stderr", kind="ssh", host="dev")
         self.assertEqual(len([r for r in self.records() if r["event"] == "error"]), 1)
 
     def test_idle_state_changes_and_heartbeat_are_not_per_tick(self):
@@ -460,7 +460,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
     def test_invalid_timestamps_are_counted_without_values(self):
         panes = _parse_source_snapshot("work:@1:%1:0:-:/PRIVATE/socket", kind="local").panes
         payload = {
-            "schema_version": "agent-status/v1alpha1", "agent_id": "PRIVATE-id", "agent_name": "PRIVATE-name",
+            "schema_version": "mux15/v1alpha1", "agent_id": "PRIVATE-id", "agent_name": "PRIVATE-name",
             "runtime": {"lifecycle": "running", "updated_at": "PRIVATE-timestamp"},
             "x_meta": {"tmux_socket": "/PRIVATE/socket", "tmux_pane": "%1"},
         }
@@ -645,7 +645,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
 
         def record(agent_id, socket_path="/tmp/a", pane_id="%1", state="working", age="2026-06-20T16:45:00Z"):
             payload = {
-                "schema_version": "agent-status/v1alpha1",
+                "schema_version": "mux15/v1alpha1",
                 "agent_id": agent_id,
                 "agent_name": "pi",
                 "runtime": {"lifecycle": "running", "updated_at": age},
@@ -681,7 +681,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
 
         def record(agent_id, pane_id, timestamp):
             return {
-                "schema_version": "agent-status/v1alpha1",
+                "schema_version": "mux15/v1alpha1",
                 "agent_id": agent_id,
                 "agent_name": "pi",
                 "runtime": {"lifecycle": "running", "updated_at": "2026-06-20T16:45:00Z"},
@@ -711,7 +711,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
             if started_at is not None:
                 runtime["started_at"] = started_at
             return {
-                "schema_version": "agent-status/v1alpha1",
+                "schema_version": "mux15/v1alpha1",
                 "agent_id": agent_id,
                 "agent_name": "pi",
                 "runtime": runtime,
@@ -824,7 +824,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
         pane_line = "work:@1:%2:0:-:/tmp/tmux"
         snapshot = _source_result(
             0,
-            pane_line + "\n__MUX15_AGENT_STATUS__\n",
+            pane_line + "\n__MUX15_AGENTS__\n",
             "sh: python3: not found\n",
             kind="ssh",
             host="dev",
@@ -1886,7 +1886,7 @@ class RemoteTrailerBudgetTest(unittest.TestCase):
     def test_remote_reader_status_distinguishes_missing_python_and_failure(self):
         for code, reason in ((127, "remote_python_missing"), (1, "remote_reader_failed")):
             with self.subTest(code=code), patch("mux15.discovery.diagnostics.error") as error:
-                snapshot = _source_result(0, '\n__MUX15_AGENT_STATUS__\n' + json.dumps({"_mux15_reader_exit": code}), "SECRET raw output", kind="ssh", host="dev")
+                snapshot = _source_result(0, '\n__MUX15_AGENTS__\n' + json.dumps({"_mux15_reader_exit": code}), "SECRET raw output", kind="ssh", host="dev")
                 self.assertTrue(snapshot.available)
                 self.assertEqual(error.call_args.kwargs["reason"], reason)
                 self.assertEqual(error.call_args.kwargs["returncode"], code)

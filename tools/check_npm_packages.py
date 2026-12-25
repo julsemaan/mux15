@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 
-PACKAGES = ["opencode-plugin", "pi-extension"]
+PACKAGES = ["integrations/opencode", "integrations/pi"]
 EXPECTED = {"index.js", "package.json", "README.md", "LICENSE"}
 
 failed = False

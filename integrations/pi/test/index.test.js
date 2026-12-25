@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import agentStatusPiExtension, {
+import mux15PiExtension, {
   HEARTBEAT_INTERVAL_MS,
   SCHEMA_VERSION,
   buildBaseRecord,
@@ -43,9 +43,9 @@ test("parseTmuxEnvironment omits invalid or incomplete pairs", () => {
 });
 
 test("getStatusDir follows standard", () => {
-  assert.equal(getStatusDir({ AGENT_STATUS_DIR: "/tmp/custom" }, "/home/me"), "/tmp/custom");
-  assert.equal(getStatusDir({ XDG_STATE_HOME: "/state" }, "/home/me"), "/state/agent-status");
-  assert.equal(getStatusDir({}, "/home/me"), "/home/me/.local/state/agent-status");
+  assert.equal(getStatusDir({ MUX15_AGENTS_DIR: "/tmp/custom" }, "/home/me"), "/tmp/custom");
+  assert.equal(getStatusDir({ XDG_STATE_HOME: "/state" }, "/home/me"), "/state/mux15/agents");
+  assert.equal(getStatusDir({}, "/home/me"), "/home/me/.local/state/mux15/agents");
 });
 
 test("buildBaseRecord creates minimal valid record", () => {
@@ -98,13 +98,13 @@ test("distinct agent ids map to distinct status paths", () => {
   const second = createSessionAgentId();
   assert.notEqual(first, second);
   assert.notEqual(
-    buildStatusPath(first, { AGENT_STATUS_DIR: "/tmp/x" }, "/home/me"),
-    buildStatusPath(second, { AGENT_STATUS_DIR: "/tmp/x" }, "/home/me"),
+    buildStatusPath(first, { MUX15_AGENTS_DIR: "/tmp/x" }, "/home/me"),
+    buildStatusPath(second, { MUX15_AGENTS_DIR: "/tmp/x" }, "/home/me"),
   );
 });
 
 test("writeStatusFile writes parseable json atomically", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-pi-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-pi-"));
   const filePath = path.join(tmp, "pi-1.json");
   const record = withGoal(buildBaseRecord({ agentId: "pi-1", now: nowUtc() }), {
     summary: "keep intent",
@@ -131,7 +131,7 @@ test("temp path uses random suffix, not pid suffix", () => {
 test("helpers sanitize id and summarize prompt", () => {
   assert.equal(sanitizeAgentId("pi / 123"), "pi-123");
   assert.equal(sanitizeAgentId(""), "pi");
-  assert.equal(buildStatusPath("pi / 123", { AGENT_STATUS_DIR: "/tmp/x" }, "/home/me"), "/tmp/x/pi-123.json");
+  assert.equal(buildStatusPath("pi / 123", { MUX15_AGENTS_DIR: "/tmp/x" }, "/home/me"), "/tmp/x/pi-123.json");
   assert.equal(summarizePrompt("  hello\nworld  "), "hello world");
   assert.match(summarizePrompt("x".repeat(200)), /^x+…$/);
 });
@@ -145,9 +145,9 @@ test("getSessionKey prefers session file", () => {
 });
 
 test("extension session_start writes uuid-based status file", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const pi = {
@@ -157,7 +157,7 @@ test("extension session_start writes uuid-based status file", async () => {
   };
 
   try {
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
     await handlers.get("session_start")?.({ reason: "startup" }, { cwd: "/work/tree" });
 
     const files = fs.readdirSync(tmp);
@@ -174,17 +174,17 @@ test("extension session_start writes uuid-based status file", async () => {
     await handlers.get("session_shutdown")?.({ reason: "quit" }, {});
     assert.deepEqual(fs.readdirSync(tmp), []);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension ignores Pi subagent processes", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-subagent-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-subagent-"));
   const previousSubagent = process.env.PI_SUBAGENT;
-  const previousStatusDir = process.env.AGENT_STATUS_DIR;
+  const previousStatusDir = process.env.MUX15_AGENTS_DIR;
   process.env.PI_SUBAGENT = "1";
-  process.env.AGENT_STATUS_DIR = tmp;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const pi = {
@@ -194,7 +194,7 @@ test("extension ignores Pi subagent processes", async () => {
   };
 
   try {
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
     await handlers.get("session_start")?.({ reason: "startup" }, { cwd: "/work/tree" });
 
     assert.equal(handlers.size, 0);
@@ -202,16 +202,16 @@ test("extension ignores Pi subagent processes", async () => {
   } finally {
     if (previousSubagent === undefined) delete process.env.PI_SUBAGENT;
     else process.env.PI_SUBAGENT = previousSubagent;
-    if (previousStatusDir === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previousStatusDir;
+    if (previousStatusDir === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previousStatusDir;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test("extension ignores duplicate load on same pi instance", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const pi = {
@@ -223,8 +223,8 @@ test("extension ignores duplicate load on same pi instance", async () => {
   };
 
   try {
-    agentStatusPiExtension(pi);
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
+    mux15PiExtension(pi);
 
     for (const list of handlers.values()) assert.equal(list.length, 1);
 
@@ -233,15 +233,15 @@ test("extension ignores duplicate load on same pi instance", async () => {
 
     assert.deepEqual(fs.readdirSync(tmp), []);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension ignores duplicate session across separate pi wrappers", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlersA = new Map();
   const handlersB = new Map();
@@ -253,8 +253,8 @@ test("extension ignores duplicate session across separate pi wrappers", async ()
   };
 
   try {
-    agentStatusPiExtension(piA);
-    agentStatusPiExtension(piB);
+    mux15PiExtension(piA);
+    mux15PiExtension(piB);
 
     await handlersA.get("session_start")?.({ reason: "startup" }, ctx);
     await handlersB.get("session_start")?.({ reason: "startup" }, ctx);
@@ -267,15 +267,15 @@ test("extension ignores duplicate session across separate pi wrappers", async ()
 
     assert.deepEqual(fs.readdirSync(tmp), []);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension session_start switches session ownership and clears goal and task", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const listeners = new Map();
@@ -296,7 +296,7 @@ test("extension session_start switches session ownership and clears goal and tas
   };
 
   try {
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
 
     const firstCtx = {
       cwd: "/work/first",
@@ -329,15 +329,15 @@ test("extension session_start switches session ownership and clears goal and tas
     await handlers.get("session_shutdown")?.({ reason: "quit" }, secondCtx);
     assert.deepEqual(fs.readdirSync(tmp), []);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension agent_settled clears task but keeps goal", async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const pi = {
@@ -347,7 +347,7 @@ test("extension agent_settled clears task but keeps goal", async () => {
   };
 
   try {
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
     const ctx = {
       cwd: "/work/tree",
       sessionManager: { getSessionFile: () => "/tmp/session.jsonl" },
@@ -364,16 +364,16 @@ test("extension agent_settled clears task but keeps goal", async () => {
 
     await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension started_at is fixed per instance across heartbeats, tasks and session switches", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.parse("2026-06-20T16:45:00Z") });
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const handlers = new Map();
   const pi = { on(event, handler) { handlers.set(event, handler); } };
@@ -386,13 +386,13 @@ test("extension started_at is fixed per instance across heartbeats, tasks and se
   const secondCtx = { cwd: "/work/second", sessionManager: { getSessionFile: () => "/tmp/started-second.jsonl" } };
 
   try {
-    agentStatusPiExtension(pi);
+    mux15PiExtension(pi);
     t.mock.timers.tick(5_000);
     await handlers.get("session_start")({ reason: "startup" }, firstCtx);
     assert.equal(readRecord().runtime.started_at, "2026-06-20T16:45:00Z");
 
     t.mock.timers.tick(1_000);
-    await handlers.get("before_agent_start")({ prompt: "do work" }, { ...firstCtx, agentStatusSummarize: () => undefined });
+    await handlers.get("before_agent_start")({ prompt: "do work" }, { ...firstCtx, mux15Summarize: () => undefined });
     t.mock.timers.tick(HEARTBEAT_INTERVAL_MS);
     let record = readRecord();
     assert.equal(record.task.state, "working");
@@ -405,20 +405,20 @@ test("extension started_at is fixed per instance across heartbeats, tasks and se
 
     await handlers.get("session_shutdown")({ reason: "quit" }, secondCtx);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
 
 test("extension instances created later in the same process get later started_at", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-20T16:45:00Z") });
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
-  const previous = process.env.AGENT_STATUS_DIR;
-  process.env.AGENT_STATUS_DIR = tmp;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
 
   const start = async (sessionFile) => {
     const handlers = new Map();
-    agentStatusPiExtension({ on(event, handler) { handlers.set(event, handler); } });
+    mux15PiExtension({ on(event, handler) { handlers.set(event, handler); } });
     const ctx = { cwd: "/work/tree", sessionManager: { getSessionFile: () => sessionFile } };
     return { handlers, ctx };
   };
@@ -439,7 +439,7 @@ test("extension instances created later in the same process get later started_at
     await parent.handlers.get("session_shutdown")({ reason: "quit" }, parent.ctx);
     await child.handlers.get("session_shutdown")({ reason: "quit" }, child.ctx);
   } finally {
-    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
-    else process.env.AGENT_STATUS_DIR = previous;
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
   }
 });

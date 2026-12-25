@@ -1,7 +1,6 @@
-import importlib.util
+import io
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,18 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import agent_status
+from mux15 import agent_emitter as emitter
+from mux15 import agent_records, agents
 
-ROOT = Path(__file__).parents[1]
-SPEC = importlib.util.spec_from_file_location("codex_emitter", ROOT / "codex-plugin" / "emitter.py")
-emitter = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(emitter)
-
-EMITTER = '"${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/codex-plugin/emitter.py" hook --host-pid "$PPID"'
-HOOK_COMMAND = (
-    f"if command -v agent-status >/dev/null 2>&1; then agent-status run-hook {EMITTER}; rc=$?; "
-    f'[ "$rc" -ne 2 ] && exit "$rc"; fi; exec python3 {EMITTER}'
-)
+from .plugin_fixtures import PLUGIN, ROOT, hook_commands, run_hook
 
 
 class CodexPluginTests(unittest.TestCase):
@@ -35,102 +26,52 @@ class CodexPluginTests(unittest.TestCase):
             **fields,
         }
 
-    def test_packaged_plugin_manifests_and_hooks(self):
-        manifest = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())
-        marketplace_path = ROOT / ".agents" / "plugins" / "marketplace.json"
-        marketplace = json.loads(marketplace_path.read_text())
-        package = json.loads((ROOT / "package.json").read_text())
-        pyproject = (ROOT / "pyproject.toml").read_text()
-
-        self.assertEqual(manifest["name"], "agent-status")
-        self.assertEqual(manifest["version"], package["version"])
-        self.assertIn(f'version = "{manifest["version"]}"', pyproject)
+    def test_marketplace_points_at_the_plugin(self):
+        manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
+        marketplace = json.loads((ROOT / ".agents" / "plugins" / "marketplace.json").read_text())
         plugin = marketplace["plugins"][0]
-        self.assertEqual(marketplace["name"], "agent-status")
-        self.assertEqual(plugin["name"], manifest["name"])
-        self.assertEqual((marketplace_path.parents[2] / plugin["source"]["path"]).resolve(), ROOT)
-        self.assertEqual(plugin["policy"], {
-            "installation": "AVAILABLE", "authentication": "ON_INSTALL",
-        })
+        self.assertEqual(f'{plugin["name"]}@{marketplace["name"]}', agents.PLUGIN)
+        self.assertEqual(manifest["name"], plugin["name"])
+        self.assertEqual((ROOT / plugin["source"]["path"]).resolve(), PLUGIN)
 
-        hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())
-        self.assertEqual(set(hooks["hooks"]), {
+    def test_every_event_runs_the_same_hook(self):
+        hooks = hook_commands()
+        self.assertEqual(set(hooks), {
             "SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
             "PostToolUse", "Stop", "SessionEnd",
         })
-        for groups in hooks["hooks"].values():
-            command = groups[0]["hooks"][0]["command"]
-            self.assertEqual(command, HOOK_COMMAND)
-            self.assertNotIn("git rev-parse", command)
-        self.assertEqual(hooks["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3)
-        self.assertFalse((ROOT / ".codex" / "hooks.json").exists())
+        self.assertEqual({hook["command"] for hook in hooks.values()}, {
+            'command -v mux15 >/dev/null 2>&1 || exit 0; exec mux15 agent-hook --host-pid "$PPID"',
+        })
+        self.assertEqual(hooks["SessionEnd"]["timeout"], 3)
 
     def test_codex_environment_takes_precedence_over_compatibility_aliases(self):
-        env = {
-            "PLUGIN_ROOT": "/tmp/codex-plugin",
-            "PLUGIN_DATA": "/tmp/codex-data",
-            "CLAUDE_PLUGIN_ROOT": "/tmp/claude-plugin",
-            "CLAUDE_PLUGIN_DATA": "/tmp/claude-data",
-        }
-        host = emitter.detect_host(env)
-        self.assertEqual(host, "codex")
-        self.assertEqual(emitter.plugin_data_dir(env, host), Path("/tmp/codex-data"))
+        self.assertEqual(emitter.detect_host({
+            "PLUGIN_ROOT": "/tmp/codex-plugin", "CLAUDE_PLUGIN_ROOT": "/tmp/claude-plugin",
+        }), "codex")
 
-    def hook_path(self, bin_dir, cli):
-        """PATH with python3 and an optional agent-status shim that logs its use.
-
-        cli is "current" (supports run-hook), "old" (argparse rejects run-hook) or None.
-        """
-        bin_dir.mkdir()
-        python = bin_dir / "python3"
-        if cli == "current":
-            python.write_text("#!/bin/sh\nexit 1\n")
-            python.chmod(0o755)
-        else:
-            python.symlink_to(sys.executable)
-        if cli:
-            run = (f'exec "{sys.executable}" "{ROOT / "agent_status.py"}" "$@"' if cli == "current"
-                   else 'echo "invalid choice: run-hook" >&2; exit 2')
-            shim = bin_dir / "agent-status"
-            shim.write_text(f'#!/bin/sh\necho "$@" > "{bin_dir}/cli-used"\n{run}\n')
-            shim.chmod(0o755)
-        dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep)
-                if d and not (Path(d) / "agent-status").exists()]
-        return os.pathsep.join([str(bin_dir), *dirs])
-
-    def test_hook_executes_outside_git_with_spaced_plugin_root(self):
-        for cli in ("current", "old", None):
-            with self.subTest(cli=cli):
-                self.run_stop_hook(cli)
-
-    def run_stop_hook(self, cli):
+    def test_hook_queues_event(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            path = self.hook_path(base / "bin", cli)
-            plugin_root = base / "plugin root with spaces"
-            (plugin_root / "codex-plugin").mkdir(parents=True)
-            shutil.copy2(ROOT / "codex-plugin" / "emitter.py", plugin_root / "codex-plugin")
-            shutil.copy2(ROOT / "agent_status.py", plugin_root)
-            plugin_data = base / "plugin data"
-            cwd = base / "not a repository"
-            cwd.mkdir()
-            hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())
-            command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"]
-            event = self.event("Stop")
-            result = subprocess.run(
-                command, shell=True, cwd=cwd, input=json.dumps(event), text=True,
-                capture_output=True, env={**os.environ, "PATH": path, "PLUGIN_ROOT": str(plugin_root),
-                                           "PLUGIN_DATA": str(plugin_data)},
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            cli_log = base / "bin" / "cli-used"
-            self.assertEqual(cli_log.exists(), cli is not None)
-            if cli:
-                self.assertTrue(cli_log.read_text().startswith("run-hook "))
-                self.assertIn(f"--host-pid {os.getpid()}", cli_log.read_text())
-            queued = list(emitter.control_dir(plugin_data, "session/one").glob("events/*.json"))
-            self.assertEqual(len(queued), 1)
-            self.assertEqual(json.loads(queued[0].read_text())["hook_event_name"], "Stop")
+            result, events = run_hook(Path(tmp), self.event("Stop"), {"PLUGIN_ROOT": str(PLUGIN)})
+        self.assertEqual((result.returncode, result.stdout), (0, "{}\n"), result.stderr)
+        self.assertEqual([event["hook_event_name"] for event in events], ["Stop"])
+
+    def test_hook_is_silent_without_mux15(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result, events = run_hook(Path(tmp), self.event("Stop"), {}, installed=False)
+        self.assertEqual((result.returncode, result.stdout, result.stderr, events), (0, "", "", []))
+
+    def test_session_start_spawns_sidecar_without_the_project_on_its_path(self):
+        event = json.dumps(self.event("SessionStart", source="startup"))
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, XDG_STATE_HOME=tmp), \
+             mock.patch.object(sys, "stdin", io.StringIO(event)), \
+             mock.patch.object(emitter, "detect_tmux_environment", return_value=None), \
+             mock.patch.object(emitter.subprocess, "Popen") as popen:
+            self.assertEqual(emitter.main(["hook", "--host-pid", "42"]), 0)
+        command = popen.call_args.args[0]
+        self.assertEqual(command[:5], [sys.executable, "-P", "-m", "mux15.agent_emitter", "sidecar"])
+        self.assertEqual(command[command.index("--status-dir") + 1], str(agent_records.agents_dir()))
 
     def test_tmux_environment_is_emitted_as_paired_metadata(self):
         self.assertEqual(
@@ -188,7 +129,7 @@ class CodexPluginTests(unittest.TestCase):
             self.assertGreaterEqual(state.payload()["runtime"]["last_activity_at"], activity)
             state.apply(self.event("Stop", turn_id="turn-1", last_assistant_message="Build complete."))
             self.assertNotIn("task", state.payload())
-            self.assertEqual(agent_status.validate_payload(state.payload()), [])
+            self.assertEqual(agent_records.validate_payload(state.payload()), [])
 
     def test_question_tool_requires_input_until_tool_returns(self):
         for tool_name in ("request_user_input", "question", "mcp__ui__question"):
@@ -276,14 +217,14 @@ class CodexPluginTests(unittest.TestCase):
             runtime = state.payload()["runtime"]
             self.assertEqual(runtime["started_at"], "2026-06-20T16:45:00Z")
             self.assertEqual(runtime["updated_at"], "2026-06-20T16:50:00Z")
-            self.assertEqual(agent_status.validate_payload(state.payload()), [])
+            self.assertEqual(agent_records.validate_payload(state.payload()), [])
 
     def test_duplicate_ownership_and_shutdown_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
             data, statuses = Path(tmp) / "data", Path(tmp) / "statuses"
             control = emitter.control_dir(data, "session/one")
             emitter.enqueue_event(control, self.event("SessionStart", source="startup"))
-            cmd = [sys.executable, str(ROOT / "codex-plugin" / "emitter.py"), "sidecar",
+            cmd = [sys.executable, "-m", "mux15.agent_emitter", "sidecar",
                    "--host-pid", str(os.getpid()), "--control-dir", str(control),
                    "--status-dir", str(statuses), "--poll-interval", "0.02", "--heartbeat-interval", "0.05"]
             first = subprocess.Popen(cmd)
@@ -309,7 +250,7 @@ class CodexPluginTests(unittest.TestCase):
             data, statuses = Path(tmp) / "data", Path(tmp) / "statuses"
             control = emitter.control_dir(data, "session/one")
             emitter.enqueue_event(control, self.event("SessionStart", source="startup"))
-            cmd = [sys.executable, str(ROOT / "codex-plugin" / "emitter.py"), "sidecar",
+            cmd = [sys.executable, "-m", "mux15.agent_emitter", "sidecar",
                    "--host-pid", str(os.getpid()), "--control-dir", str(control),
                    "--status-dir", str(statuses), "--poll-interval", "0.02", "--heartbeat-interval", "0.05"]
             first = subprocess.Popen(cmd)

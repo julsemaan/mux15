@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Codex hook receiver and single-writer status sidecar."""
+"""Claude Code and Codex hook receiver and single-writer status sidecar."""
 from __future__ import annotations
 
 import argparse
@@ -15,17 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-if str(PLUGIN_ROOT) not in sys.path:
-    sys.path.insert(0, str(PLUGIN_ROOT))
-
-from agent_status import (  # noqa: E402
-    SCHEMA_VERSION,
-    atomic_write_json,
-    default_status_dir,
-    now_utc,
-    validate_payload,
-)
+from .agent_records import SCHEMA_VERSION, agents_dir, atomic_write_json, now_utc, validate_payload
+from .state import state_dir
 
 POLL_INTERVAL = 0.1
 HEARTBEAT_INTERVAL = 20.0
@@ -35,8 +25,8 @@ def session_key(session_id: str) -> str:
     return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
 
 
-def control_dir(plugin_data: Path, session_id: str) -> Path:
-    return plugin_data.expanduser() / "sessions" / session_key(session_id)
+def control_dir(hooks_dir: Path, session_id: str) -> Path:
+    return hooks_dir / "sessions" / session_key(session_id)
 
 
 def enqueue_event(control: Path, event: dict[str, Any]) -> Path:
@@ -66,12 +56,6 @@ def detect_host(env: dict[str, str] | os._Environ[str]) -> str:
 def is_sdk_embedded(env: dict[str, str] | os._Environ[str], host: str) -> bool:
     """Claude Code run through the Agent SDK; the embedding app owns the pane's status."""
     return host == "claude-code" and env.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
-
-
-def plugin_data_dir(env: dict[str, str] | os._Environ[str], host: str) -> Path:
-    variable = "CLAUDE_PLUGIN_DATA" if host == "claude-code" else "PLUGIN_DATA"
-    fallback = Path(env["CLAUDE_PLUGIN_ROOT"]) if host == "claude-code" and env.get("CLAUDE_PLUGIN_ROOT") else PLUGIN_ROOT
-    return Path(env.get(variable, str(fallback / (".claude-data" if host == "claude-code" else ".codex-data"))))
 
 
 def assistant_message_requires_input(value: Any) -> bool:
@@ -114,11 +98,11 @@ def detect_tmux_environment(host_pid: int) -> dict[str, str] | None:
 
 
 class SessionState:
-    def __init__(self, agent_id: str, host_pid: int, plugin_data: Path, host: str = "codex"):
+    def __init__(self, agent_id: str, host_pid: int, hooks_dir: Path, host: str = "codex"):
         self.agent_id = agent_id
         self.agent_name = host
         self.host_pid = host_pid
-        self.plugin_data = plugin_data
+        self.hooks_dir = hooks_dir
         self.resume_without_goal = False
         self.session_id: str | None = None
         self.workspace: str | None = None
@@ -136,7 +120,7 @@ class SessionState:
     def _goal_path(self) -> Path | None:
         if not self.session_id:
             return None
-        return self.plugin_data / "goals" / f"{session_key(self.session_id)}.json"
+        return self.hooks_dir / "goals" / f"{session_key(self.session_id)}.json"
 
     def _load_goal(self) -> None:
         path = self._goal_path()
@@ -364,17 +348,18 @@ def cmd_hook(args: argparse.Namespace) -> int:
         host = detect_host(os.environ)
         if is_sdk_embedded(os.environ, host):
             return 0
-        plugin_data = plugin_data_dir(os.environ, host)
         tmux = detect_tmux_environment(args.host_pid)
         if tmux:
             event["_tmux"] = tmux
-        control = control_dir(plugin_data, session_id)
+        control = control_dir(state_dir() / "hooks", session_id)
         enqueue_event(control, event)
         if event.get("hook_event_name") == "SessionStart":
             subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "sidecar", "--host", host,
+                # -P keeps the agent's working directory off sys.path, so a project
+                # can't shadow mux15 or a stdlib module.
+                [sys.executable, "-P", "-m", "mux15.agent_emitter", "sidecar", "--host", host,
                  "--host-pid", str(args.host_pid), "--control-dir", str(control),
-                 "--status-dir", str(default_status_dir())],
+                 "--status-dir", str(agents_dir())],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, close_fds=True,
             )

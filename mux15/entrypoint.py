@@ -25,6 +25,9 @@ def run_cli(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if (status := run_warm(argv)) is not None:
         return status
+    if argv[:1] == ["agent-hook"]:
+        from .agent_emitter import main as emitter
+        return emitter(["hook", *argv[1:]])
     if len(argv) == 4 and argv[:2] == ["paste-bridge", "prepare"]:
         from .paste_paths import prepare
         try:

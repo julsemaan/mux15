@@ -3492,7 +3492,7 @@ class AgentSidebarTest(OperationTestCase):
         self.assertTrue(any(line.startswith("AGENTS ") for line in text))
         # Same indent and style as the empty sessions state.
         self.assertEqual(row_text(screen, 4), "No active agents")
-        self.assertEqual(row_text(screen, 5), "Detected via agent-status plugin")
+        self.assertEqual(row_text(screen, 5), "Detected via mux15 plugin")
         self.assertIn("    No active agents", [line.rstrip() for line in text])
 
     def test_empty_agent_message_stays_inside_narrow_pane(self):

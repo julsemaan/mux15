@@ -15,7 +15,7 @@ def _setup(client: TmuxTestClient, config: str, status_dir: str, *sessions: str)
     client.start_cockpit(env={
         "MUX15_CONFIG_DIR": config,
         "MUX15_ASCII": "1",
-        "AGENT_STATUS_DIR": status_dir,
+        "MUX15_AGENTS_DIR": status_dir,
     })
     assert client.wait_for_sidebar_text("mux15", timeout=10)
 
@@ -34,7 +34,7 @@ def _write_agent(
     pane_id = client.inner_tmux("display-message", "-p", "-t", session, "#{pane_id}")
     updated = datetime.now(timezone.utc) - timedelta(seconds=age)
     payload = {
-        "schema_version": "agent-status/v1alpha1",
+        "schema_version": "mux15/v1alpha1",
         "agent_id": agent_id,
         "agent_name": name,
         "runtime": {"lifecycle": "running", "updated_at": updated.isoformat()},
@@ -61,7 +61,7 @@ def _wait_for_line(client: TmuxTestClient, *parts: str, timeout: float = 4) -> s
 
 
 def test_agents_appear_for_tracked_sessions(client: TmuxTestClient) -> None:
-    config, statuses = "/tmp/mux15-e2e-agent", "/tmp/mux15-e2e-agent-status"
+    config, statuses = "/tmp/mux15-e2e-agent", "/tmp/mux15-e2e-agents"
     _setup(client, config, statuses, "dev")
     try:
         _write_agent(client, statuses, "dev", "pi-visible", "working")

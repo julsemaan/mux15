@@ -18,7 +18,7 @@ for _name in [name for name in os.environ if name.startswith("MUX15_")] + ["TMUX
 os.environ.update(
     TMUX_TMPDIR=_SANDBOX,
     MUX15_CONFIG_DIR=os.path.join(_SANDBOX, "config"),
-    AGENT_STATUS_DIR=os.path.join(_SANDBOX, "agent-status"),
+    MUX15_AGENTS_DIR=os.path.join(_SANDBOX, "agents"),
 )
 
 

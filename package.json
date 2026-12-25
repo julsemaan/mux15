@@ -1,26 +1,23 @@
 {
-  "name": "agent-status",
-  "version": "0.1.38",
-  "description": "agent-status standard plus pi extension emitter",
+  "name": "mux15-integrations",
+  "version": "0.4.4",
   "private": true,
-  "keywords": [
-    "pi-package",
-    "pi",
-    "opencode",
-    "extension",
-    "agent-status"
-  ],
+  "description": "Workspace for mux15's coding agent integrations",
+  "license": "Apache-2.0",
   "type": "module",
-  "main": "./opencode-plugin/index.js",
+  "workspaces": [
+    "integrations/pi",
+    "integrations/opencode"
+  ],
   "scripts": {
-    "test": "node --test pi-extension/test/*.test.js opencode-plugin/test/*.test.js"
+    "test": "npm test --workspaces"
   },
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
     "extensions": [
-      "./pi-extension/index.js"
+      "./integrations/pi/index.js"
     ]
-  },
-  "dependencies": {
-    "@earendil-works/pi-ai": "^0.79.9"
   }
 }

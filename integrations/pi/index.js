@@ -3,19 +3,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const SCHEMA_VERSION = "agent-status/v1alpha1";
+export const SCHEMA_VERSION = "mux15/v1alpha1";
 export const HEARTBEAT_INTERVAL_MS = 20_000;
-const EXTENSION_LOADED = Symbol.for("agent-status.pi-extension.loaded");
-const ACTIVE_SESSIONS = Symbol.for("agent-status.pi-extension.active-sessions");
+const EXTENSION_LOADED = Symbol.for("mux15.pi-extension.loaded");
+const ACTIVE_SESSIONS = Symbol.for("mux15.pi-extension.active-sessions");
 
 export function nowUtc() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 export function getStatusDir(env = process.env, homeDir = os.homedir()) {
-  if (env.AGENT_STATUS_DIR) return path.resolve(expandHome(env.AGENT_STATUS_DIR, homeDir));
-  if (env.XDG_STATE_HOME) return path.resolve(expandHome(env.XDG_STATE_HOME, homeDir), "agent-status");
-  return path.resolve(homeDir, ".local", "state", "agent-status");
+  if (env.MUX15_AGENTS_DIR) return path.resolve(expandHome(env.MUX15_AGENTS_DIR, homeDir));
+  if (env.XDG_STATE_HOME) return path.resolve(expandHome(env.XDG_STATE_HOME, homeDir), "mux15", "agents");
+  return path.resolve(homeDir, ".local", "state", "mux15", "agents");
 }
 
 export function sanitizeAgentId(value) {
@@ -157,13 +157,13 @@ async function llmSummarize(prompt, ctx) {
 
     return text || undefined;
   } catch (err) {
-    console.error("[agent-status] llmSummarize failed:", err);
-    ctx.ui?.notify("[agent-status] LLM summarization failed, using fallback", "warning");
+    console.error("[mux15] llmSummarize failed:", err);
+    ctx.ui?.notify("[mux15] LLM summarization failed, using fallback", "warning");
     return undefined;
   }
 }
 
-export default function agentStatusPiExtension(pi) {
+export default function mux15PiExtension(pi) {
   if (process.env.PI_SUBAGENT === "1") return;
   if (pi[EXTENSION_LOADED]) return;
   pi[EXTENSION_LOADED] = true;
@@ -182,7 +182,7 @@ export default function agentStatusPiExtension(pi) {
   // -- Composable task sources --
   let coreTask = undefined; // active prompt-derived task only
   let goal = undefined; // first-prompt durable session intent
-  let bridgeData = undefined; // from agent-status:profile event
+  let bridgeData = undefined; // from mux15:profile event
   let publishedTask = undefined;
   let promptSequence = 0;
   let activeTaskSequence = undefined;
@@ -274,7 +274,7 @@ export default function agentStatusPiExtension(pi) {
     // no-op on fresh sessions (getEntries returns [])
     const entries = ctx.sessionManager?.getEntries?.() || [];
     for (const entry of entries) {
-      if (entry.type === "custom" && entry.customType === "agent-status.goal" && entry.data) {
+      if (entry.type === "custom" && entry.customType === "mux15.goal" && entry.data) {
         goal = entry.data;
       }
     }
@@ -294,7 +294,7 @@ export default function agentStatusPiExtension(pi) {
     const fallbackSummary = summarizePrompt(prompt);
     const sequence = ++promptSequence;
     const currentSessionSequence = sessionSequence;
-    const summarize = ctx.agentStatusSummarize || llmSummarize;
+    const summarize = ctx.mux15Summarize || llmSummarize;
     const contextId = ctx.sessionManager?.getSessionFile?.() ? String(ctx.sessionManager.getSessionFile()) : undefined;
 
     const summaryPromise = Promise.resolve(summarize(prompt, ctx)).catch(() => undefined);
@@ -306,7 +306,7 @@ export default function agentStatusPiExtension(pi) {
         source: "initial-prompt",
       };
       setGoal(baseGoal, sequence);
-      try { pi.appendEntry?.("agent-status.goal", baseGoal); } catch {}
+      try { pi.appendEntry?.("mux15.goal", baseGoal); } catch {}
 
       summaryPromise.then(llmSummary => {
         if (!llmSummary || llmSummary === fallbackSummary) return;
@@ -317,7 +317,7 @@ export default function agentStatusPiExtension(pi) {
           source: "initial-prompt",
         };
         setGoal(refinedGoal, sequence);
-        try { pi.appendEntry?.("agent-status.goal", refinedGoal); } catch {}
+        try { pi.appendEntry?.("mux15.goal", refinedGoal); } catch {}
       });
     }
 
@@ -364,7 +364,7 @@ export default function agentStatusPiExtension(pi) {
   // external profile-side bridge may emit this with structured
   // task priority (input-required > working > submitted) and x_meta.pi.
   if (pi.events) {
-    pi.events.on("agent-status:profile", (data) => {
+    pi.events.on("mux15:profile", (data) => {
       if (!enabled) return;
       bridgeData = data;
       flush();

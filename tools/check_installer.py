@@ -97,12 +97,7 @@ def main() -> None:
                 [str(python), "-I", str(helper), "--verify", str(checkout), marker, version],
                 cwd=work, check=True,
             )
-            for command in ("mux15", "agent-status"):
-                subprocess.run(
-                    [str(Path.home() / ".local/bin" / command),
-                     "version" if command == "mux15" else "--help"],
-                    cwd=work, check=True,
-                )
+            subprocess.run([str(Path.home() / ".local/bin/mux15"), "version"], cwd=work, check=True)
 
         check("published")
         shim = work / "bin"

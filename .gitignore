@@ -10,6 +10,7 @@ dist/
 .eggs/
 mux15/_vendor/tmux/
 release-assets/
+node_modules/
 
 # Test, coverage, and type-checker caches
 .pytest_cache/

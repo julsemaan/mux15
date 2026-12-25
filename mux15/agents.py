@@ -1,19 +1,23 @@
-"""Install the agent-status plugin into the coding agents found on PATH."""
+"""Install the mux15 plugin into coding agents, and inspect the status files they write."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-MARKETPLACE = "julsemaan/agent-status"
-PLUGIN = "agent-status@agent-status"
-PI_PACKAGE = "npm:agent-status-pi"
-OPENCODE_PLUGIN = "agent-status-opencode"
+from .agent_records import agents_dir, derive_state, display_sort_key, human_age, load_status_dir, prune_status_dir
+
+MARKETPLACE = "julsemaan/mux15"
+PLUGIN = "mux15@mux15"
+PI_PACKAGE = "npm:mux15-pi"
+OPENCODE_PLUGIN = "mux15-opencode"
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
 
 
@@ -150,7 +154,7 @@ AGENTS: tuple[Agent, ...] = (
             ("codex", "plugin", "marketplace", "add", MARKETPLACE),
             ("codex", "plugin", "add", PLUGIN),
         ),
-        note="open /hooks in Codex and trust the agent-status hooks",
+        note="open /hooks in Codex and trust the mux15 hooks",
     ),
     CommandAgent(
         name="pi",
@@ -187,3 +191,25 @@ def install(agents: tuple[Agent, ...] = AGENTS) -> int:
         print(f"{agent.name}: {status}", flush=True)
         failed |= agent_failed
     return 1 if failed else 0
+
+
+def list_agents() -> int:
+    warnings: list[str] = []
+    records = load_status_dir(agents_dir(), warnings)
+    for warning in warnings:
+        print(warning, file=sys.stderr)
+    now = dt.datetime.now(dt.timezone.utc)
+    for record in sorted(records, key=lambda record: display_sort_key(record, now)):
+        runtime = record["runtime"]
+        summary = (record.get("task") or {}).get("summary") or (record.get("goal") or {}).get("summary") or "-"
+        print(
+            f"{derive_state(record, now):<15} {record['agent_name']:<12} "
+            f"{human_age(runtime['updated_at'], now):<8} {runtime.get('workspace', '-')}  {summary}"
+        )
+    return 0
+
+
+def prune() -> int:
+    for path in prune_status_dir(agents_dir()):
+        print(path)
+    return 0

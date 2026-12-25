@@ -3,12 +3,13 @@ import os
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from mux15 import agents
+from mux15 import agent_records, agents
 from mux15.__main__ import main
 
 CLAUDE_LIST = ("claude", "plugin", "list", "--json")
@@ -76,7 +77,7 @@ class AgentsInstallTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(lines, [
             "claude: installed",
-            "codex: installed; open /hooks in Codex and trust the agent-status hooks",
+            "codex: installed; open /hooks in Codex and trust the mux15 hooks",
             "pi: installed",
             "opencode: not found, skipped",
         ])
@@ -200,6 +201,40 @@ class AgentsInstallTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"{jsonc} is JSONC", lines[-1])
         self.assertFalse(self.opencode_config.exists())
+
+    def run_with_records(self, *arguments):
+        now = datetime.now(timezone.utc)
+
+        def record(name, age, **fields):
+            return {
+                "schema_version": agent_records.SCHEMA_VERSION, "agent_id": name, "agent_name": name,
+                "runtime": {"lifecycle": "running", "updated_at": (now - age).isoformat(), "workspace": "/w"},
+                **fields,
+            }
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, MUX15_AGENTS_DIR=directory), \
+                redirect_stdout(StringIO()) as output, redirect_stderr(StringIO()) as errors:
+            for item in (
+                record("old", timedelta(days=2)),
+                record("idle", timedelta()),
+                record("busy", timedelta(), task={"state": "working", "summary": "fix it"}),
+            ):
+                Path(directory, f"{item['agent_id']}.json").write_text(json.dumps(item))
+            Path(directory, "broken.json").write_text("{")
+            self.assertEqual(main(["agents", *arguments]), 0)
+            return output.getvalue().splitlines(), errors.getvalue(), sorted(path.name for path in Path(directory).iterdir())
+
+    def test_list_shows_active_agents_first(self):
+        lines, errors, _ = self.run_with_records("list")
+        self.assertEqual([line.split()[:2] for line in lines], [["working", "busy"], ["idle", "idle"], ["stale", "old"]])
+        self.assertTrue(lines[0].endswith("/w  fix it"))
+        self.assertIn("broken.json", errors)
+
+    def test_prune_deletes_only_day_old_records(self):
+        lines, _, remaining = self.run_with_records("prune")
+        self.assertEqual([Path(line).name for line in lines], ["old.json"])
+        self.assertEqual(remaining, ["broken.json", "busy.json", "idle.json"])
 
     def test_cli_runs_install_without_touching_tmux(self):
         with patch.object(agents, "install", return_value=0) as install, \

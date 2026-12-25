@@ -1,31 +1,31 @@
 {
-  "name": "agent-status",
-  "version": "0.1.38",
-  "description": "Emit Codex session state for local agent-status monitoring.",
+  "name": "mux15",
+  "version": "0.4.4",
+  "description": "Show Codex sessions and their status in mux15.",
   "author": {
-    "name": "agent-status contributors",
+    "name": "Julien Semaan",
     "url": "https://github.com/julsemaan"
   },
-  "homepage": "https://github.com/julsemaan/agent-status#readme",
-  "repository": "https://github.com/julsemaan/agent-status",
+  "homepage": "https://github.com/julsemaan/mux15#readme",
+  "repository": "https://github.com/julsemaan/mux15",
   "license": "Apache-2.0",
   "keywords": [
-    "agent-status",
+    "mux15",
     "codex",
-    "monitoring"
+    "tmux"
   ],
   "interface": {
-    "displayName": "Agent Status",
-    "shortDescription": "Publish Codex session state locally.",
-    "longDescription": "Publishes Codex lifecycle and task state for agent-status watch without model tools or remote services.",
-    "developerName": "agent-status contributors",
+    "displayName": "mux15",
+    "shortDescription": "Show Codex sessions in mux15.",
+    "longDescription": "Writes each Codex session's status to a local file that the mux15 sidebar reads. No model tools or remote services.",
+    "developerName": "Julien Semaan",
     "category": "Developer Tools",
     "capabilities": [
       "Hooks"
     ],
     "defaultPrompt": [
-      "Show current local agent status."
+      "Which agents is mux15 tracking?"
     ],
-    "websiteURL": "https://github.com/julsemaan/agent-status"
+    "websiteURL": "https://github.com/julsemaan/mux15"
   }
 }

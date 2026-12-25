@@ -67,7 +67,7 @@ class NativeCodexTests(unittest.TestCase):
     @patch.object(d, "load_experimental_native_codex", return_value=True)
     def test_local_and_remote_plugin_deduplication(self, _):
         record = {
-            "schema_version": "agent-status/v1alpha1", "agent_id": "plugin",
+            "schema_version": "mux15/v1alpha1", "agent_id": "plugin",
             "agent_name": "Codex", "task": {"state": "failed"},
             "runtime": {"lifecycle": "running", "updated_at": datetime.now(timezone.utc).isoformat()},
             "x_meta": {"tmux_socket": "/scratch/sock", "tmux_pane": "%2"},

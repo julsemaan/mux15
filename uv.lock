@@ -3,18 +3,6 @@ revision = 5
 requires-python = ">=3.11"
 
 [[package]]
-name = "agent-status"
-version = "0.1.36"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "rich" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/72/44/35bb47626aa6622ad2d5c24b3f3f26a5dc1976113ced2be8c6bebf1c26e5/agent_status-0.1.36.tar.gz", hash = "sha256:5838d856e4f75aaa4266092e489d7eb950fe7c34ab77b98a96114bfc33274c4b", size = 23427, upload-time = "2026-11-29T02:36:02.915Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/e5/9c7795fac3093dc3bc9ccc34fcf93449543d314580885c4f2e0e2ec863e6/agent_status-0.1.36-py3-none-any.whl", hash = "sha256:9a2365bd7ea81ddbcabc8ae0222b8ac7457d39de07e81290d1041ebd85379d1b", size = 15191, upload-time = "2026-11-29T02:36:01.839Z" },
-]
-
-[[package]]
 name = "backports-tarfile"
 version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -521,35 +509,6 @@ wheels = [
 ]
 
 [[package]]
-name = "mux15"
-version = "0.4.4"
-source = { editable = "." }
-dependencies = [
-    { name = "agent-status" },
-    { name = "tomlkit" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "coverage" },
-    { name = "ruff" },
-    { name = "twine" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agent-status", specifier = ">=0.1.36" },
-    { name = "tomlkit" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "coverage", extras = ["toml"] },
-    { name = "ruff" },
-    { name = "twine" },
-]
-
-[[package]]
 name = "markdown-it-py"
 version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -577,6 +536,31 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/52/b8/c63995bebbb9ac9c059350e0fb8c82c2420c85aeca7d34e40aecf3df9281/more_itertools-11.2.1.tar.gz", hash = "sha256:cbf08fd0af284dc69718b9b76a8e6203df624d70209ea511e4219d350c856f63", size = 154133, upload-time = "2026-10-14T18:50:30.407Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5d/57/3c4b1c6f2e0cc29ba023802458ea3d2a996f87085559e4a5f2192d549532/more_itertools-11.2.1-py3-none-any.whl", hash = "sha256:35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0", size = 74405, upload-time = "2026-10-14T18:50:29.116Z" },
+]
+
+[[package]]
+name = "mux15"
+version = "0.4.4"
+source = { editable = "." }
+dependencies = [
+    { name = "tomlkit" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "coverage" },
+    { name = "ruff" },
+    { name = "twine" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tomlkit" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "coverage", extras = ["toml"] },
+    { name = "ruff" },
+    { name = "twine" },
 ]
 
 [[package]]
