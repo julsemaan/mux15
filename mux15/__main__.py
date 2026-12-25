@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-from . import __version__, agents, config, cockpit, diagnostics, open_file, operations, resurrect, sessions, tmux
+from . import __version__, agents, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, sessions, tmux
 from .config import ensure_config
 from .discovery import discover
 from .entrypoint import run_warm
@@ -97,6 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
     agents_sub.add_parser("install", help="install the mux15 plugin into coding agents on PATH")
     agents_sub.add_parser("list", help="list the agents reporting on this machine")
     agents_sub.add_parser("prune", help="delete status files not updated for a day")
+    migrate = sub.add_parser("migrate-letee", help="copy letee's settings and saved sessions into mux15")
+    migrate.add_argument("--force", action="store_true", help="replace existing mux15 settings and saved sessions")
+    migrate.add_argument("--sessions-only", action="store_true", help=argparse.SUPPRESS)
+    migrate.add_argument("--no-pane-contents", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -227,6 +231,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if resurrect.save(pane_contents=not args.no_pane_contents) == "saved" else 1
     if args.command == "agents":
         return {"install": agents.install, "list": agents.list_agents, "prune": agents.prune}[args.agents_action]()
+    if args.command == "migrate-letee":
+        try:
+            if args.sessions_only:
+                print(migrate_letee.migrate_sessions(force=args.force, pane_contents=not args.no_pane_contents))
+                return 0
+            return migrate_letee.migrate(force=args.force)
+        except migrate_letee.MigrationError as error:
+            print(f"mux15: {error}", file=sys.stderr)
+            return 1
     _configure_server(args.server)
     if args.command == "attachment-exited":
         diagnostics.log(
