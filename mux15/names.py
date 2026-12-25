@@ -25,7 +25,7 @@ def validate_name(value: str, label: str = "name") -> str:
 
 
 def validate_session_name(value: str) -> str:
-    """Validate mutation destinations without restricting legacy target parsing."""
+    """Validate names for new sessions. Targets may name existing sessions with dots."""
     if not SESSION_NAME_RE.fullmatch(value):
         diagnostics.error(handling="exit", reason="invalid_session_name")
         raise SystemExit(f"Invalid session: {value!r}. Must match [A-Za-z0-9_-]{{1,64}}")
@@ -62,11 +62,6 @@ def server_socket(value: str | None) -> str:
     server = normalize_server(value)
     prefix = f"mux15{SOCKET_GENERATION_SEPARATOR}{SOCKET_GENERATION}"
     return prefix if server == DEFAULT_SERVER else f"{prefix}-{server}"
-
-
-def legacy_server_socket(value: str | None) -> str:
-    server = normalize_server(value)
-    return "mux15" if server == DEFAULT_SERVER else f"mux15-{server}"
 
 
 @dataclass(frozen=True)

@@ -293,10 +293,6 @@ tmux_config_overlay = false
 
 Disabling the overlay stops future application but cannot undo settings already loaded into a running tmux server. Restart that server, or source your own tmux configuration in it, to restore previous behavior.
 
-## Moving from older mux15 versions
-
-Older mux15 versions used the ordinary tmux default server for inner sessions. Those sessions keep running, but current mux15 neither discovers nor changes them. The Add session screen searches all sessions discovered on each host's `mux15.inner`, including sessions already tracked by the current server. mux15 automatically creates tracked names from older versions on `mux15.inner` when their host is reachable. These are new sessions, not migrations of the old sessions or their processes. Overlay settings previously applied to the default server remain there until that server restarts or reloads its configuration.
-
 ## Hyperlinks
 
 In Ghostty, use Ctrl+Shift+click to open a link when tmux mouse mode is enabled. For local and SSH attachments, mux15 forwards the `hyperlinks` capability only when the outer tmux client reports it in `client_termfeatures`. Otherwise it keeps the existing `clipboard` declaration. This does not change terminal capability settings on running servers. The full Ghostty path has not been verified.

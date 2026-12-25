@@ -1,7 +1,6 @@
 import importlib
 import json
 import os
-import socket
 import subprocess
 import tempfile
 import unittest
@@ -145,7 +144,7 @@ class MainTest(unittest.TestCase):
             handling="fallback", operation="server_marker_probe", returncode=7, server="work",
         )
 
-    def test_nonzero_client_probe_and_legacy_cleanup_are_audited(self):
+    def test_nonzero_client_probe_is_audited(self):
         verified = subprocess.CompletedProcess([], 0, "1\n", "")
         failure = subprocess.CompletedProcess([], 9, "private stdout", "private stderr")
         with (
@@ -156,20 +155,6 @@ class MainTest(unittest.TestCase):
         audit.assert_called_once_with(
             handling="fallback", operation="server_clients_probe", returncode=9, server="work",
         )
-        for responses, operation, handling in (
-            ([failure], "legacy_marker_probe", "fallback"),
-            ([verified, failure], "legacy_server_kill", "ignored"),
-        ):
-            with (
-                self.subTest(operation=operation),
-                patch.object(MAIN_MODULE, "_legacy_socket_present", return_value=True),
-                patch.object(MAIN_MODULE, "_run_legacy_tmux", side_effect=responses),
-                patch.object(MAIN_MODULE.diagnostics, "error") as audit,
-            ):
-                MAIN_MODULE._cleanup_legacy_server("work")
-            audit.assert_called_once_with(
-                handling=handling, operation=operation, returncode=9, server="work",
-            )
 
     def test_version_prints_without_configuring_or_starting_cockpit(self):
         output = StringIO()
@@ -664,117 +649,12 @@ class MainTest(unittest.TestCase):
             ["default (attached)", "personal (detached)"],
         )
 
-    def test_legacy_v1_socket_names_are_migrated_not_listed_as_current_servers(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            socket_dir = Path(tempdir) / "tmux-1000"
-            socket_dir.mkdir()
-            for name in ("mux15-v1", "mux15-v1-work"):
-                (socket_dir / name).touch()
-
-            with (
-                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch("mux15.__main__._legacy_socket_present", return_value=True),
-                patch(
-                    "mux15.__main__._run_legacy_tmux",
-                    return_value=subprocess.CompletedProcess([], 0, "1\n", ""),
-                ) as run_legacy,
-                patch("mux15.__main__._server_attached") as server_attached,
-            ):
-                self.assertEqual(MAIN_MODULE.list_servers(), [])
-
-        self.assertEqual(
-            run_legacy.call_args_list,
-            [
-                unittest.mock.call("mux15-v1", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"),
-                unittest.mock.call("mux15-v1", "kill-server"),
-                unittest.mock.call("mux15-v1-work", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"),
-                unittest.mock.call("mux15-v1-work", "kill-server"),
-            ],
-        )
-        server_attached.assert_not_called()
-
-    def test_verified_legacy_server_is_killed_with_system_tmux_only(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            socket_dir = Path(tempdir) / "tmux-1000"
-            socket_dir.mkdir()
-            legacy_path = socket_dir / "mux15-work"
-            legacy = socket.socket(socket.AF_UNIX)
-            legacy.bind(str(legacy_path))
-            self.addCleanup(legacy.close)
-            self.addCleanup(legacy_path.unlink, missing_ok=True)
-            calls = []
-
-            def run(server_socket, *args):
-                calls.append((server_socket, args))
-                return subprocess.CompletedProcess([], 0, "1\n", "")
-
-            with patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir), patch(
-                "mux15.__main__._run_legacy_tmux", side_effect=run
-            ):
-                MAIN_MODULE._cleanup_legacy_server("work")
-
-        self.assertEqual(
-            calls,
-            [
-                ("mux15-work", ("show-options", "-v", "-t", "mux15", "@mux15_cockpit")),
-                ("mux15-work", ("kill-server",)),
-            ],
-        )
-
-    def test_unverified_or_symlink_legacy_server_is_left_alone(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            socket_dir = Path(tempdir) / "tmux-1000"
-            socket_dir.mkdir()
-            legacy_path = socket_dir / "mux15-work"
-            legacy_path.touch()
-            with (
-                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch("mux15.__main__._run_legacy_tmux") as run,
-            ):
-                MAIN_MODULE._cleanup_legacy_server("work")
-            run.assert_not_called()
-
-            legacy_path.unlink()
-            target = socket_dir / "other"
-            target.touch()
-            legacy_path.symlink_to(target)
-            with (
-                patch("mux15.__main__._run_legacy_tmux") as run,
-                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
-            ):
-                MAIN_MODULE._cleanup_legacy_server("work")
-            run.assert_not_called()
-
-    def test_unverified_legacy_server_is_not_killed(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            socket_dir = Path(tempdir) / "tmux-1000"
-            socket_dir.mkdir()
-            legacy_path = socket_dir / "mux15-work"
-            legacy = socket.socket(socket.AF_UNIX)
-            legacy.bind(str(legacy_path))
-            self.addCleanup(legacy.close)
-            self.addCleanup(legacy_path.unlink, missing_ok=True)
-            with (
-                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch(
-                    "mux15.__main__._run_legacy_tmux",
-                    return_value=subprocess.CompletedProcess([], 0, "0\n", ""),
-                ) as run,
-            ):
-                MAIN_MODULE._cleanup_legacy_server("work")
-
-        run.assert_called_once_with(
-            "mux15-work", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"
-        )
-
     def test_server_commands_use_configured_local_deadline(self):
         with (
             patch("mux15.__main__.config.load_timing", return_value=MAIN_MODULE.config.Timing(local_command_timeout=0.25)),
             patch("mux15.__main__.subprocess.run") as run,
         ):
             MAIN_MODULE._run_server_tmux("work", "list-clients")
-            self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
-            MAIN_MODULE._run_legacy_tmux("mux15-work", "list-clients")
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
 
     def test_kill_server_requires_verified_mux15_server_and_uses_selected_socket(self):
@@ -872,18 +752,15 @@ class MainDiagnosticsTest(unittest.TestCase):
             self.assertEqual(matches[-1]["error_type"], error_type)
         self.assertNotIn("PRIVATE_FAILURE", self.log_path.read_text())
 
-    def test_missing_legacy_socket_and_socket_directory_return_empty_fallbacks(self):
-        with patch.object(MAIN_MODULE.os, "lstat", side_effect=OSError("PRIVATE_FAILURE")):
-            self.assertFalse(MAIN_MODULE._legacy_socket_present("work"))
-        self.assert_handled("legacy_socket_probe", "OSError")
+    def test_missing_socket_directory_returns_empty_fallback(self):
         with patch.object(Path, "iterdir", side_effect=OSError("PRIVATE_FAILURE")):
             self.assertEqual(MAIN_MODULE.list_servers(), [])
         self.assert_handled("list_server_sockets", "OSError")
 
-    def test_server_probe_and_legacy_cleanup_exceptions_are_private_fallbacks(self):
+    def test_server_probe_exceptions_are_private_fallbacks(self):
         verified = subprocess.CompletedProcess([], 0, "1\n", "")
         for error in (OSError("PRIVATE_FAILURE"), subprocess.TimeoutExpired(["PRIVATE_FAILURE"], 1, output="PRIVATE_FAILURE", stderr="PRIVATE_FAILURE")):
-            for stage in ("marker", "clients_or_kill"):
+            for stage in ("marker", "clients"):
                 responses = [error] if stage == "marker" else [verified, error]
                 with (
                     self.subTest(error=type(error).__name__, stage=stage),
@@ -891,61 +768,40 @@ class MainDiagnosticsTest(unittest.TestCase):
                 ):
                     self.assertIsNone(MAIN_MODULE._server_attached("work"))
                 self.assert_handled("server_attached_probe", type(error).__name__)
-                with (
-                    patch.object(MAIN_MODULE, "_legacy_socket_present", return_value=True),
-                    patch.object(MAIN_MODULE, "_run_legacy_tmux", side_effect=responses),
-                ):
-                    self.assertIsNone(MAIN_MODULE._cleanup_legacy_server("work"))
-                self.assert_handled("legacy_server_cleanup", type(error).__name__)
 
     def test_unverified_markers_are_logged_without_leaking_output(self):
         unverified = subprocess.CompletedProcess([], 0, "PRIVATE_FAILURE", "PRIVATE_FAILURE")
         with patch.object(MAIN_MODULE, "_run_server_tmux", return_value=unverified) as run:
             self.assertIsNone(MAIN_MODULE._server_attached("work"))
         run.assert_called_once()
-        with (
-            patch.object(MAIN_MODULE, "_legacy_socket_present", return_value=True),
-            patch.object(MAIN_MODULE, "_run_legacy_tmux", return_value=unverified) as run,
-        ):
-            MAIN_MODULE._cleanup_legacy_server("work")
-        run.assert_called_once()
         events = [r["event"] for r in self.records()]
         self.assertIn("server_unverified", events)
-        self.assertIn("legacy_server_unverified", events)
         self.assertNotIn("PRIVATE_FAILURE", self.log_path.read_text())
 
-    def test_nonzero_marker_client_and_kill_results_omit_subprocess_output(self):
+    def test_nonzero_marker_and_client_results_omit_subprocess_output(self):
         verified = subprocess.CompletedProcess([], 0, "1\n", "")
         failure = subprocess.CompletedProcess(["PRIVATE_FAILURE"], 7, "PRIVATE_FAILURE", "PRIVATE_FAILURE")
-        for helper, responses, operation, handling in (
-            (MAIN_MODULE._server_attached, [failure], "server_marker_probe", "fallback"),
-            (MAIN_MODULE._server_attached, [verified, failure], "server_clients_probe", "fallback"),
-            (MAIN_MODULE._cleanup_legacy_server, [failure], "legacy_marker_probe", "fallback"),
-            (MAIN_MODULE._cleanup_legacy_server, [verified, failure], "legacy_server_kill", "ignored"),
+        for responses, operation in (
+            ([failure], "server_marker_probe"),
+            ([verified, failure], "server_clients_probe"),
         ):
-            runner = "_run_server_tmux" if helper == MAIN_MODULE._server_attached else "_run_legacy_tmux"
             with (
                 self.subTest(operation=operation),
-                patch.object(MAIN_MODULE, "_legacy_socket_present", return_value=True),
-                patch.object(MAIN_MODULE, runner, side_effect=responses),
+                patch.object(MAIN_MODULE, "_run_server_tmux", side_effect=responses),
             ):
-                self.assertIsNone(helper("work"))
-            self.assert_handled(operation, handling=handling)
+                self.assertIsNone(MAIN_MODULE._server_attached("work"))
+            self.assert_handled(operation)
             record = next(r for r in self.records() if r.get("operation") == operation)
             self.assertEqual(record["returncode"], 7)
 
     def test_invalid_socket_server_names_are_skipped_and_audited(self):
-        for prefix, operation in (("mux15@v1", "server_name_parse"), ("mux15", "legacy_server_name_parse")):
-            with (
-                self.subTest(prefix=prefix),
-                patch.object(Path, "iterdir", return_value=iter([Path(prefix + "-PRIVATE_FAILURE!")])),
-                patch.object(MAIN_MODULE, "_server_attached") as probe,
-                patch.object(MAIN_MODULE, "_cleanup_legacy_server") as cleanup,
-            ):
-                self.assertEqual(MAIN_MODULE.list_servers(), [])
-            probe.assert_not_called()
-            cleanup.assert_not_called()
-            self.assert_handled(operation, "SystemExit", "ignored")
+        with (
+            patch.object(Path, "iterdir", return_value=iter([Path("mux15@v1-PRIVATE_FAILURE!")])),
+            patch.object(MAIN_MODULE, "_server_attached") as probe,
+        ):
+            self.assertEqual(MAIN_MODULE.list_servers(), [])
+        probe.assert_not_called()
+        self.assert_handled("server_name_parse", "SystemExit", "ignored")
 
     def test_cli_reported_errors_flush_diagnostics_without_private_exception_payloads(self):
         errors = (

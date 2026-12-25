@@ -5,7 +5,6 @@ from pathlib import Path
 import os
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 
@@ -16,7 +15,6 @@ from .entrypoint import run_warm
 from .names import (
     DEFAULT_SERVER,
     Target,
-    legacy_server_socket,
     normalize_server,
     parse_target,
     server_socket,
@@ -120,52 +118,6 @@ def _run_server_tmux(server: str, *args: str) -> subprocess.CompletedProcess[str
         return result
 
 
-def _run_legacy_tmux(socket_name: str, *args: str) -> subprocess.CompletedProcess[str]:
-    # Legacy servers were created by the tmux found on PATH.
-    timeout = config.load_timing().local_command_timeout
-    with diagnostics.operation("cli.legacy_tmux", timeout=timeout) as operation:
-        result = subprocess.run(
-            ["tmux", "-L", socket_name, *args],
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=timeout,
-        )
-        operation.fields["returncode"] = result.returncode
-        operation.outcome = "completed" if result.returncode == 0 else "nonzero_exit"
-        return result
-
-
-def _legacy_socket_present(server: str) -> bool:
-    path = _tmux_socket_dir() / legacy_server_socket(server)
-    try:
-        mode = os.lstat(path).st_mode
-    except OSError as error:
-        diagnostics.error(error, operation="legacy_socket_probe")
-        return False
-    return stat.S_ISSOCK(mode)
-
-
-def _cleanup_legacy_server(server: str) -> None:
-    if not _legacy_socket_present(server):
-        return
-    socket_name = legacy_server_socket(server)
-    try:
-        marker = _run_legacy_tmux(socket_name, "show-options", "-v", "-t", tmux.SESSION, "@mux15_cockpit")
-        if marker.returncode != 0:
-            diagnostics.error(handling="fallback", operation="legacy_marker_probe", returncode=marker.returncode, server=server)
-            return
-        if (marker.stdout or "").strip() != "1":
-            diagnostics.log("legacy_server_unverified", server=server)
-            return
-        result = _run_legacy_tmux(socket_name, "kill-server")
-        if result.returncode != 0:
-            diagnostics.error(handling="ignored", operation="legacy_server_kill", returncode=result.returncode, server=server)
-    except (OSError, subprocess.SubprocessError) as error:
-        diagnostics.error(error, operation="legacy_server_cleanup")
-        return
-
-
 def _server_attached(server: str) -> bool | None:
     try:
         marker = _run_server_tmux(server, "show-options", "-v", "-t", tmux.SESSION, "@mux15_cockpit")
@@ -193,7 +145,6 @@ def list_servers() -> list[tuple[str, bool]]:
         return []
     servers: list[tuple[str, bool]] = []
     current_socket = server_socket(DEFAULT_SERVER)
-    legacy_socket = legacy_server_socket(DEFAULT_SERVER)
     for path in paths:
         if path.name == current_socket:
             server = DEFAULT_SERVER
@@ -206,16 +157,6 @@ def list_servers() -> list[tuple[str, bool]]:
             if server == DEFAULT_SERVER:
                 continue
         else:
-            if path.name == legacy_socket:
-                _cleanup_legacy_server(DEFAULT_SERVER)
-            elif path.name.startswith(f"{legacy_socket}-"):
-                try:
-                    legacy_server = validate_server(path.name.removeprefix(f"{legacy_socket}-"))
-                except SystemExit as error:
-                    diagnostics.error(error, handling="ignored", operation="legacy_server_name_parse")
-                    continue
-                if legacy_server != DEFAULT_SERVER:
-                    _cleanup_legacy_server(legacy_server)
             continue
         attached = _server_attached(server)
         if attached is not None:
@@ -312,7 +253,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "find-work":
         return cockpit.find_work()
     if args.command in (None, "cockpit"):
-        _cleanup_legacy_server(tmux.SERVER)
         return cockpit.cockpit()
     if args.command == "init":
         cfg, wrapper = ensure_config()

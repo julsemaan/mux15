@@ -81,7 +81,7 @@ class FinderTest(unittest.TestCase):
             self.finder.set_filters({"Finished"})
             self.assertEqual(self.finder.rows, [])
             self.assertEqual(self.finder.category_counts, expected)
-            self.finder.set_query("dv lt f13")
+            self.finder.set_query("dv mx f13")
             self.assertEqual(self.finder.category_counts,
                              {"Needs attention": 0, "Running": 1, "Finished": 0, "Idle/unknown": 0})
             self.finder.set_query("dev Codex")
@@ -189,7 +189,7 @@ class FinderTest(unittest.TestCase):
         self.assertIn("1: fix/123", agent.path)
 
     def test_path_terms_in_either_order_and_abbreviations(self):
-        for query in ("dev mux15 fix/123", "fix/123 mux15 dev", "dv lt f13"):
+        for query in ("dev mux15 fix/123", "fix/123 mux15 dev", "dv mx f13"):
             with self.subTest(query=query):
                 self.finder.set_query(query)
                 self.assertEqual([r.label for r in self.finder.rows],

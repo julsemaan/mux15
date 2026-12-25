@@ -7,7 +7,6 @@ from mux15.names import (
     INNER_SERVER_SOCKET,
     PaneTarget,
     Target,
-    legacy_server_socket,
     normalize_server,
     server_socket,
     validate_server,
@@ -55,7 +54,7 @@ class SessionNameTest(unittest.TestCase):
                     names.validate_session_name(value)
                 error.assert_called_once_with(handling="exit", reason="invalid_session_name")
 
-    def test_legacy_targets_and_dotted_hostnames_remain_readable(self):
+    def test_dotted_targets_and_hostnames_remain_readable(self):
         for text in ("local:work.one", "ssh:dev.example:work.one"):
             self.assertEqual(names.parse_target(text).format(), text)
         self.assertEqual(names.validate_host("dev.example"), "dev.example")
@@ -79,15 +78,6 @@ class ServerNameTest(unittest.TestCase):
         self.assertEqual(server_socket("default"), "mux15@v1")
         self.assertEqual(server_socket("work"), "mux15@v1-work")
         self.assertEqual(INNER_SERVER_SOCKET, "mux15.inner")
-
-    def test_generated_socket_names_do_not_overlap_legacy_server_names(self):
-        for server, legacy_server in (("default", "v1"), ("work", "v1-work")):
-            with self.subTest(server=server):
-                self.assertNotEqual(server_socket(server), legacy_server_socket(legacy_server))
-
-    def test_legacy_server_socket_names_remain_available_for_cleanup(self):
-        self.assertEqual(legacy_server_socket("default"), "mux15")
-        self.assertEqual(legacy_server_socket("work"), "mux15-work")
 
     def test_server_names_use_safe_name_format(self):
         for value in ("work", "personal_1", "prod.dev-2"):

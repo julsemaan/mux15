@@ -1,7 +1,7 @@
 <h1 align="center">mux15</h1>
 
 <p align="center">
-  mux15, pronounced luh-tee, is a tmux cockpit for local and remote tmux sessions and coding agents.
+  mux15 is a tmux cockpit for local and remote tmux sessions and coding agents.
 </p>
 
 It adds a persistent sidebar to an existing terminal. Your sessions remain ordinary tmux sessions, with your terminal, keybindings, plugins, and workflows unchanged. mux15 keeps managed sessions on a dedicated inner server named `mux15.inner` on each local or remote host, and does not discover or change sessions on tmux's ordinary default server. By default, mux15 applies a server-wide tmux configuration overlay to each `mux15.inner` server. It changes styles, mouse, clipboard, passthrough, and bell settings. Set `tmux_config_overlay = false` to opt out.
