@@ -88,8 +88,9 @@ def run(target: Target, argv: list[str]) -> int:
     try:
         for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGWINCH):
             handlers[signum] = signal.signal(signum, resize if signum == signal.SIGWINCH else cancelled)
-        # Defer cancellation until the parent owns the PID, including inside fork.
-        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM, signal.SIGINT})
+        # Defer cancellation until the parent owns the PID, and every handler until the child
+        # has reset them: the parent's first resize can reach it earlier, while it has no master.
+        previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, handlers)
         try:
             pid, master = pty.fork()
         finally:

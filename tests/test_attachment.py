@@ -280,6 +280,23 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
             self.assertFalse(marker.exists(), "cancellation ran before PID assignment")
             self.assertEqual(termios.tcgetattr(slave), original)
 
+    def test_resize_during_fork_does_not_break_the_child(self):
+        runner = """import os, pty, signal
+from mux15 import attachment
+from mux15.names import Target
+real_fork = pty.fork
+def fork():
+    pid, master = real_fork()
+    if pid == 0:
+        os.kill(os.getpid(), signal.SIGWINCH)
+    return pid, master
+pty.fork = fork
+raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['echo', 'connected']))
+"""
+        process, master, _, _ = self.start("", runner_script=runner)
+        self.read_until(master, b"connected")
+        self.assertEqual(process.wait(timeout=5), 0)
+
     def test_connection_failure_is_visible_and_nonzero(self):
         from mux15 import attachment
         command, path = attachment.command(Target('ssh', 'work', 'dev'), "ssh -t dev true")
