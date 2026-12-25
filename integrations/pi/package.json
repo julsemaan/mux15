@@ -1,6 +1,6 @@
 {
   "name": "mux15-pi",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Pi extension that shows Pi sessions and their status in mux15",
   "type": "module",
   "main": "index.js",
