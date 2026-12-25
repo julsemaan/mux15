@@ -32,20 +32,12 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ -z "$INPUT_VERSION" ]]; then
-            make bump-version
-          else
-            VERSION="$INPUT_VERSION"
-            export VERSION
-            make bump-version VERSION="$VERSION"
-          fi
+          make bump-version VERSION="$INPUT_VERSION"
           uv lock
 
       - name: Read version
         id: version
-        run: |
-          version="$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(uv run --no-project python tools/version.py check)" >> "$GITHUB_OUTPUT"
 
       - name: Check release tag
         env:
@@ -65,12 +57,11 @@ jobs:
           git switch -c "$branch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pyproject.toml mux15/__init__.py uv.lock
-          if git diff --cached --quiet; then
+          if git diff --quiet; then
             echo "::error::Requested version $VERSION matches current version; no changes to commit."
             exit 1
           fi
-          git commit -m "Release version $VERSION"
+          git commit -am "chore(release): bump version to $VERSION"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
       - name: Push release branch
@@ -87,5 +78,5 @@ jobs:
           gh pr create \
             --base main \
             --head "$BRANCH" \
-            --title "Release version $VERSION" \
-            --body "Merge to publish version $VERSION to PyPI and create its GitHub release."
+            --title "chore(release): bump version to $VERSION" \
+            --body "Merge to publish version $VERSION to PyPI and npm and create its GitHub release."

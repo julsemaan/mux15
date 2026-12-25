@@ -1,5 +1,5 @@
+import contextlib
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -30,22 +30,9 @@ class VersionToolTest(unittest.TestCase):
             cwd=self.root, capture_output=True, text=True,
         )
 
-    def read_json(self, path):
-        return json.loads((self.root / path).read_text())
-
     def versions(self):
-        lock = self.read_json("package-lock.json")
-        return [
-            re.search(r'(?m)^version = "([^"]+)"', (self.root / "pyproject.toml").read_text())[1],
-            self.read_json("package.json")["version"],
-            lock["version"],
-            lock["packages"][""]["version"],
-            self.read_json("opencode-plugin/package.json")["version"],
-            self.read_json("pi-extension/package.json")["version"],
-            self.read_json(".codex-plugin/plugin.json")["version"],
-            self.read_json(".claude-plugin/plugin.json")["version"],
-            self.read_json(".claude-plugin/marketplace.json")["plugins"][0]["version"],
-        ]
+        with contextlib.chdir(self.root):
+            return list(version.read_versions().values())
 
     def current(self):
         return self.run_tool("check").stdout.strip()
@@ -76,7 +63,7 @@ class VersionToolTest(unittest.TestCase):
         self.assertEqual(self.versions(), before)
 
     def test_check_reports_drifting_file(self):
-        manifest = self.root / ".claude-plugin/plugin.json"
+        manifest = self.root / "integrations/plugin/.claude-plugin/plugin.json"
         data = json.loads(manifest.read_text())
         data["version"] = "9.9.9"
         manifest.write_text(json.dumps(data, indent=2) + "\n")
@@ -84,7 +71,7 @@ class VersionToolTest(unittest.TestCase):
         result = self.run_tool("check")
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(".claude-plugin/plugin.json: 9.9.9", result.stderr)
+        self.assertIn("plugin.json: 9.9.9", result.stderr)
 
 
 if __name__ == "__main__":

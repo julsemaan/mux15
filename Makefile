@@ -1,7 +1,7 @@
 PYTHON ?= uv run python
 PEXPECT_DIR ?= /tmp/pexpect-pkg
 
-.PHONY: test lint coverage fetch-tmux build-check check dev-install test-e2e test-e2e-docker bump-version
+.PHONY: test lint coverage fetch-tmux build-check check-versions test-node check dev-install test-e2e test-e2e-docker bump-version
 
 test:
 	$(PYTHON) -m unittest discover -s tests -t .
@@ -22,7 +22,15 @@ build-check: fetch-tmux
 	$(PYTHON) -m twine check dist/*
 	$(PYTHON) tools/check_dist.py dist
 
-check: lint coverage build-check
+check-versions:
+	$(PYTHON) tools/version.py check
+
+test-node:
+	npm ci
+	npm test
+	$(PYTHON) tools/check_npm_packages.py
+
+check: check-versions lint coverage test-node build-check
 
 # E2e tests must run in Docker to avoid tampering with host tmux sessions.
 test-e2e: test-e2e-docker
@@ -33,7 +41,7 @@ test-e2e-docker: fetch-tmux
 
 dev-install: fetch-tmux
 	uv sync
-	uv tool install --editable . --with-executables-from agent-status --force
+	uv tool install --editable . --force
 
 bump-version:
-	uv run --no-project python tools/bump_version.py
+	uv run --no-project python tools/version.py bump "$$VERSION"

@@ -4,9 +4,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - pyproject.toml
-      - mux15/__init__.py
     types:
       - closed
 
@@ -42,60 +39,26 @@ jobs:
           version: "0.13.9"
           python-version: "3.14"
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+
       - name: Validate release
         id: validate-release
         env:
           RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
-          uv run python - <<'PY'
-          import os
-          import re
-          import subprocess
-          import tomllib
-          from pathlib import Path
-
-          project_version = tomllib.loads(
-              Path("pyproject.toml").read_text()
-          )["project"]["version"]
-          package_match = re.fullmatch(
-              r'__version__\s*=\s*"([^"]+)"\s*',
-              Path("mux15/__init__.py").read_text(),
-          )
-          if package_match is None:
-              raise SystemExit("mux15/__init__.py does not define __version__")
-          package_version = package_match.group(1)
-
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", project_version):
-              raise SystemExit(
-                  f"Version must use MAJOR.MINOR.PATCH format: {project_version!r}"
-              )
-          if project_version != package_version:
-              raise SystemExit(
-                  "Version mismatch: "
-                  f"pyproject.toml={project_version!r}, "
-                  f"mux15/__init__.py={package_version!r}"
-              )
-
-          expected_branch = f"release/v{project_version}"
-          if os.environ["RELEASE_BRANCH"] != expected_branch:
-              raise SystemExit(
-                  "Release branch mismatch: "
-                  f"expected {expected_branch!r}, "
-                  f"got {os.environ['RELEASE_BRANCH']!r}"
-              )
-
-          tag = f"v{project_version}"
-          tag_exists = subprocess.run(
-              ["git", "show-ref", "--verify", "--quiet", f"refs/tags/{tag}"],
-              check=False,
-          ).returncode == 0
-          if tag_exists:
-              raise SystemExit(f"Tag {tag} already exists")
-
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-              output.write(f"version={project_version}\n")
-          print(f"Validated release {project_version}")
-          PY
+          version=$(uv run --no-project python tools/version.py check)
+          if [ "$RELEASE_BRANCH" != "release/v$version" ]; then
+            echo "::error::Release branch $RELEASE_BRANCH does not match version $version"
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "::error::Tag v$version already exists"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Run quality gate and build distributions
         run: make check
@@ -121,7 +84,7 @@ jobs:
             release-assets/LICENSES.tar.gz
           if-no-files-found: error
 
-  publish:
+  publish-pypi:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -138,8 +101,36 @@ jobs:
       - name: Publish distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
 
+  publish-npm:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        integration: [pi, opencode]
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/mux15-${{ matrix.integration }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      - name: Install an npm that supports trusted publishing
+        run: npm install --global npm@11.5.1
+      - name: Publish to npm
+        working-directory: integrations/${{ matrix.integration }}
+        run: npm publish
+
   github-release:
-    needs: [build, publish]
+    needs: [build, publish-pypi, publish-npm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

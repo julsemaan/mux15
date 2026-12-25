@@ -11,40 +11,42 @@ import re
 import sys
 from pathlib import Path
 
-PYPROJECT_VERSION = re.compile(r'(?m)^version = "([^"]+)"')
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
 
-# (file, JSON key path). An empty key path means pyproject.toml's regex.
+# (file, where the version is): a regex for text files, or a JSON key path.
 VERSION_FILES = [
-    ("pyproject.toml", ()),
+    ("pyproject.toml", re.compile(r'(?m)^(version = ")([^"]+)')),
+    ("mux15/__init__.py", re.compile(r'(?m)^(__version__ = ")([^"]+)')),
     ("package.json", ("version",)),
     ("package-lock.json", ("version",)),
     ("package-lock.json", ("packages", "", "version")),
-    ("opencode-plugin/package.json", ("version",)),
-    ("pi-extension/package.json", ("version",)),
-    (".codex-plugin/plugin.json", ("version",)),
-    (".claude-plugin/plugin.json", ("version",)),
+    ("package-lock.json", ("packages", "integrations/opencode", "version")),
+    ("package-lock.json", ("packages", "integrations/pi", "version")),
+    ("integrations/opencode/package.json", ("version",)),
+    ("integrations/pi/package.json", ("version",)),
+    ("integrations/plugin/.claude-plugin/plugin.json", ("version",)),
+    ("integrations/plugin/.codex-plugin/plugin.json", ("version",)),
     (".claude-plugin/marketplace.json", ("plugins", 0, "version")),
 ]
 
 
-def label(path, keys):
-    if len(keys) <= 1:
+def label(path, where):
+    if isinstance(where, re.Pattern) or len(where) == 1:
         return path
-    return f"{path} {''.join(f'[{json.dumps(key)}]' for key in keys)}"
+    return f"{path} {''.join(f'[{json.dumps(key)}]' for key in where)}"
 
 
 def read_versions():
     versions = {}
-    for path, keys in VERSION_FILES:
+    for path, where in VERSION_FILES:
         text = Path(path).read_text()
-        if not keys:
-            versions[label(path, keys)] = PYPROJECT_VERSION.search(text).group(1)
+        if isinstance(where, re.Pattern):
+            versions[label(path, where)] = where.search(text)[2]
             continue
         node = json.loads(text)
-        for key in keys:
+        for key in where:
             node = node[key]
-        versions[label(path, keys)] = node
+        versions[label(path, where)] = node
     return versions
 
 
@@ -57,21 +59,17 @@ def check():
 
 
 def write_version(version):
-    keys_by_file = {}
-    for path, keys in VERSION_FILES:
-        keys_by_file.setdefault(path, []).append(keys)
-    for path, key_paths in keys_by_file.items():
+    for path, where in VERSION_FILES:
         file = Path(path)
         text = file.read_text()
-        if path == "pyproject.toml":
-            file.write_text(PYPROJECT_VERSION.sub(f'version = "{version}"', text, count=1))
+        if isinstance(where, re.Pattern):
+            file.write_text(where.sub(rf"\g<1>{version}", text, count=1))
             continue
         data = json.loads(text)
-        for keys in key_paths:
-            node = data
-            for key in keys[:-1]:
-                node = node[key]
-            node[keys[-1]] = version
+        node = data
+        for key in where[:-1]:
+            node = node[key]
+        node[where[-1]] = version
         file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
