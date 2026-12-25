@@ -284,11 +284,14 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
         runner = """import os, pty, signal
 from mux15 import attachment
 from mux15.names import Target
-real_fork = pty.fork
+real_fork, real_signal = pty.fork, signal.signal
+def resize_then_reset(*args):
+    os.kill(os.getpid(), signal.SIGWINCH)
+    return real_signal(*args)
 def fork():
     pid, master = real_fork()
     if pid == 0:
-        os.kill(os.getpid(), signal.SIGWINCH)
+        signal.signal = resize_then_reset
     return pid, master
 pty.fork = fork
 raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['echo', 'connected']))
