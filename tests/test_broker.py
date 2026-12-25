@@ -9,13 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from uuid import uuid4
 
-from letee import broker
+from mux15 import broker
 
 
 # Run the real remote dispatcher with an in-memory handler, never SSH or tmux.
 _REMOTE = '''
 import os, sys, time, json, types
-from letee import broker
+from mux15 import broker
 
 def record(op):
     with open(sys.argv[1], 'a') as log:
@@ -36,7 +36,7 @@ def handle(message):
 
 import threading
 released = threading.Event()
-sys.modules['letee.warm_remote'] = types.SimpleNamespace(handle=handle, close=lambda: record('close'))
+sys.modules['mux15.warm_remote'] = types.SimpleNamespace(handle=handle, close=lambda: record('close'))
 record('start')
 sys.exit(broker.serve())
 '''
@@ -49,7 +49,7 @@ def message(attachment, op):
 class BrokerTests(unittest.TestCase):
     def setUp(self):
         self.log = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'events'
-        self.ssh = self.enterContext(patch('letee.sessions.ssh_command', return_value=(sys.executable, '-c', _REMOTE, str(self.log))))
+        self.ssh = self.enterContext(patch('mux15.sessions.ssh_command', return_value=(sys.executable, '-c', _REMOTE, str(self.log))))
         self.key = (uuid4().hex, 'host', '/private/master')
         self.a, self.b = uuid4().hex, uuid4().hex
 
@@ -121,7 +121,7 @@ class BrokerTests(unittest.TestCase):
             script = '''
 import os, sys
 from unittest.mock import patch
-from letee import broker
+from mux15 import broker
 with patch.object(broker, '_start', side_effect=AssertionError), broker.lease(*sys.argv[1:]):
     os._exit(0)
 '''

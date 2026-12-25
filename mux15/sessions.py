@@ -32,25 +32,25 @@ from .names import INNER_SERVER_SOCKET, SESSION_ID_RE, PaneTarget, Target, Windo
 
 
 OVERLAY_FILE = Path(__file__).with_name("tmux-overlay.conf")
-REMOTE_OVERLAY_PATH = "~/.config/letee/tmux-overlay.conf"
+REMOTE_OVERLAY_PATH = "~/.config/mux15/tmux-overlay.conf"
 OPEN_FILE_FILE = Path(__file__).with_name("open_file.py")
 # Atomic remote install: private dir, temp file, rename. Unconditional rewrite
-# replaces stale remote copies whenever letee ships an updated overlay.
+# replaces stale remote copies whenever mux15 ships an updated overlay.
 _SSH_INSTALL_OVERLAY = (
-    "umask 077 && mkdir -p ~/.config/letee && chmod 700 ~/.config/letee"
-    " && tmp=$(mktemp ~/.config/letee/.tmux-overlay.conf.XXXXXX)"
+    "umask 077 && mkdir -p ~/.config/mux15 && chmod 700 ~/.config/mux15"
+    " && tmp=$(mktemp ~/.config/mux15/.tmux-overlay.conf.XXXXXX)"
     " && trap 'rm -f \"$tmp\"' 0 HUP INT TERM"
-    " && cat > \"$tmp\" && mv \"$tmp\" ~/.config/letee/tmux-overlay.conf"
+    " && cat > \"$tmp\" && mv \"$tmp\" ~/.config/mux15/tmux-overlay.conf"
     " && trap - 0 HUP INT TERM"
-    " && tmp=$(mktemp ~/.config/letee/.open_file.py.XXXXXX)"
+    " && tmp=$(mktemp ~/.config/mux15/.open_file.py.XXXXXX)"
     " && trap 'rm -f \"$tmp\"' 0 HUP INT TERM"
     f" && printf %s {shlex.quote(OPEN_FILE_FILE.read_text())} > \"$tmp\""
-    " && mv \"$tmp\" ~/.config/letee/open_file.py"
+    " && mv \"$tmp\" ~/.config/mux15/open_file.py"
     " && trap - 0 HUP INT TERM"
 )
 
 
-FALLBACK_AGENT_SOCKET = Path.home() / ".ssh" / "letee-agent.sock"
+FALLBACK_AGENT_SOCKET = Path.home() / ".ssh" / "mux15-agent.sock"
 _AGENT_START_ATTEMPTS = 20
 _AGENT_START_DELAY = 0.05
 SSH_OPTIONS = (
@@ -58,11 +58,11 @@ SSH_OPTIONS = (
 )
 MULTIPLEX_OPTIONS = (
     "-o", "ControlMaster=auto",
-    "-o", "ControlPath=~/.ssh/letee-%C",
+    "-o", "ControlPath=~/.ssh/mux15-%C",
 )
 INTERACTIVE_OPTIONS = (
     "-o", "ControlMaster=no",
-    "-o", "ControlPath=~/.ssh/letee-%C",
+    "-o", "ControlPath=~/.ssh/mux15-%C",
 )
 PERSIST_OPTIONS = (
     "-o", "ControlPersist=10m",
@@ -134,7 +134,7 @@ except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
     print(error, file=sys.stderr)
     raise SystemExit(1)
 finally:
-    print("LETEE_DIAG kill_agent", stage, category, query_count, signal_count)'''
+    print("MUX15_DIAG kill_agent", stage, category, query_count, signal_count)'''
 
 
 def _session_operation(name: str):
@@ -498,31 +498,31 @@ def ssh_command(*args: str, persistent_ssh: bool | None = None, interactive: boo
     )
 
 
-INSTALL_URL = "https://raw.githubusercontent.com/julsemaan/letee/main/install.sh"
+INSTALL_URL = "https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh"
 INSTALL_COMMAND = f"curl -LsSf {INSTALL_URL} | sh"
 # Download fully before running so a failed curl exits non-zero instead of piping nothing to sh.
 _INSTALL_SCRIPT = f'script=$(curl -LsSf {INSTALL_URL}) && sh -c "$script"'
 INSTALL_REMOTE_COMMAND = f"sh -c {shlex.quote(_INSTALL_SCRIPT)}"
-LETEE_MISSING = "letee missing"
-TMUX_PATH_MARKER = "LETEE_TMUX="
-WARM_MARKER = "LETEE_WARM=1"
+MUX15_MISSING = "mux15 missing"
+TMUX_PATH_MARKER = "MUX15_TMUX="
+WARM_MARKER = "MUX15_WARM=1"
 
 
 def install_argv(host: str) -> tuple[str, ...]:
-    """Install (or upgrade) letee on host over an interactive SSH session."""
+    """Install (or upgrade) mux15 on host over an interactive SSH session."""
     return ssh_command("-t", validate_host(host), INSTALL_REMOTE_COMMAND, interactive=True)
 
 
-def remote_letee_command(*args: str) -> str:
-    """Resolve letee on the login PATH, then at the installer's default location."""
+def remote_mux15_command(*args: str) -> str:
+    """Resolve mux15 on the login PATH, then at the installer's default location."""
     command = (
-        'letee=$(command -v letee) || letee="$HOME/.local/bin/letee"; '
-        f'exec "$letee" {shlex.join(args)}'
+        'mux15=$(command -v mux15) || mux15="$HOME/.local/bin/mux15"; '
+        f'exec "$mux15" {shlex.join(args)}'
     )
     return f'"${{SHELL:-/bin/sh}}" -lc {shlex.quote(command)}'
 
 
-_REMOTE_TMUX_PATH = "exec " + remote_letee_command("tmux-path")
+_REMOTE_TMUX_PATH = "exec " + remote_mux15_command("tmux-path")
 # Serializes the cache's read-merge-write so parallel lookups don't drop each other's entries.
 _REMOTE_TMUX_CACHE_LOCK = threading.Lock()
 
@@ -542,8 +542,8 @@ def _save_remote_tmux(cache: dict[str, str | dict[str, str]]) -> None:
     os.replace(temporary, path)
 
 
-class RemoteLeteeMissing(SystemExit):
-    """letee is not installed on a remote host (or not on its login PATH)."""
+class RemoteMux15Missing(SystemExit):
+    """mux15 is not installed on a remote host (or not on its login PATH)."""
 
 
 def forget_remote_tmux() -> None:
@@ -587,7 +587,7 @@ def remote_tmux(
     host: str, *, connect_timeout: int | None = None, timeout: float | None = None,
     on_spawn: Callable[[subprocess.Popen], None] | None = None,
 ) -> str:
-    """Return the tmux executable letee uses on host, asking its letee once.
+    """Return the tmux executable mux15 uses on host, asking its mux15 once.
 
     on_spawn receives the ssh process so a caller can stop an in-flight lookup.
     """
@@ -630,7 +630,7 @@ def remote_tmux(
                      if line.startswith(TMUX_PATH_MARKER)), "")
         if result.returncode != 0 or not path:
             span.outcome = "missing"
-            raise RemoteLeteeMissing(f"letee is not installed on {host} (or not on its login PATH). "
+            raise RemoteMux15Missing(f"mux15 is not installed on {host} (or not on its login PATH). "
                                      f"Install it there with: {INSTALL_COMMAND}")
         entry = {"path": path, "capability": WARM_MARKER} if WARM_MARKER in result.stdout.splitlines() else path
         with _REMOTE_TMUX_CACHE_LOCK:
@@ -639,21 +639,21 @@ def remote_tmux(
         return path
 
 
-def _letee_missing(host: str) -> bool:
+def _mux15_missing(host: str) -> bool:
     try:
         remote_tmux(host)
-    except RemoteLeteeMissing:
+    except RemoteMux15Missing:
         return True
     except SystemExit:
         pass
     return False
 
 
-def missing_letee(hosts: Iterable[str]) -> list[str]:
-    """Return the hosts where letee is not installed, resolving their tmux in parallel."""
+def missing_mux15(hosts: Iterable[str]) -> list[str]:
+    """Return the hosts where mux15 is not installed, resolving their tmux in parallel."""
     hosts = list(hosts)
     with ThreadPoolExecutor() as executor:
-        futures = [executor.submit(copy_context().run, _letee_missing, host) for host in hosts]
+        futures = [executor.submit(copy_context().run, _mux15_missing, host) for host in hosts]
         return [host for host, future in zip(hosts, futures) if future.result()]
 
 
@@ -707,9 +707,9 @@ def _run_inner(operation: str, target: Target, argv: tuple[str, ...], **kwargs: 
 
 
 def _remote_overlay_contents() -> str:
-    # Remote letee may predate open-file. Ship the stdlib helper alongside the
+    # Remote mux15 may predate open-file. Ship the stdlib helper alongside the
     # overlay and run it with the tmux binary already exposed on PATH.
-    return OVERLAY_FILE.read_text().replace("letee open-file", 'python3 "$HOME/.config/letee/open_file.py"')
+    return OVERLAY_FILE.read_text().replace("mux15 open-file", 'python3 "$HOME/.config/mux15/open_file.py"')
 
 
 @_session_operation("sessions.overlay_install")
@@ -736,7 +736,7 @@ def _remote_attach_command(
     if load_ssh_image_paste():
         base_json = json.dumps(tmux_base or inner_argv(target.host))
         # Internal metadata, decoded by clipboard.connection before SSH execution.
-        command = shlex.join(("env", f"LETEE_PASTE_TMUX_BASE={base_json}", command, paste_command))
+        command = shlex.join(("env", f"MUX15_PASTE_TMUX_BASE={base_json}", command, paste_command))
     return shlex.join(ssh_command("-t", target.host or "", command, interactive=True))
 
 
@@ -744,7 +744,7 @@ def warm_argv(target: Target, argv: list[str], attachment: str) -> list[str]:
     """Wrap a prepared SSH attachment, preserving the final tmux client's PID."""
     command = argv[-1]
     fields = shlex.split(command)
-    paste = len(fields) == 4 and fields[0] == "env" and fields[1].startswith("LETEE_PASTE_TMUX_BASE=")
+    paste = len(fields) == 4 and fields[0] == "env" and fields[1].startswith("MUX15_PASTE_TMUX_BASE=")
     if paste:
         command = fields[3]
         from .paste_paths import tmux_base
@@ -759,7 +759,7 @@ def warm_argv(target: Target, argv: list[str], attachment: str) -> list[str]:
     if command.count(invocation) != 1:
         raise ValueError("Ambiguous tmux attachment")
     command = command.replace(invocation, "exec " + invocation, 1)
-    remote = remote_letee_command("warm-attach", attachment, target.session, json.dumps(base), command, "1" if paste else "0")
+    remote = remote_mux15_command("warm-attach", attachment, target.session, json.dumps(base), command, "1" if paste else "0")
     return [*argv[:-1], remote]
 
 
@@ -799,7 +799,7 @@ def attach_command(
         commands = [(f'if ready=$({probe} 2>/dev/null) && [ "$ready" = 1 ] && {exists} 2>/dev/null; '
                      f'then {command}; else exit 75; fi') for command in commands]
     if restore:
-        # An old remote letee fails the guard; attachment must still run.
+        # An old remote mux15 fails the guard; attachment must still run.
         guard = resurrect.remote_guard(target.host or '')
         commands = [f"{{ {{ {guard}; }} </dev/null >/dev/null 2>&1; {command}; }}" for command in commands]
     return _remote_attach_command(target, commands[0], overlay=overlay, paste_command=commands[-1])
@@ -910,7 +910,7 @@ def _remote_metadata(operation: str, target: Target, result) -> None:
         # Bound both parsing work and accepted fields. Never log remote text.
         for line in stream[-4096:].splitlines()[-16:]:
             match = re.fullmatch(
-                r"LETEE_DIAG kill_agent (arguments|pane_lookup|foreground_lookup|pane_group|foreground_validate|signal|done) "
+                r"MUX15_DIAG kill_agent (arguments|pane_lookup|foreground_lookup|pane_group|foreground_validate|signal|done) "
                 r"(success|CalledProcessError|TimeoutExpired|OSError|RuntimeError|ValueError|SubprocessError) ([0-2]) ([01])",
                 line,
             )
@@ -919,7 +919,7 @@ def _remote_metadata(operation: str, target: Target, result) -> None:
                 diagnostics.log("sessions.kill_agent.remote", stage=stage, category=category,
                                 query_count=int(queries), signal_count=int(signals))
                 found = True
-            match = re.fullmatch(r"LETEE_DIAG overlay ([0-9]{1,3})", line)
+            match = re.fullmatch(r"MUX15_DIAG overlay ([0-9]{1,3})", line)
             if operation == "create" and match and not found and int(match[1]) <= 255:
                 code = int(match[1])
                 diagnostics.log("sessions.overlay_source.remote", returncode=code,
@@ -1025,7 +1025,7 @@ def remote_state(target: Target) -> RemoteState:
 
 
 def _restore_remote(target: Target) -> RestoreOutcome:
-    """Best effort: an old remote letee or a slow restore must not block creation."""
+    """Best effort: an old remote mux15 or a slow restore must not block creation."""
     try:
         _run("restore", target, ssh_command(target.host or "", resurrect.remote_guard(target.host or "")),
              timeout=load_timing().session_restore_timeout)
@@ -1070,7 +1070,7 @@ def create(target: Target, *, overlay: bool | None = None) -> None:
         shell = shell_join(command)
         if overlay:
             shell += (f" && {{ {shell_join(inner_argv(target.host, 'source-file'))} {REMOTE_OVERLAY_PATH}; "
-                      "letee_overlay_rc=$?; printf 'LETEE_DIAG overlay %s\\n' \"$letee_overlay_rc\"; true; }")
+                      "mux15_overlay_rc=$?; printf 'MUX15_DIAG overlay %s\\n' \"$mux15_overlay_rc\"; true; }")
         _run("create", target, ssh_command(target.host or "", shell))
 
 
@@ -1112,7 +1112,7 @@ def kill(target: Target) -> None:
     if target.kind == "local":
         resurrect.forget()
         return
-    # Best effort: an old remote letee lacks `forget`, and the kill already succeeded.
+    # Best effort: an old remote mux15 lacks `forget`, and the kill already succeeded.
     try:
         _run("forget", target, ssh_command("-n", "-o", "BatchMode=yes", target.host or "",
                                            resurrect.remote_command("forget")))

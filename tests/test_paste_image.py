@@ -15,9 +15,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from letee import clipboard
+from mux15 import clipboard
 
-cli = importlib.import_module("letee.__main__")
+cli = importlib.import_module("mux15.__main__")
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=")
 TOKEN = "a" * 64
 
@@ -116,7 +116,7 @@ class PasteImageTest(unittest.TestCase):
     def test_native_paste_defaults_match_protocol_limits(self):
         self.assertEqual(clipboard.PASTE_MAX_BYTES, 20 * 1024 * 1024)
         self.assertEqual(clipboard.PASTE_TIMEOUT, 10)
-        self.assertEqual(clipboard.PASTE_IMAGE_DIR, Path(f"/tmp/letee-paste-images-{os.getuid()}"))
+        self.assertEqual(clipboard.PASTE_IMAGE_DIR, Path(f"/tmp/mux15-paste-images-{os.getuid()}"))
         self.assertEqual(clipboard.PASTE_IMAGE_EXTENSIONS,
                          {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"})
 
@@ -146,7 +146,7 @@ class PasteImageTest(unittest.TestCase):
 
     def test_current_tmux_session_overrides_stale_shell_environment(self):
         with (patch.dict(os.environ, {"TMUX": "/private/so,cket,123,0", "TMUX_PANE": "%4", "PI_PASTE_DIR": "/stale"}),
-              patch("letee.tmux.tmux_executable", return_value="/bundled/tmux"),
+              patch("mux15.tmux.tmux_executable", return_value="/bundled/tmux"),
               patch.object(clipboard.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, f"PI_PASTE_DIR={self.directory}\n")) as run,
               self.bridge(), patch.object(clipboard, "PASTE_IMAGE_DIR", self.output),
               contextlib.redirect_stdout(io.StringIO())):
@@ -161,7 +161,7 @@ class PasteImageTest(unittest.TestCase):
         for result in results:
             with (self.subTest(result=result),
                   patch.dict(os.environ, {"TMUX": "/private/socket,123,0", "TMUX_PANE": "%4", "SSH_CONNECTION": "1 2 3 4"}),
-                  patch("letee.tmux.tmux_executable", return_value="/bundled/tmux"),
+                  patch("mux15.tmux.tmux_executable", return_value="/bundled/tmux"),
                   patch.object(clipboard, "_daemon", side_effect=AssertionError("Must not spawn")),
                   patch.object(clipboard.subprocess, "run", return_value=result) as run):
                 with self.assertRaisesRegex(ValueError, "bridge"):
@@ -210,7 +210,7 @@ class PasteImageTest(unittest.TestCase):
 
     def test_tmux_pane_without_bridge_falls_back_to_local(self):
         with (patch.dict(os.environ, {"TMUX": "/private/socket,123,0", "TMUX_PANE": "%4"}, clear=True),
-              patch("letee.tmux.tmux_executable", return_value="/bundled/tmux"),
+              patch("mux15.tmux.tmux_executable", return_value="/bundled/tmux"),
               patch.object(clipboard.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "")),
               self.local_daemon(), patch.object(clipboard, "PASTE_IMAGE_DIR", self.output),
               contextlib.redirect_stdout(io.StringIO()) as stdout):
@@ -386,14 +386,14 @@ class PasteImageTest(unittest.TestCase):
 
     def test_bridge_accepts_aliased_temp_root_but_rejects_symlinked_bridge_parent(self):
         real = self.root / "real"
-        (real / "letee-paste" / "key").mkdir(mode=0o700, parents=True)
+        (real / "mux15-paste" / "key").mkdir(mode=0o700, parents=True)
         (self.root / "alias").symlink_to(real)
-        self.directory = self.root / "alias" / "letee-paste" / "key"
+        self.directory = self.root / "alias" / "mux15-paste" / "key"
         self.metadata = self.directory / "connection.json"
         with self.bridge():
             self.assertEqual(clipboard._request_paste_image(self.directory), (PNG, "png"))
-        (real / "link").symlink_to(real / "letee-paste")
-        for directory in (real / "link" / "key", Path(str(real / "letee-paste") + "/../letee-paste/key")):
+        (real / "link").symlink_to(real / "mux15-paste")
+        for directory in (real / "link" / "key", Path(str(real / "mux15-paste") + "/../mux15-paste/key")):
             with self.subTest(directory=directory), self.assertRaises(ValueError):
                 clipboard._request_paste_image(directory)
 

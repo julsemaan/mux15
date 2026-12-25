@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import ANY, Mock, call, patch
 
 from tests import use_bare_inner_tmux
-from letee.discovery import (
+from mux15.discovery import (
     AgentEntry,
     DiscoveryPoller,
     SessionSnapshot,
@@ -31,9 +31,9 @@ from letee.discovery import (
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from letee import sessions
-from letee.names import INNER_SERVER_SOCKET, PaneTarget, Target
-from letee.config import Timing, load_timing
+from mux15 import sessions
+from mux15.names import INNER_SERVER_SOCKET, PaneTarget, Target
+from mux15.config import Timing, load_timing
 
 
 REAL_POPEN = subprocess.Popen
@@ -85,7 +85,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
     def setUp(self):
         self.events = []
         ids = iter(f"discovery-{index}" for index in range(100))
-        id_patch = patch("letee.discovery.diagnostics.get_diagnostics", return_value=Mock(new_id=lambda kind: next(ids), context_values=lambda: {}, context=lambda **fields: nullcontext()))
+        id_patch = patch("mux15.discovery.diagnostics.get_diagnostics", return_value=Mock(new_id=lambda kind: next(ids), context_values=lambda: {}, context=lambda **fields: nullcontext()))
         id_patch.start()
         self.addCleanup(id_patch.stop)
 
@@ -102,15 +102,15 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
             ("log", lambda event, **fields: self.events.append((event, fields))),
             ("error", lambda exc=None, **fields: self.events.append(("error", {"error_type": type(exc).__name__, **fields}))),
         ):
-            patcher = patch(f"letee.discovery.diagnostics.{name}", replacement, create=True)
+            patcher = patch(f"mux15.discovery.diagnostics.{name}", replacement, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def test_local_agent_directory_error_returns_empty_and_logs_safe_fallback(self):
-        from letee.discovery import _read_local_agents
+        from mux15.discovery import _read_local_agents
         directory = Mock()
         directory.glob.side_effect = OSError("private directory")
-        with patch("letee.discovery._status_dir", return_value=directory):
+        with patch("mux15.discovery._status_dir", return_value=directory):
             self.assertEqual(_read_local_agents((), request_id="request-1"), ())
         error = next(fields for event, fields in self.events if event == "error")
         self.assertEqual(error["reason"], "directory_read")
@@ -123,9 +123,9 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
             self.events.clear()
             with (
                 self.subTest(remote=remote),
-                patch("letee.discovery._persistent_master_alive", return_value=False),
-                patch("letee.discovery.subprocess.Popen", side_effect=OSError("private spawn")),
-                patch("letee.discovery.subprocess.run", side_effect=OSError("private spawn")),
+                patch("mux15.discovery._persistent_master_alive", return_value=False),
+                patch("mux15.discovery.subprocess.Popen", side_effect=OSError("private spawn")),
+                patch("mux15.discovery.subprocess.run", side_effect=OSError("private spawn")),
             ):
                 snapshot = remote_snapshot("dev") if remote else local_snapshot()
             self.assertFalse(snapshot.available)
@@ -144,10 +144,10 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
             failure = subprocess.TimeoutExpired(["PRIVATE command"], 5, output="PRIVATE stdout", stderr="PRIVATE stderr")
             with (
                 self.subTest(remote=remote),
-                patch("letee.discovery._persistent_master_alive", return_value=False),
-                patch("letee.discovery.subprocess.run", side_effect=failure),
-                patch("letee.discovery.subprocess.Popen", return_value=process),
-                patch("letee.discovery.os.killpg") as killpg,
+                patch("mux15.discovery._persistent_master_alive", return_value=False),
+                patch("mux15.discovery.subprocess.run", side_effect=failure),
+                patch("mux15.discovery.subprocess.Popen", return_value=process),
+                patch("mux15.discovery.os.killpg") as killpg,
             ):
                 snapshot = remote_snapshot("dev") if remote else local_snapshot()
             self.assertFalse(snapshot.available)
@@ -176,7 +176,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
             subprocess.SubprocessError("PRIVATE subprocess failure"),
         ):
             self.events.clear()
-            with self.subTest(failure=type(failure).__name__), patch("letee.discovery.subprocess.run", side_effect=failure):
+            with self.subTest(failure=type(failure).__name__), patch("mux15.discovery.subprocess.run", side_effect=failure):
                 self.assertIsNone(_persistent_master_alive("dev", True))
             fields = next(fields for event, fields in self.events if event == "discovery.master_check")
             self.assertEqual(fields["outcome"], "inconclusive")
@@ -189,7 +189,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 
     def test_term_missing_group_is_ignored_and_cleanup_still_reaps(self):
         process = FakeProcess(0, stdout="PRIVATE output", pid=123)
-        with patch("letee.discovery.os.killpg", side_effect=ProcessLookupError("PRIVATE group")) as killpg:
+        with patch("mux15.discovery.os.killpg", side_effect=ProcessLookupError("PRIVATE group")) as killpg:
             self.assertEqual(_stop_process(process, request_id="request-1"), ("PRIVATE output", ""))
         self.assertEqual(killpg.call_args_list, [call(123, signal.SIGTERM), call(123, signal.SIGKILL)])
         self.assertTrue(process.communicated)
@@ -207,9 +207,9 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         process = Mock(pid=123)
         process.wait.side_effect = OSError("private wait")
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=process),
-            patch("letee.discovery._stop_process", return_value=(None, None)) as stop,
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery._stop_process", return_value=(None, None)) as stop,
         ):
             snapshot = remote_snapshot("dev")
         self.assertFalse(snapshot.available)
@@ -244,7 +244,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 
     def test_parse_summary_counts_rejections_without_payloads(self):
         snapshot = _source_result(
-            0, "work:@1:%1:0:-:/private/socket\nbad line\n\n__LETEE_AGENT_STATUS__\nnot json\n{}\n",
+            0, "work:@1:%1:0:-:/private/socket\nbad line\n\n__MUX15_AGENT_STATUS__\nnot json\n{}\n",
             "private stderr", kind="ssh", host="dev",
         )
         self.assertTrue(snapshot.available)
@@ -255,7 +255,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         self.assertNotIn("not json", repr(self.events))
 
     def test_remote_reader_emits_bounded_failure_summary(self):
-        from letee.discovery import _REMOTE_READER
+        from mux15.discovery import _REMOTE_READER
         with tempfile.TemporaryDirectory() as directory:
             from pathlib import Path
             Path(directory, "valid.json").write_text('{"hello":"private value"}')
@@ -265,7 +265,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
                 env=dict(os.environ, AGENT_STATUS_DIR=directory), check=True,
             )
         records = [json.loads(line) for line in result.stdout.splitlines()]
-        summary = records[-1]["_letee_discovery"]
+        summary = records[-1]["_mux15_discovery"]
         self.assertEqual(summary, {"file_count": 2, "loaded_count": 1, "failed_count": 1})
         self.assertNotIn("private", json.dumps(summary))
 
@@ -294,7 +294,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         request.output.write(b"work:@1:%1:0:-:/tmp/tmux\n")
         expired.returncode = 0
         now[0] = poller._timing.remote_command_timeout + 100
-        with patch("letee.discovery.os.killpg", side_effect=ProcessLookupError):
+        with patch("mux15.discovery.os.killpg", side_effect=ProcessLookupError):
             self.assertFalse(poller.tick())
         self.assertIs(poller.remotes["dev"], previous)
         self.assertTrue(request.output.closed)
@@ -333,7 +333,7 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 
     def test_cleanup_records_escalation_and_expected_missing_group(self):
         process = GroupTimeoutProcess(pid=123)
-        with patch("letee.discovery.os.killpg", side_effect=[None, ProcessLookupError()]):
+        with patch("mux15.discovery.os.killpg", side_effect=[None, ProcessLookupError()]):
             _stop_process(process, request_id="request-1", reason="timeout")
         fields = next(fields for event, fields in self.events if event == "discovery.process_cleanup")
         self.assertTrue(fields["term_sent"])
@@ -344,8 +344,8 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
         self.assertTrue(process.communicated)
 
     def test_remote_metadata_is_allowlisted_and_capped(self):
-        payload = {"_letee_discovery": {"file_count": 10**20, "loaded_count": -1, "failed_count": "private", "private": "secret"}}
-        snapshot = _source_result(0, "\n__LETEE_AGENT_STATUS__\n" + json.dumps(payload), "", kind="ssh", host="dev")
+        payload = {"_mux15_discovery": {"file_count": 10**20, "loaded_count": -1, "failed_count": "private", "private": "secret"}}
+        snapshot = _source_result(0, "\n__MUX15_AGENT_STATUS__\n" + json.dumps(payload), "", kind="ssh", host="dev")
         self.assertTrue(snapshot.available)
         fields = next(fields for event, fields in self.events if event == "discovery.source_result")
         self.assertEqual(fields["remote_reader_counts"], {"file_count": 1024 * 1024})
@@ -384,13 +384,13 @@ class DiscoveryInstrumentationTest(unittest.TestCase):
 class DiscoveryDiagnosticFaultTest(unittest.TestCase):
     def setUp(self):
         from pathlib import Path
-        from letee.diagnostics import Diagnostics
+        from mux15.diagnostics import Diagnostics
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "events.jsonl"
         self.logger = Diagnostics(self.path)
         self.addCleanup(self.logger.close)
-        patcher = patch("letee.diagnostics.get_diagnostics", return_value=self.logger)
+        patcher = patch("mux15.diagnostics.get_diagnostics", return_value=self.logger)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -402,9 +402,9 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
 
     def test_local_read_error_has_safe_frames(self):
         from pathlib import Path
-        from letee.discovery import _read_local_agents
+        from mux15.discovery import _read_local_agents
         Path(self.directory.name, "status.json").write_text("{}")
-        with patch("letee.discovery._status_dir", return_value=Path(self.directory.name)), patch.object(Path, "read_text", side_effect=PermissionError("PRIVATE file")):
+        with patch("mux15.discovery._status_dir", return_value=Path(self.directory.name)), patch.object(Path, "read_text", side_effect=PermissionError("PRIVATE file")):
             _read_local_agents((), request_id="read-1")
         error = next(record for record in self.records() if record["event"] == "error")
         self.assertEqual(error["handling"], "skip")
@@ -413,13 +413,13 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
         self.assertEqual(error["request_id"], "read-1")
 
     def test_missing_remote_reader_is_distinct_and_private(self):
-        snapshot = _source_result(0, "\n__LETEE_AGENT_STATUS__\n", "PRIVATE python missing", kind="ssh", host="dev")
+        snapshot = _source_result(0, "\n__MUX15_AGENT_STATUS__\n", "PRIVATE python missing", kind="ssh", host="dev")
         self.assertTrue(snapshot.available)
         error = next(record for record in self.records() if record["event"] == "error")
         self.assertEqual(error["reason"], "remote_reader_missing")
         self.assertEqual(error["handling"], "fallback")
-        _source_result(0, "\n__LETEE_AGENT_STATUS__\n", "", kind="ssh", host="dev")
-        _source_result(0, '\n__LETEE_AGENT_STATUS__\n{"_letee_discovery": {}}', "PRIVATE stderr", kind="ssh", host="dev")
+        _source_result(0, "\n__MUX15_AGENT_STATUS__\n", "", kind="ssh", host="dev")
+        _source_result(0, '\n__MUX15_AGENT_STATUS__\n{"_mux15_discovery": {}}', "PRIVATE stderr", kind="ssh", host="dev")
         self.assertEqual(len([r for r in self.records() if r["event"] == "error"]), 1)
 
     def test_idle_state_changes_and_heartbeat_are_not_per_tick(self):
@@ -447,7 +447,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
         for failure, outcome in ((OSError("PRIVATE precheck"), "failed"), (KeyboardInterrupt("PRIVATE cancel"), "cancelled")):
             with self.subTest(outcome=outcome):
                 poller = DiscoveryPoller(["dev"], local=lambda: EMPTY_LOCAL, clock=lambda: 0, persistent_ssh=False)
-                with self.logger.context(action_id="action-parent"), patch("letee.discovery._persistent_master_alive", side_effect=failure):
+                with self.logger.context(action_id="action-parent"), patch("mux15.discovery._persistent_master_alive", side_effect=failure):
                     with self.assertRaises(type(failure)):
                         poller.tick()
                 terminal = [r for r in self.records() if r["event"] == "discovery.request_finished"][-1]
@@ -474,7 +474,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
     def test_tempfile_failure_finishes_attempt_and_closes_first_file(self):
         poller = DiscoveryPoller(["dev"], local=lambda: EMPTY_LOCAL, clock=lambda: 0, persistent_ssh=False)
         output = tempfile.TemporaryFile()
-        with patch("letee.discovery.tempfile.TemporaryFile", side_effect=[output, OSError("PRIVATE tempfile")]):
+        with patch("mux15.discovery.tempfile.TemporaryFile", side_effect=[output, OSError("PRIVATE tempfile")]):
             with self.assertRaises(OSError):
                 poller.tick()
         self.assertTrue(output.closed)
@@ -487,7 +487,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
     def test_spawn_cancellation_closes_temporary_files(self):
         files = [tempfile.TemporaryFile(), tempfile.TemporaryFile()]
         poller = DiscoveryPoller(["dev"], local=lambda: EMPTY_LOCAL, popen=Mock(side_effect=KeyboardInterrupt("PRIVATE spawn")), clock=lambda: 0, persistent_ssh=False)
-        with patch("letee.discovery.tempfile.TemporaryFile", side_effect=files):
+        with patch("mux15.discovery.tempfile.TemporaryFile", side_effect=files):
             with self.assertRaises(KeyboardInterrupt):
                 poller.tick()
         self.assertTrue(all(file.closed for file in files))
@@ -497,7 +497,7 @@ class DiscoveryDiagnosticFaultTest(unittest.TestCase):
         self.assertEqual(next(r for r in records if r["event"] == "error")["handling"], "cancel")
 
     def test_synchronous_tempfile_failure_is_correlated_before_spawn(self):
-        with patch("letee.discovery._persistent_master_alive", return_value=False), patch("letee.discovery.tempfile.TemporaryFile", side_effect=OSError("PRIVATE tempfile")):
+        with patch("mux15.discovery._persistent_master_alive", return_value=False), patch("mux15.discovery.tempfile.TemporaryFile", side_effect=OSError("PRIVATE tempfile")):
             with self.assertRaises(OSError):
                 remote_snapshot("dev")
         records = self.records()
@@ -570,18 +570,18 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertEqual(snapshot.focused_panes, frozenset({snapshot.panes[0]}))
         self.assertEqual([pane.window_name for pane in snapshot.panes], ["", ""])
 
-    def test_source_parser_keeps_sessions_named_letee(self):
+    def test_source_parser_keeps_sessions_named_mux15(self):
         for kind, host in (("local", None), ("ssh", "dev")):
             with self.subTest(kind=kind):
-                target = Target(kind, "letee", host)
-                snapshot = _parse_source_snapshot("letee:@1:%1:1:!:/tmp/tmux\n", kind=kind, host=host)
+                target = Target(kind, "mux15", host)
+                snapshot = _parse_source_snapshot("mux15:@1:%1:1:!:/tmp/tmux\n", kind=kind, host=host)
 
                 self.assertEqual(snapshot.sessions, (target,))
                 self.assertEqual(snapshot.bells, frozenset({target}))
 
     def test_local_snapshot_derives_sessions_and_bells_from_one_sample(self):
         proc = Mock(returncode=0, stdout="work:@1:%1:1:!:1:1:/tmp/tmux\nidle:@2:%2:0:-:1:0:/tmp/tmux\n", stderr="")
-        with patch("letee.discovery.subprocess.run", return_value=proc) as run:
+        with patch("mux15.discovery.subprocess.run", return_value=proc) as run:
             snapshot = local_snapshot()
 
         self.assertEqual(snapshot.sessions, (Target("local", "work"), Target("local", "idle")))
@@ -594,8 +594,8 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_configured_command_deadlines(self):
         timing = replace(load_timing(), local_command_timeout=0.25, remote_command_timeout=0.75, ssh_master_check_timeout=0.1)
         with (
-            patch("letee.discovery.load_timing", return_value=timing),
-            patch("letee.discovery.subprocess.run", return_value=Mock(returncode=0, stdout="", stderr="")) as run,
+            patch("mux15.discovery.load_timing", return_value=timing),
+            patch("mux15.discovery.subprocess.run", return_value=Mock(returncode=0, stdout="", stderr="")) as run,
         ):
             local_snapshot()
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
@@ -603,29 +603,29 @@ class DiscoverySnapshotTest(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["timeout"], 0.1)
         process = FakeProcess(0)
         with (
-            patch("letee.discovery.load_timing", return_value=timing),
-            patch("letee.discovery.load_persistent_ssh", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery.load_timing", return_value=timing),
+            patch("mux15.discovery.load_persistent_ssh", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
         ):
             remote_snapshot("dev")
         self.assertEqual(process.wait_timeouts, [0.75])
 
     def test_local_snapshot_timeout_is_reported_without_hanging(self):
         with patch(
-            "letee.discovery.subprocess.run",
+            "mux15.discovery.subprocess.run",
             side_effect=subprocess.TimeoutExpired(["tmux"], 5),
         ):
             self.assertEqual(local_snapshot().error, "timed out")
 
     def test_local_no_server_is_available_empty_and_other_failure_is_explicit(self):
-        no_server = Mock(returncode=1, stdout="", stderr="no server running on /tmp/tmux-1000/letee.inner\n")
+        no_server = Mock(returncode=1, stdout="", stderr="no server running on /tmp/tmux-1000/mux15.inner\n")
         missing_socket = Mock(
             returncode=1,
             stdout="",
-            stderr="error connecting to /tmp/tmux-1000/letee.inner (No such file or directory)\n",
+            stderr="error connecting to /tmp/tmux-1000/mux15.inner (No such file or directory)\n",
         )
         failure = Mock(returncode=1, stdout="", stderr="tmux: permission denied\n")
-        with patch("letee.discovery.subprocess.run", side_effect=[no_server, missing_socket, failure]):
+        with patch("mux15.discovery.subprocess.run", side_effect=[no_server, missing_socket, failure]):
             self.assertEqual(local_snapshot(), EMPTY_LOCAL)
             self.assertEqual(local_snapshot(), EMPTY_LOCAL)
             self.assertEqual(local_snapshot().error, "tmux: permission denied")
@@ -760,7 +760,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
         )
         discovery = ("-n", "-o", "BatchMode=yes", "dev", remote_command("tmux"))
         persistence = (
-            "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/letee-%C",
+            "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mux15-%C",
             "-o", "ControlPersist=10m",
         )
         self.assertEqual(_ssh_command("dev", "tmux", True), ("ssh", *keepalive, *persistence, *discovery))
@@ -769,11 +769,11 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertTrue(remote_command("/opt/b/tmux").startswith(
             f'PATH=/opt/b:"$PATH" /opt/b/tmux -L {INNER_SERVER_SOCKET} list-panes'))
 
-    def test_remote_snapshot_without_letee_is_unavailable_with_install_hint(self):
-        hint = "letee is not installed on dev (or not on its login PATH). Install it there with: ..."
-        snapshot, remote = self._unresolved_snapshots(sessions.RemoteLeteeMissing(hint))
-        self.assertEqual((snapshot.available, snapshot.error, snapshot.status), (False, hint, "letee missing"))
-        self.assertEqual((remote.available, remote.error, remote.status), (False, hint, "letee missing"))
+    def test_remote_snapshot_without_mux15_is_unavailable_with_install_hint(self):
+        hint = "mux15 is not installed on dev (or not on its login PATH). Install it there with: ..."
+        snapshot, remote = self._unresolved_snapshots(sessions.RemoteMux15Missing(hint))
+        self.assertEqual((snapshot.available, snapshot.error, snapshot.status), (False, hint, "mux15 missing"))
+        self.assertEqual((remote.available, remote.error, remote.status), (False, hint, "mux15 missing"))
 
     def test_unresolved_tmux_for_other_reasons_has_no_status(self):
         snapshot, remote = self._unresolved_snapshots(SystemExit("dev: timed out"))
@@ -781,9 +781,9 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertEqual((remote.error, remote.status), ("dev: timed out", None))
 
     def _unresolved_snapshots(self, error):
-        with patch("letee.sessions.remote_tmux", side_effect=error), \
-                patch("letee.sessions.cached_remote_tmux", return_value=None), \
-                patch("letee.discovery.subprocess.Popen") as popen:
+        with patch("mux15.sessions.remote_tmux", side_effect=error), \
+                patch("mux15.sessions.cached_remote_tmux", return_value=None), \
+                patch("mux15.discovery.subprocess.Popen") as popen:
             snapshot = remote_snapshot("dev")
             poller = DiscoveryPoller(["dev"], popen=popen, local=lambda: EMPTY_LOCAL, persistent_ssh=False)
             poller.tick()
@@ -802,8 +802,8 @@ class DiscoverySnapshotTest(unittest.TestCase):
 
         process = FakeProcess(0, stdout="work:@1:%1:0:-:/tmp/tmux\n")
         popen = Mock(return_value=process)
-        with patch("letee.sessions.cached_remote_tmux", side_effect=lambda host: "tmux" if host == "healthy" else None), \
-                patch("letee.sessions.remote_tmux", side_effect=resolve):
+        with patch("mux15.sessions.cached_remote_tmux", side_effect=lambda host: "tmux" if host == "healthy" else None), \
+                patch("mux15.sessions.remote_tmux", side_effect=resolve):
             poller = DiscoveryPoller(["slow", "healthy"], popen=popen, local=lambda: EMPTY_LOCAL, persistent_ssh=False)
             self.addCleanup(poller.close)
             started = time.monotonic()
@@ -824,7 +824,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
         pane_line = "work:@1:%2:0:-:/tmp/tmux"
         snapshot = _source_result(
             0,
-            pane_line + "\n__LETEE_AGENT_STATUS__\n",
+            pane_line + "\n__MUX15_AGENT_STATUS__\n",
             "sh: python3: not found\n",
             kind="ssh",
             host="dev",
@@ -837,8 +837,8 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_remote_snapshot_resolves_persistence_for_command(self):
         proc = FakeProcess(0)
         with (
-            patch("letee.discovery.load_persistent_ssh", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=proc) as popen,
+            patch("mux15.discovery.load_persistent_ssh", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=proc) as popen,
         ):
             remote_snapshot("dev")
 
@@ -847,13 +847,13 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_master_check_is_skipped_without_persistence(self):
-        with patch("letee.discovery.subprocess.run") as run:
+        with patch("mux15.discovery.subprocess.run") as run:
             self.assertFalse(_persistent_master_alive("dev", False))
 
         run.assert_not_called()
 
     def test_master_check_reports_running_master(self):
-        with patch("letee.discovery.subprocess.run", return_value=Mock(returncode=0)) as run:
+        with patch("mux15.discovery.subprocess.run", return_value=Mock(returncode=0)) as run:
             self.assertTrue(_persistent_master_alive("dev", True))
 
         self.assertEqual(run.call_args.args[0][0], "ssh")
@@ -862,7 +862,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertTrue(run.call_args.kwargs["capture_output"])
 
     def test_master_check_failure_is_not_alive(self):
-        with patch("letee.discovery.subprocess.run", return_value=Mock(returncode=255)):
+        with patch("mux15.discovery.subprocess.run", return_value=Mock(returncode=255)):
             self.assertFalse(_persistent_master_alive("dev", True))
 
     def test_master_check_errors_are_inconclusive(self):
@@ -871,7 +871,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
             OSError("check unavailable"),
         ):
             with self.subTest(error=error), patch(
-                "letee.discovery.subprocess.run", side_effect=error,
+                "mux15.discovery.subprocess.run", side_effect=error,
             ):
                 self.assertIsNone(_persistent_master_alive("dev", True))
 
@@ -882,16 +882,16 @@ class DiscoverySnapshotTest(unittest.TestCase):
             return FakeProcess(0)
 
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", side_effect=oversized),
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", side_effect=oversized),
         ):
             self.assertEqual(remote_snapshot("dev").error, "output exceeded 1 MiB")
 
         no_server = FakeProcess(1)
-        no_server.stderr = "no server running on /tmp/tmux-1000/letee.inner\n"
+        no_server.stderr = "no server running on /tmp/tmux-1000/mux15.inner\n"
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=no_server),
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=no_server),
         ):
             self.assertEqual(remote_snapshot("dev"), SourceSnapshot(True, (), frozenset()))
 
@@ -908,8 +908,8 @@ class DiscoverySnapshotTest(unittest.TestCase):
                 return process
 
             with (
-                patch("letee.discovery._persistent_master_alive", return_value=False),
-                patch("letee.discovery.subprocess.Popen", side_effect=popen),
+                patch("mux15.discovery._persistent_master_alive", return_value=False),
+                patch("mux15.discovery.subprocess.Popen", side_effect=popen),
             ):
                 self.assertTrue(remote_snapshot("dev").available)
 
@@ -932,9 +932,9 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_remote_snapshot_cleans_completed_failure_process_group(self):
         process = FakeProcess(255, stderr="ssh failed\n", pid=106)
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=process) as popen,
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=process) as popen,
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             snapshot = remote_snapshot("dev")
 
@@ -946,10 +946,10 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_remote_snapshot_preserves_group_for_master_created_by_request(self):
         process = FakeProcess(0, stdout="work:@1:%1:0:-:/tmp/tmux\n", pid=110)
         with (
-            patch("letee.discovery.load_persistent_ssh", return_value=True),
-            patch("letee.discovery._persistent_master_alive", side_effect=(False, True)) as alive,
-            patch("letee.discovery.subprocess.Popen", return_value=process),
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery.load_persistent_ssh", return_value=True),
+            patch("mux15.discovery._persistent_master_alive", side_effect=(False, True)) as alive,
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             snapshot = remote_snapshot("dev")
 
@@ -965,10 +965,10 @@ class DiscoverySnapshotTest(unittest.TestCase):
                     with self.subTest(poll=poll, initial=initial, error=error):
                         process = FakeProcess(0, stdout="work:@1:%1:0:-:/tmp/tmux\n", pid=114)
                         with (
-                            patch("letee.discovery.load_persistent_ssh", return_value=True),
-                            patch("letee.discovery.subprocess.run", side_effect=[initial, error]),
-                            patch("letee.discovery.subprocess.Popen", return_value=process),
-                            patch("letee.discovery.os.killpg") as killpg,
+                            patch("mux15.discovery.load_persistent_ssh", return_value=True),
+                            patch("mux15.discovery.subprocess.run", side_effect=[initial, error]),
+                            patch("mux15.discovery.subprocess.Popen", return_value=process),
+                            patch("mux15.discovery.os.killpg") as killpg,
                         ):
                             if poll:
                                 poller = DiscoveryPoller(
@@ -989,10 +989,10 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_remote_snapshot_cleans_group_when_master_predates_request(self):
         process = FakeProcess(0, stdout="work:@1:%1:0:-:/tmp/tmux\n", pid=112)
         with (
-            patch("letee.discovery.load_persistent_ssh", return_value=True),
-            patch("letee.discovery._persistent_master_alive", return_value=True) as alive,
-            patch("letee.discovery.subprocess.Popen", return_value=process),
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery.load_persistent_ssh", return_value=True),
+            patch("mux15.discovery._persistent_master_alive", return_value=True) as alive,
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             snapshot = remote_snapshot("dev")
 
@@ -1004,9 +1004,9 @@ class DiscoverySnapshotTest(unittest.TestCase):
     def test_remote_snapshot_timeout_cleans_process_group(self):
         process = GroupTimeoutProcess(pid=107)
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=process),
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             snapshot = remote_snapshot("dev")
 
@@ -1021,9 +1021,9 @@ class DiscoverySnapshotTest(unittest.TestCase):
         process.wait.side_effect = [KeyboardInterrupt(), subprocess.TimeoutExpired("ssh", 1), -9]
         process.communicate.return_value = (None, None)
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=False),
-            patch("letee.discovery.subprocess.Popen", return_value=process),
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery._persistent_master_alive", return_value=False),
+            patch("mux15.discovery.subprocess.Popen", return_value=process),
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             with self.assertRaises(KeyboardInterrupt):
                 remote_snapshot("dev")
@@ -1035,9 +1035,9 @@ class DiscoverySnapshotTest(unittest.TestCase):
         local = SourceSnapshot(True, (Target("local", "work"),), frozenset())
         remote = SourceSnapshot(False, (), frozenset(), "offline")
         with (
-            patch("letee.discovery.load_hosts", return_value=["dev"]),
-            patch("letee.discovery.local_snapshot", return_value=local),
-            patch("letee.discovery.remote_snapshot", return_value=remote),
+            patch("mux15.discovery.load_hosts", return_value=["dev"]),
+            patch("mux15.discovery.local_snapshot", return_value=local),
+            patch("mux15.discovery.remote_snapshot", return_value=remote),
         ):
             self.assertEqual(discover(), SessionSnapshot(local, {"dev": remote}))
 
@@ -1095,13 +1095,13 @@ class GroupTimeoutProcess(FakeProcess):
 
 class DiscoveryPollerTest(unittest.TestCase):
     def setUp(self):
-        timing_patch = patch("letee.discovery.load_timing", return_value=Timing())
+        timing_patch = patch("mux15.discovery.load_timing", return_value=Timing())
         timing_patch.start()
         self.addCleanup(timing_patch.stop)
 
     def test_removed_process_group_is_already_cleaned_up(self):
         process = FakeProcess(0, stdout="output", pid=109)
-        with patch("letee.discovery.os.killpg", side_effect=ProcessLookupError):
+        with patch("mux15.discovery.os.killpg", side_effect=ProcessLookupError):
             stdout, stderr = _stop_process(process)
 
         self.assertEqual((stdout, stderr), ("output", ""))
@@ -1146,7 +1146,7 @@ class DiscoveryPollerTest(unittest.TestCase):
 
     def test_poller_resolves_persistence_once_and_uses_it_for_commands(self):
         popen = Mock(return_value=FakeProcess())
-        with patch("letee.discovery.load_persistent_ssh", return_value=False) as load:
+        with patch("mux15.discovery.load_persistent_ssh", return_value=False) as load:
             poller = self.make_poller(
                 ["dev"], popen=popen, clock=Mock(return_value=0), persistent_ssh=None
             )
@@ -1252,7 +1252,7 @@ class DiscoveryPollerTest(unittest.TestCase):
             now[0] += 0.5
             return process
         poller = self.make_poller(["dev"], popen=popen, clock=lambda: now[0])
-        with patch("letee.discovery._persistent_master_alive", side_effect=check):
+        with patch("mux15.discovery._persistent_master_alive", side_effect=check):
             poller.tick()
         self.assertEqual(poller._active["dev"].started, 1)
         now[0] = 3.99
@@ -1267,7 +1267,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         now = [0.0]
         process = FakeProcess()
         timing = replace(Timing(), remote_command_timeout=0.2, retry_initial_delay=0.3, retry_max_delay=0.5)
-        with patch("letee.discovery.load_timing", return_value=timing) as load:
+        with patch("mux15.discovery.load_timing", return_value=timing) as load:
             poller = self.make_poller(["dev"], popen=Mock(return_value=process), clock=lambda: now[0])
             poller.tick()
             now[0] = 0.19
@@ -1326,8 +1326,8 @@ class DiscoveryPollerTest(unittest.TestCase):
         self.assertEqual(self._connect_timeouts(popen), [f"ConnectTimeout={n}" for n in (2, 4, 7, 7)])
 
     def test_tmux_path_lookup_uses_escalated_timeouts(self):
-        with patch("letee.sessions.cached_remote_tmux", return_value=None), \
-                patch("letee.sessions.remote_tmux", side_effect=SystemExit("timed out")) as resolve:
+        with patch("mux15.sessions.cached_remote_tmux", return_value=None), \
+                patch("mux15.sessions.remote_tmux", side_effect=SystemExit("timed out")) as resolve:
             poller = self.make_poller(["dev"], popen=Mock())
             self.addCleanup(poller.close)
             poller._timeout_factor["dev"] = 1.75
@@ -1358,8 +1358,8 @@ class DiscoveryPollerTest(unittest.TestCase):
             process.wait()
             raise SystemExit(f"{host}: ssh exited {process.returncode}")
 
-        with patch("letee.sessions.cached_remote_tmux", return_value=None), \
-                patch("letee.sessions.remote_tmux", side_effect=resolve):
+        with patch("mux15.sessions.cached_remote_tmux", return_value=None), \
+                patch("mux15.sessions.remote_tmux", side_effect=resolve):
             poller = self.make_poller(["dev"], popen=Mock())
             poller.tick()
             self.assertTrue(spawned.wait(5))
@@ -1381,8 +1381,8 @@ class DiscoveryPollerTest(unittest.TestCase):
             on_spawn(process)
             return "/usr/bin/tmux"
 
-        with patch("letee.sessions.cached_remote_tmux", return_value=None), \
-                patch("letee.sessions.remote_tmux", side_effect=resolve):
+        with patch("mux15.sessions.cached_remote_tmux", return_value=None), \
+                patch("mux15.sessions.remote_tmux", side_effect=resolve):
             poller = self.make_poller(["dev"], popen=Mock())
             poller.tick()
             self.assertTrue(entered.wait(5))
@@ -1412,7 +1412,7 @@ class DiscoveryPollerTest(unittest.TestCase):
     def test_max_timeout_equal_to_base_disables_escalation(self):
         now = [0.0]
         popen = Mock(side_effect=lambda *args, **kwargs: FakeProcess())
-        with patch("letee.discovery.load_timing", return_value=replace(Timing(), remote_command_max_timeout=3)):
+        with patch("mux15.discovery.load_timing", return_value=replace(Timing(), remote_command_max_timeout=3)):
             poller = self.make_poller(["dev"], popen=popen, clock=lambda: now[0])
         self.assertEqual(self._timeout_requests(poller, now, 3), [3, 3, 3])
         self.assertEqual(self._connect_timeouts(popen), ["ConnectTimeout=2"] * 3)
@@ -1438,7 +1438,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         def stop(*args, **kwargs):
             now[0] += 1
             return "", "offline"
-        with patch("letee.discovery._stop_process", side_effect=stop):
+        with patch("mux15.discovery._stop_process", side_effect=stop):
             poller.tick()
         self.assertEqual(poller._next["dev"], 2)
         now[0] = 2
@@ -1496,7 +1496,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         failed = FakeProcess(255, pid=102)
         poller = self.make_poller(["dev", "off"], popen=Mock(side_effect=[healthy, failed]), clock=Mock(return_value=0))
 
-        with patch("letee.discovery.os.killpg") as killpg:
+        with patch("mux15.discovery.os.killpg") as killpg:
             self.assertTrue(poller.tick())
 
         work = Target("ssh", "work", "dev")
@@ -1563,8 +1563,8 @@ class DiscoveryPollerTest(unittest.TestCase):
         )
 
         with (
-            patch("letee.discovery._persistent_master_alive", side_effect=(False, True)) as alive,
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery._persistent_master_alive", side_effect=(False, True)) as alive,
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             self.assertTrue(poller.tick())
 
@@ -1583,8 +1583,8 @@ class DiscoveryPollerTest(unittest.TestCase):
                     clock=lambda: now[0], persistent_ssh=True,
                 )
                 with (
-                    patch("letee.discovery._persistent_master_alive", side_effect=(False, master_alive)),
-                    patch("letee.discovery.os.killpg") as killpg,
+                    patch("mux15.discovery._persistent_master_alive", side_effect=(False, master_alive)),
+                    patch("mux15.discovery.os.killpg") as killpg,
                 ):
                     poller.tick()
                     request = poller._active["dev"]
@@ -1608,8 +1608,8 @@ class DiscoveryPollerTest(unittest.TestCase):
         )
 
         with (
-            patch("letee.discovery._persistent_master_alive", return_value=True) as alive,
-            patch("letee.discovery.os.killpg") as killpg,
+            patch("mux15.discovery._persistent_master_alive", return_value=True) as alive,
+            patch("mux15.discovery.os.killpg") as killpg,
         ):
             self.assertTrue(poller.tick())
 
@@ -1675,7 +1675,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         def popen(command, **kwargs):
             process = FakeProcess(1)
             kwargs["stderr"].write(
-                b"no server running on /tmp/tmux-1000/letee.inner\n"
+                b"no server running on /tmp/tmux-1000/mux15.inner\n"
                 if command[-2] == "empty"
                 else b"tmux: permission denied\n"
             )
@@ -1718,7 +1718,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         now = [0.0]
         poller = self.make_poller(["dev"], popen=Mock(return_value=process), clock=lambda: now[0])
 
-        with patch("letee.discovery.os.killpg") as killpg:
+        with patch("mux15.discovery.os.killpg") as killpg:
             poller.tick()
             now[0] = 3
             self.assertTrue(poller.tick())
@@ -1739,7 +1739,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller.refresh()
         poller.tick()
 
-        with patch("letee.discovery.os.killpg") as killpg:
+        with patch("mux15.discovery.os.killpg") as killpg:
             poller.discard(target)
 
         self.assertNotIn(target, poller.snapshot.sessions)
@@ -1759,7 +1759,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller.tick()
         popen.assert_called_once()
         self.assertIn("dev", poller._active)
-        with patch("letee.discovery.os.killpg"):
+        with patch("mux15.discovery.os.killpg"):
             poller.close()
 
     def test_set_hosts_removes_host_and_stops_its_request(self):
@@ -1768,7 +1768,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller.tick()
         self.assertIn("dev", poller._active)
 
-        with patch("letee.discovery.os.killpg") as killpg:
+        with patch("mux15.discovery.os.killpg") as killpg:
             poller.set_hosts(["prod"])
 
         self.assertIn(call(107, signal.SIGTERM), killpg.call_args_list)
@@ -1776,7 +1776,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         self.assertEqual(list(poller.snapshot.remotes), ["prod"])
         for state in (poller._active, poller._next, poller._retry_delay, poller._timeout_factor, poller._poll_states):
             self.assertNotIn("dev", state)
-        with patch("letee.discovery.os.killpg"):
+        with patch("mux15.discovery.os.killpg"):
             poller.close()
 
     def test_set_hosts_stops_removed_host_tmux_path_lookup(self):
@@ -1790,8 +1790,8 @@ class DiscoveryPollerTest(unittest.TestCase):
             release.wait(5)
             return "/usr/bin/tmux"
 
-        with patch("letee.sessions.cached_remote_tmux", return_value=None), \
-                patch("letee.sessions.remote_tmux", side_effect=resolve):
+        with patch("mux15.sessions.cached_remote_tmux", return_value=None), \
+                patch("mux15.sessions.remote_tmux", side_effect=resolve):
             poller = self.make_poller(["dev"], popen=Mock())
             poller.tick()
             self.assertTrue(spawned.wait(5))
@@ -1820,7 +1820,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller.tick("dev")
         self.assertEqual(poller._active_remote_host, "dev")
 
-        with patch("letee.discovery.os.killpg"):
+        with patch("mux15.discovery.os.killpg"):
             poller.set_hosts([])
             poller.tick("dev")
 
@@ -1833,20 +1833,20 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller.tick()
         remotes = poller.remotes
 
-        with patch("letee.discovery.diagnostics.log") as log:
+        with patch("mux15.discovery.diagnostics.log") as log:
             poller.set_hosts(["dev"])
 
         log.assert_not_called()
         self.assertIs(poller.remotes, remotes)
         self.assertIn("dev", poller._active)
         self.assertFalse(process.terminated)
-        with patch("letee.discovery.os.killpg"):
+        with patch("mux15.discovery.os.killpg"):
             poller.close()
 
     def test_set_hosts_logs_change_counts(self):
         poller = self.make_poller(["dev"], popen=Mock())
 
-        with patch("letee.discovery.diagnostics.log") as log:
+        with patch("mux15.discovery.diagnostics.log") as log:
             poller.set_hosts(["prod", "stage"])
 
         log.assert_called_with("discovery.hosts_changed", added_count=2, removed_count=1, host_count=2)
@@ -1858,7 +1858,7 @@ class DiscoveryPollerTest(unittest.TestCase):
         poller = self.make_poller(["dev"], popen=Mock(return_value=process), clock=Mock(return_value=0))
         poller.tick()
 
-        with patch("letee.discovery.os.killpg") as killpg:
+        with patch("mux15.discovery.os.killpg") as killpg:
             poller.close()
 
         self.assertEqual(killpg.call_args_list, [call(105, signal.SIGTERM), call(105, signal.SIGKILL)])
@@ -1868,10 +1868,10 @@ class DiscoveryPollerTest(unittest.TestCase):
 class RemoteTrailerBudgetTest(unittest.TestCase):
     def test_diagnostic_trailers_do_not_reduce_original_payload_budget(self):
         import io
-        from letee import discovery
+        from mux15 import discovery
 
-        summary = json.dumps({"_letee_discovery": {"file_count": 0, "loaded_count": 0, "failed_count": 0}}).encode() + b"\n"
-        exit_record = b'{"_letee_reader_exit": 0}\n'
+        summary = json.dumps({"_mux15_discovery": {"file_count": 0, "loaded_count": 0, "failed_count": 0}}).encode() + b"\n"
+        exit_record = b'{"_mux15_reader_exit": 0}\n'
         for trailer in (summary, exit_record, summary + exit_record):
             for size in (discovery.MAX_REMOTE_OUTPUT - 1, discovery.MAX_REMOTE_OUTPUT, discovery.MAX_REMOTE_OUTPUT + 1):
                 with self.subTest(size=size, trailer=trailer):
@@ -1885,8 +1885,8 @@ class RemoteTrailerBudgetTest(unittest.TestCase):
 
     def test_remote_reader_status_distinguishes_missing_python_and_failure(self):
         for code, reason in ((127, "remote_python_missing"), (1, "remote_reader_failed")):
-            with self.subTest(code=code), patch("letee.discovery.diagnostics.error") as error:
-                snapshot = _source_result(0, '\n__LETEE_AGENT_STATUS__\n' + json.dumps({"_letee_reader_exit": code}), "SECRET raw output", kind="ssh", host="dev")
+            with self.subTest(code=code), patch("mux15.discovery.diagnostics.error") as error:
+                snapshot = _source_result(0, '\n__MUX15_AGENT_STATUS__\n' + json.dumps({"_mux15_reader_exit": code}), "SECRET raw output", kind="ssh", host="dev")
                 self.assertTrue(snapshot.available)
                 self.assertEqual(error.call_args.kwargs["reason"], reason)
                 self.assertEqual(error.call_args.kwargs["returncode"], code)

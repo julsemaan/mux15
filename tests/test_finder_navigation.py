@@ -9,10 +9,10 @@ import unittest
 from unittest.mock import patch
 
 from tests import use_bare_inner_tmux
-from letee import cockpit, sessions
-from letee import names
-from letee.discovery import SessionSnapshot, SourceSnapshot, _parse_source_snapshot
-from letee.names import PaneTarget, Target
+from mux15 import cockpit, sessions
+from mux15 import names
+from mux15.discovery import SessionSnapshot, SourceSnapshot, _parse_source_snapshot
+from mux15.names import PaneTarget, Target
 
 
 
@@ -74,7 +74,7 @@ class FinderAttachmentTest(unittest.TestCase):
             for scope in ("session", "window", "pane"):
                 with self.subTest(kind=kind, scope=scope):
                     pane = self.pane(kind)
-                    with patch("letee.sessions._run", return_value="$3\t@1\t%2\n") as run:
+                    with patch("mux15.sessions._run", return_value="$3\t@1\t%2\n") as run:
                         command = self.prepare(pane, scope)
                     run.assert_called_once()
                     validation = run.call_args.args[2]
@@ -105,7 +105,7 @@ class FinderAttachmentTest(unittest.TestCase):
                               ("pane", "$3\t@9\t%2\n"),
                               ("pane", "$3\t@1\t%8\n"), ("pane", "")):
             with self.subTest(scope=scope, output=output):
-                with patch("letee.sessions._run", return_value=output):
+                with patch("mux15.sessions._run", return_value=output):
                     with self.assertRaisesRegex(SystemExit, "no longer exists"):
                         self.prepare(self.pane(), scope)
 
@@ -119,7 +119,7 @@ class FinderAttachmentTest(unittest.TestCase):
                                       ("select-pane", ["select-window", "select-pane"])):
                 with self.subTest(failure=failure):
                     log.write_text("")
-                    with patch("letee.sessions._run", return_value="$3\t@1\t%2\n"):
+                    with patch("mux15.sessions._run", return_value="$3\t@1\t%2\n"):
                         command = self.prepare(self.pane(), "pane")
                     env = {**os.environ, "PATH": directory + os.pathsep + os.defpath,
                            "FINDER_LOG": str(log), "FINDER_FAIL": failure}
@@ -139,7 +139,7 @@ class FinderAttachmentTest(unittest.TestCase):
             )
             tmux.chmod(0o700)
             log = Path(directory, "calls")
-            with patch("letee.sessions._run", return_value="$3\t@1\t%2\n"):
+            with patch("mux15.sessions._run", return_value="$3\t@1\t%2\n"):
                 command = self.prepare(self.pane(), "pane")
             result = subprocess.run(command, shell=True, capture_output=True, env={
                 **os.environ, "PATH": directory + os.pathsep + os.defpath, "FINDER_LOG": str(log),
@@ -148,13 +148,13 @@ class FinderAttachmentTest(unittest.TestCase):
             self.assertNotIn("attach-session", log.read_text().splitlines())
 
     def test_missing_pane_session_id_fails_without_query(self):
-        with patch("letee.sessions._run") as run:
+        with patch("mux15.sessions._run") as run:
             with self.assertRaisesRegex(SystemExit, "session ID"):
                 self.prepare(replace(self.pane(), session_id=""), "pane")
             run.assert_not_called()
 
     def test_query_failure_reports_system_exit(self):
-        with patch("letee.sessions.subprocess.run", side_effect=subprocess.CalledProcessError(1, "tmux", stderr="gone")):
+        with patch("mux15.sessions.subprocess.run", side_effect=subprocess.CalledProcessError(1, "tmux", stderr="gone")):
             with self.assertRaisesRegex(SystemExit, "gone"):
                 self.prepare(self.pane(), "window")
 
@@ -177,7 +177,7 @@ class FinderAttachmentTest(unittest.TestCase):
             respawns = [item.args[item.args.index(";") - 1] for item in command.call_args_list if item.args[0] == "respawn-pane"]
             self.assertEqual(len(respawns), 1)
             actual = shlex.split(respawns[0])
-            self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'letee.attachment', pane.target.format(), '--argv-file'])
+            self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'mux15.attachment', pane.target.format(), '--argv-file'])
             path = Path(actual[-1])
             self.addCleanup(path.unlink, missing_ok=True)
             self.assertEqual(json.loads(path.read_text()), shlex.split(child))
@@ -185,13 +185,13 @@ class FinderAttachmentTest(unittest.TestCase):
     def test_navigation_preserves_agent_identity_and_accepts_prepared_commands(self):
         pane = self.pane()
         window = names.WindowTarget(pane.target, "$3", "@1", pane.socket_path)
-        with patch("letee.cockpit.switch") as switch:
+        with patch("mux15.cockpit.switch") as switch:
             cockpit.open_window(window, "prepared-window")
             switch.assert_called_once_with(pane.target, "prepared-window", destination=cockpit.destination_fields(window))
-        with patch("letee.cockpit.switch") as switch:
+        with patch("mux15.cockpit.switch") as switch:
             cockpit.open_agent(pane, "exact-agent", "prepared-pane")
             switch.assert_called_once_with(pane.target, "prepared-pane", "exact-agent", destination=cockpit.destination_fields(pane))
-        with patch("letee.cockpit.switch") as switch, patch("letee.sessions.window_attach_command", return_value="window") as prepare:
+        with patch("mux15.cockpit.switch") as switch, patch("mux15.sessions.window_attach_command", return_value="window") as prepare:
             cockpit.open_window(window)
             prepare.assert_not_called()
             self.assertEqual(switch.call_args.args[1](), "window")

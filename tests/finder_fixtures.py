@@ -1,12 +1,12 @@
 """Post-prerequisite workspace data, without a tmux server or discovery poller."""
 
-from letee.names import PaneTarget, Target
-from letee.workspace import Agent, Session, Window, Workspace
+from mux15.names import PaneTarget, Target
+from mux15.workspace import Agent, Session, Window, Workspace
 
 
 def sample_workspace() -> Workspace:
-    local = Target("local", "letee")
-    remote = Target("ssh", "letee", "dev")
+    local = Target("local", "mux15")
+    remote = Target("ssh", "mux15", "dev")
     other = Target("local", "tools")
 
     def agent(target, socket, window, pane, name, state="working"):

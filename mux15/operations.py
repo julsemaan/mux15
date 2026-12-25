@@ -22,7 +22,7 @@ class Effect:
     target: Target | PaneTarget | None = None
     favorites: tuple[Target, ...] | None = None
     # Free text: a status message, new session name, show_reconnecting's target status,
-    # or LETEE_MISSING on a create that only saves the session and shows the install screen.
+    # or MUX15_MISSING on a create that only saves the session and shows the install screen.
     message: str = ""
     automatic: bool = False
     recovery_launch: str | None = field(default=None, compare=False)
@@ -142,12 +142,12 @@ def effect_error(effect: Effect, error: BaseException) -> str:
     return message
 
 
-def installs_letee(effect: Effect) -> bool:
-    return effect.kind == "create" and effect.message == sessions.LETEE_MISSING
+def installs_mux15(effect: Effect) -> bool:
+    return effect.kind == "create" and effect.message == sessions.MUX15_MISSING
 
 
 def needs_remote_recovery(effect: Effect) -> bool:
-    if installs_letee(effect):
+    if installs_mux15(effect):
         return False
     target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
     if isinstance(target, Target) and effect.kind != "create":
@@ -294,11 +294,11 @@ def _perform_unlocked(
                 legacy_attach = True
         planned = planned_favorites(effect, favorites)
         if effect.kind in ("switch", "add_switch", "switch_pane", "create") and isinstance(target, Target):
-            if installs_letee(effect):
-                # Discovery creates the session once letee is installed.
+            if installs_mux15(effect):
+                # Discovery creates the session once mux15 is installed.
                 if planned != favorites:
                     config.save_sessions(list(planned))
-                _show_reconnecting(state, target, sessions.LETEE_MISSING)
+                _show_reconnecting(state, target, sessions.MUX15_MISSING)
                 return result()
             if effect.kind == "create":
                 if effect.recovery_launch is None:
@@ -471,7 +471,7 @@ def create_and_switch(target: Target) -> None:
 def _report(result: EffectResult) -> None:
     # With raise_errors=True, only nonfatal errors (a failed restore before a successful fallback) get here.
     if result.error:
-        print(f"letee: {result.error}", file=sys.stderr)
+        print(f"mux15: {result.error}", file=sys.stderr)
 
 
 def kill(target: Target) -> None:

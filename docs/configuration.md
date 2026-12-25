@@ -2,15 +2,15 @@
 
 ## Configuration files
 
-Letee stores its configuration in `~/.config/letee/`:
+mux15 stores its configuration in `~/.config/mux15/`:
 
 - `config.toml` contains the shared configuration
 - `wrapper.tmux.conf` contains the small wrapper used to start the outer tmux server
 
-Letee creates both files on first run. To create them without launching the cockpit, run:
+mux15 creates both files on first run. To create them without launching the cockpit, run:
 
 ```sh
-letee init
+mux15 init
 ```
 
 A complete configuration file with the defaults is:
@@ -45,7 +45,7 @@ session_save_interval = 60
 session_restore_timeout = 30
 ```
 
-The `LETEE_CONFIG_DIR` environment variable can override `~/.config/letee` when you need a different configuration directory.
+The `MUX15_CONFIG_DIR` environment variable can override `~/.config/mux15` when you need a different configuration directory.
 
 ## Options
 
@@ -57,25 +57,25 @@ The `LETEE_CONFIG_DIR` environment variable can override `~/.config/letee` when 
 | `sidebar_collapse_mode` | `"compact"` | `"compact"` makes the toggle switch between expanded and a fixed five-column strip. `"hidden"` retains expanded/hidden toggling by zooming the right pane. |
 | `status_timeout` | `5` | Number of seconds that sidebar feedback remains visible. It must be a positive integer. |
 | `agent_panel_resize_step` | `5` | Percentage points changed by `[` and `]`. It must be an integer from 1 through 100. |
-| `persistent_ssh` | `true` | Enables letee's OpenSSH connection reuse options. |
+| `persistent_ssh` | `true` | Enables mux15's OpenSSH connection reuse options. |
 | `remote_session_cache_size` | `20` | Maximum warm remote terminals per cockpit, including the foreground terminal. |
 | `remote_session_cache_size_per_host` | `6` | Maximum warm terminals sharing one SSH master, including aliases and named cockpits. |
-| `ssh_image_paste` | `true` | Tries the profile's SSH clipboard bridge for each remote attachment. Requires the hardened `ssh-paste-image` package on the laptop and bridge support in remote letee. Falls back to ordinary attachment if optional setup fails. |
-| `tmux_config_overlay` | `true` | Sources letee's tmux settings on managed local and remote tmux servers. |
-| `session_restore` | `true` | Saves `letee.inner` sessions and restores them after a restart. See [restore after a restart](https://github.com/julsemaan/letee/blob/main/docs/usage.md#restore-after-a-restart). The local cockpit's setting applies to remote hosts too. |
+| `ssh_image_paste` | `true` | Tries the profile's SSH clipboard bridge for each remote attachment. Requires the hardened `ssh-paste-image` package on the laptop and bridge support in remote mux15. Falls back to ordinary attachment if optional setup fails. |
+| `tmux_config_overlay` | `true` | Sources mux15's tmux settings on managed local and remote tmux servers. |
+| `session_restore` | `true` | Saves `mux15.inner` sessions and restores them after a restart. See [restore after a restart](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart). The local cockpit's setting applies to remote hosts too. |
 | `session_restore_pane_contents` | `true` | Saves and restores what each pane showed, including scrollback. Like `session_restore`, the local setting applies to remote hosts. |
 
-`agent_panel_resize_step` affects the current sidebar process only. With the default, `[` and `]` change the Agents share from `40%` to `45%` to `50%`. Rerun `letee` after changing configuration other than `hosts`.
+`agent_panel_resize_step` affects the current sidebar process only. With the default, `[` and `]` change the Agents share from `40%` to `45%` to `50%`. Rerun `mux15` after changing configuration other than `hosts`.
 
-Configuration, hosts, prefix, dimensions, timeout, and SSH settings are shared by named cockpits. Tracked sessions, their order, active target, alerts, and cockpit panes are isolated per outer server. See the [usage reference](https://github.com/julsemaan/letee/blob/main/docs/usage.md) for the server and persistence model.
+Configuration, hosts, prefix, dimensions, timeout, and SSH settings are shared by named cockpits. Tracked sessions, their order, active target, alerts, and cockpit panes are isolated per outer server. See the [usage reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md) for the server and persistence model.
 
 ## Remote session cache
 
-Both limits take nonnegative integers. Set either to `0` to disable parking without changing SSH connection reuse. The limits don't restrict how many sessions you can track. Letee keeps only terminals you visit and drops the least recently used parked terminal first. Parked terminals expire after 10 minutes.
+Both limits take nonnegative integers. Set either to `0` to disable parking without changing SSH connection reuse. The limits don't restrict how many sessions you can track. mux15 keeps only terminals you visit and drops the least recently used parked terminal first. Parked terminals expire after 10 minutes.
 
 Each warm terminal uses an SSH session channel. Each cockpit also uses one control channel per master. OpenSSH normally allows 10 channels per connection. Lower the per-host limit if your server allows fewer, or if multiple cockpits compete with discovery and restore commands. The defaults are starting points, not measured capacity limits.
 
-Update letee on both ends to enable parking. Older remotes and `persistent_ssh = false` use a new attachment on every switch.
+Update mux15 on both ends to enable parking. Older remotes and `persistent_ssh = false` use a new attachment on every switch.
 
 ## Remote image paste
 
@@ -85,11 +85,11 @@ default; set `ssh_image_paste = false` on the laptop to disable it. Copy a scree
 remote Pi. The laptop needs Node.js and `wl-paste` or `xclip`; SSH must allow
 reverse Unix-socket forwarding.
 
-Outside Pi, run `letee paste-image` in a remote Letee Bash pane. It saves the image
+Outside Pi, run `mux15 paste-image` in a remote mux15 Bash pane. It saves the image
 privately and prints its absolute path, so you can check it with:
 
 ```sh
-image=$(letee paste-image) && file "$image"
+image=$(mux15 paste-image) && file "$image"
 ```
 
 The command uses Python's standard library. No Node.js, Pi, Docker, or profile
@@ -98,7 +98,7 @@ from their current tmux session automatically. Text-only or empty clipboards and
 disconnected bridges return a nonzero status without printing clipboard contents.
 Saved host-side images remain in `/tmp` until you or the system removes them.
 
-In a local Letee pane, `letee paste-image` starts the laptop daemon for one
+In a local mux15 pane, `mux15 paste-image` starts the laptop daemon for one
 request instead of using a bridge. It needs the same laptop setup: Node.js,
 `wl-paste` or `xclip`, and the profile `ssh-paste-image` package.
 
@@ -115,7 +115,7 @@ listed in the clipboard. Ordinary terminal text paste is unchanged.
 
 ## Timing
 
-The optional `[timing]` table uses the defaults shown above. Omitted keys keep their defaults. Settings load once per process; restart letee, including its sidebar, after editing them.
+The optional `[timing]` table uses the defaults shown above. Omitted keys keep their defaults. Settings load once per process; restart mux15, including its sidebar, after editing them.
 
 All values are seconds except `ssh_keepalive_count_max`, which counts unanswered keepalive messages. Durations must be positive and finite. `ssh_connect_timeout`, `ssh_keepalive_interval`, and `ssh_keepalive_count_max` must be positive integers. Booleans, unknown timing keys, `retry_initial_delay` greater than `retry_max_delay`, and `remote_command_max_timeout` less than `remote_command_timeout` are rejected.
 
@@ -137,7 +137,7 @@ To use the old prefix instead, set:
 prefix = "C-g"
 ```
 
-Rerun `letee` after changing it.
+Rerun `mux15` after changing it.
 
 ## Keybinding customization
 
@@ -191,7 +191,7 @@ Prefer the canonical action names shown in the configuration example.
 
 ### Migrating Up/Down prefixes
 
-The new session-navigation defaults are a breaking change for existing `prefix = "Up"` or `prefix = "Down"` configurations. Letee rejects the conflicting default at startup to preserve forwarding the prefix by pressing it twice.
+The new session-navigation defaults are a breaking change for existing `prefix = "Up"` or `prefix = "Down"` configurations. mux15 rejects the conflicting default at startup to preserve forwarding the prefix by pressing it twice.
 
 For an `Up` prefix, override `previous_session`:
 
@@ -211,7 +211,7 @@ prefix = "Down"
 next_session = "prefix+M-Down"
 ```
 
-Add the override to your existing `[keybindings]` table if present. Replacement bindings must not duplicate other bindings or conflict with your prefix. Rerun `letee` after editing the configuration.
+Add the override to your existing `[keybindings]` table if present. Replacement bindings must not duplicate other bindings or conflict with your prefix. Rerun `mux15` after editing the configuration.
 
 ### Validation rules
 
@@ -224,11 +224,11 @@ Add the override to your existing `[keybindings]` table if present. Replacement 
 
 These inputs stay fixed and cannot be remapped: `Enter`, `Esc`, `Ctrl-C`, arrow keys, `Backspace`, mouse events, confirmation `y/N` prompts, internal function keys `F3` through `F12`, and session slots `1` through `9`.
 
-Bindings load once at startup. After editing `~/.config/letee/config.toml`, rerun `letee` to apply outer and sidebar changes. Sidebar changes also require a sidebar restart. `letee` does that automatically when it recreates the cockpit.
+Bindings load once at startup. After editing `~/.config/mux15/config.toml`, rerun `mux15` to apply outer and sidebar changes. Sidebar changes also require a sidebar restart. `mux15` does that automatically when it recreates the cockpit.
 
 ## Remote hosts
 
-`hosts` contains SSH aliases or `user@host` entries. Keep ports, keys, proxies, IPv6, and other connection settings in `~/.ssh/config`. Letee compares hosts as written, so `dev` and `julien@dev` are separate hosts, and listing the same login twice shows its sessions twice.
+`hosts` contains SSH aliases or `user@host` entries. Keep ports, keys, proxies, IPv6, and other connection settings in `~/.ssh/config`. mux15 compares hosts as written, so `dev` and `julien@dev` are separate hosts, and listing the same login twice shows its sessions twice.
 
 For example:
 
@@ -236,19 +236,19 @@ For example:
 hosts = ["my-remote-machine"]
 ```
 
-Changes to `hosts` apply while letee runs, whether you edit the file or use `add host` and `r` in the Add session picker. In-app edits keep the file's comments and layout. Hosts added at runtime skip the interactive SSH check that runs at startup, so their key must already be in the SSH agent or work without a passphrase. Otherwise the host shows `auth failed`; load the key with `ssh-add` or restart letee. Tracked sessions on a removed host stay tracked and show as unavailable until you add the host back.
+Changes to `hosts` apply while mux15 runs, whether you edit the file or use `add host` and `r` in the Add session picker. In-app edits keep the file's comments and layout. Hosts added at runtime skip the interactive SSH check that runs at startup, so their key must already be in the SSH agent or work without a passphrase. Otherwise the host shows `auth failed`; load the key with `ssh-add` or restart mux15. Tracked sessions on a removed host stay tracked and show as unavailable until you add the host back.
 
-By default, letee makes OpenSSH reuse one authenticated transport per host with `ControlMaster=auto`, `ControlPersist=10m`, and `ControlPath=~/.ssh/letee-%C`. Later discovery polls, switches, creates, and kills avoid repeating TCP setup, key exchange, and authentication. Control sockets remain for 10 minutes after the last use.
+By default, mux15 makes OpenSSH reuse one authenticated transport per host with `ControlMaster=auto`, `ControlPersist=10m`, and `ControlPath=~/.ssh/mux15-%C`. Later discovery polls, switches, creates, and kills avoid repeating TCP setup, key exchange, and authentication. Control sockets remain for 10 minutes after the last use.
 
-Fresh starts reuse healthy managed masters, including those used by other named cockpits. Startup refreshes remote letee capabilities separately. Reopening letee does not apply changes to an existing connection's SSH settings. Wait for the master to expire or deliberately replace it when no other cockpit needs it.
+Fresh starts reuse healthy managed masters, including those used by other named cockpits. Startup refreshes remote mux15 capabilities separately. Reopening mux15 does not apply changes to an existing connection's SSH settings. Wait for the master to expire or deliberately replace it when no other cockpit needs it.
 
-Interactive startup blocks before opening the cockpit while it groups hosts by effective `IdentityAgent`, or by `IdentityFile` when no agent applies. It warms one host from each group sequentially, trying the next group host after a warm-up failure, then probes remaining hosts together without sharing the terminal. Failed probes retry through sequential interactive SSH checks, so enter passphrases when OpenSSH asks. With persistence enabled, these checks use the same managed connection as discovery and attachments. Hosts that still fail remain unavailable, and diagnostics suggest running `ssh <host>` directly. Non-TTY startup skips these SSH checks and reports why. With no configured hosts, letee prints no SSH setup output.
+Interactive startup blocks before opening the cockpit while it groups hosts by effective `IdentityAgent`, or by `IdentityFile` when no agent applies. It warms one host from each group sequentially, trying the next group host after a warm-up failure, then probes remaining hosts together without sharing the terminal. Failed probes retry through sequential interactive SSH checks, so enter passphrases when OpenSSH asks. With persistence enabled, these checks use the same managed connection as discovery and attachments. Hosts that still fail remain unavailable, and diagnostics suggest running `ssh <host>` directly. Non-TTY startup skips these SSH checks and reports why. With no configured hosts, mux15 prints no SSH setup output.
 
-Letee reuses a reachable inherited `SSH_AUTH_SOCK`. When none is usable, it starts or reuses the persistent fallback agent socket `~/.ssh/letee-agent.sock`. Unlocked keys survive later letee launches while that agent stays alive. Shared SSH options include `AddKeysToAgent=yes`, so successfully used file-backed keys are cached in the agent. Hardware-backed keys and keys requiring confirmation can still prompt for each use. Grouping reduces concurrent prompts but cannot override token or agent confirmation policy.
+mux15 reuses a reachable inherited `SSH_AUTH_SOCK`. When none is usable, it starts or reuses the persistent fallback agent socket `~/.ssh/mux15-agent.sock`. Unlocked keys survive later mux15 launches while that agent stays alive. Shared SSH options include `AddKeysToAgent=yes`, so successfully used file-backed keys are cached in the agent. Hardware-backed keys and keys requiring confirmation can still prompt for each use. Grouping reduces concurrent prompts but cannot override token or agent confirmation policy.
 
-New letee SSH connections use `ConnectTimeout=2`, `ServerAliveInterval=5`, and `ServerAliveCountMax=3` by default. The `[timing]` settings above control these values. Keepalive detects dead connections and keeps idle sessions active through network and NAT timeouts; it remains enabled when `persistent_ssh` is disabled. Existing persistent masters retain their previous keepalive settings until replaced.
+New mux15 SSH connections use `ConnectTimeout=2`, `ServerAliveInterval=5`, and `ServerAliveCountMax=3` by default. The `[timing]` settings above control these values. Keepalive detects dead connections and keeps idle sessions active through network and NAT timeouts; it remains enabled when `persistent_ssh` is disabled. Existing persistent masters retain their previous keepalive settings until replaced.
 
-To omit letee's persistence options, set:
+To omit mux15's persistence options, set:
 
 ```toml
 persistent_ssh = false
@@ -264,13 +264,13 @@ Hosts take an optional `user@` prefix. The user and the host must each match the
 
 ## Tmux configuration overlay
 
-By default, letee layers a small tmux configuration over your normal tmux configuration on its dedicated `letee.inner` server on each local and remote host:
+By default, mux15 layers a small tmux configuration over your normal tmux configuration on its dedicated `mux15.inner` server on each local and remote host:
 
 ```toml
 tmux_config_overlay = true
 ```
 
-Your normal system and user tmux configuration loads first, exactly as without letee. Letee never uses `tmux -f` for managed inner sessions. The overlay then sets only:
+Your normal system and user tmux configuration loads first, exactly as without mux15. mux15 never uses `tmux -f` for managed inner sessions. The overlay then sets only:
 
 - Catppuccin Mocha colors for existing status elements, pane borders, messages, menus, and copy mode
 - `mouse on`
@@ -281,7 +281,7 @@ Your normal system and user tmux configuration loads first, exactly as without l
 
 Apart from mouse bindings, no keybindings, prefix, indexes, history settings, or `status-left`/`status-right` content are changed. The overlay is a plain tmux configuration file with native settings only. It uses no TPM plugins, fonts, scripts, or network access. The full effect needs tmux 3.4 or newer. Older tmux reports an error for the few newer options and applies the rest.
 
-Tmux configuration is server-wide. Once applied to `letee.inner`, the overlay covers all sessions there, including sessions created outside letee. It does not apply to the ordinary tmux default server. For local servers the packaged file is sourced directly. For SSH hosts it is copied to `~/.config/letee/tmux-overlay.conf` on the remote machine with private permissions, then sourced on create, attach, and exact-pane jumps.
+Tmux configuration is server-wide. Once applied to `mux15.inner`, the overlay covers all sessions there, including sessions created outside mux15. It does not apply to the ordinary tmux default server. For local servers the packaged file is sourced directly. For SSH hosts it is copied to `~/.config/mux15/tmux-overlay.conf` on the remote machine with private permissions, then sourced on create, attach, and exact-pane jumps.
 
 Like `set-clipboard on` generally, the overlay permits processes in local and remote panes to set the system clipboard through OSC 52. See the clipboard security warning below.
 
@@ -293,16 +293,16 @@ tmux_config_overlay = false
 
 Disabling the overlay stops future application but cannot undo settings already loaded into a running tmux server. Restart that server, or source your own tmux configuration in it, to restore previous behavior.
 
-## Moving from older letee versions
+## Moving from older mux15 versions
 
-Older letee versions used the ordinary tmux default server for inner sessions. Those sessions keep running, but current letee neither discovers nor changes them. The Add session screen searches all sessions discovered on each host's `letee.inner`, including sessions already tracked by the current server. Letee automatically creates tracked names from older versions on `letee.inner` when their host is reachable. These are new sessions, not migrations of the old sessions or their processes. Overlay settings previously applied to the default server remain there until that server restarts or reloads its configuration.
+Older mux15 versions used the ordinary tmux default server for inner sessions. Those sessions keep running, but current mux15 neither discovers nor changes them. The Add session screen searches all sessions discovered on each host's `mux15.inner`, including sessions already tracked by the current server. mux15 automatically creates tracked names from older versions on `mux15.inner` when their host is reachable. These are new sessions, not migrations of the old sessions or their processes. Overlay settings previously applied to the default server remain there until that server restarts or reloads its configuration.
 
 ## Hyperlinks
 
-In Ghostty, use Ctrl+Shift+click to open a link when tmux mouse mode is enabled. For local and SSH attachments, letee forwards the `hyperlinks` capability only when the outer tmux client reports it in `client_termfeatures`. Otherwise it keeps the existing `clipboard` declaration. This does not change terminal capability settings on running servers. The full Ghostty path has not been verified.
+In Ghostty, use Ctrl+Shift+click to open a link when tmux mouse mode is enabled. For local and SSH attachments, mux15 forwards the `hyperlinks` capability only when the outer tmux client reports it in `client_termfeatures`. Otherwise it keeps the existing `clipboard` declaration. This does not change terminal capability settings on running servers. The full Ghostty path has not been verified.
 
 ## Clipboard
 
-Native tmux copy mode forwards copied text through nested sessions using OSC 52. The physical terminal must support and enable OSC 52 clipboard access. Letee declares inner clients as `clipboard` capable and sets the outer server option `set-clipboard on`. With the config overlay enabled, letee also sources `set-clipboard on` on managed tmux servers after your configuration loads, so it overrides an explicit `set-clipboard off` there. Set `tmux_config_overlay = false` to keep your inner configuration's `set-clipboard off` effective.
+Native tmux copy mode forwards copied text through nested sessions using OSC 52. The physical terminal must support and enable OSC 52 clipboard access. mux15 declares inner clients as `clipboard` capable and sets the outer server option `set-clipboard on`. With the config overlay enabled, mux15 also sources `set-clipboard on` on managed tmux servers after your configuration loads, so it overrides an explicit `set-clipboard off` there. Set `tmux_config_overlay = false` to keep your inner configuration's `set-clipboard off` effective.
 
 > **Security:** `set-clipboard on` permits processes in local and remote panes to set the system clipboard through OSC 52. Only connect to trusted hosts and run trusted pane processes.

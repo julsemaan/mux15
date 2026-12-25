@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from letee import diagnostics
-from letee.tmux import set_server, tmux
+from mux15 import diagnostics
+from mux15.tmux import set_server, tmux
 
 
-TMUX_MODULE = importlib.import_module("letee.tmux")
+TMUX_MODULE = importlib.import_module("mux15.tmux")
 
 
 class TmuxDiagnosticsTests(unittest.TestCase):
@@ -85,11 +85,11 @@ class TmuxTests(unittest.TestCase):
         set_server(None)
 
     def test_configured_default_and_explicit_timeout(self):
-        from letee.config import Timing
+        from mux15.config import Timing
 
         with (
-            patch("letee.tmux.load_timing", return_value=Timing(local_command_timeout=0.25)),
-            patch("letee.tmux.subprocess.run") as run,
+            patch("mux15.tmux.load_timing", return_value=Timing(local_command_timeout=0.25)),
+            patch("mux15.tmux.subprocess.run") as run,
         ):
             tmux("list-sessions")
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
@@ -97,42 +97,42 @@ class TmuxTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["timeout"], 9)
 
     def test_env_reaches_subprocess(self):
-        with patch("letee.tmux.subprocess.run") as run:
+        with patch("mux15.tmux.subprocess.run") as run:
             tmux("list-sessions", env={"PATH": "/bundle"})
         self.assertEqual(run.call_args.kwargs["env"], {"PATH": "/bundle"})
 
     def test_named_server_selects_prefixed_socket(self):
         set_server("work")
-        with patch("letee.tmux.subprocess.run") as run:
+        with patch("mux15.tmux.subprocess.run") as run:
             tmux("list-sessions")
 
         self.assertEqual(
             run.call_args.args[0],
-            [TMUX_MODULE.tmux_executable(), "-L", "letee@v1-work", "list-sessions"],
+            [TMUX_MODULE.tmux_executable(), "-L", "mux15@v1-work", "list-sessions"],
         )
 
     def test_timeout_can_be_disabled_for_interactive_commands(self):
-        with patch("letee.tmux.subprocess.run") as run:
+        with patch("mux15.tmux.subprocess.run") as run:
             tmux("display-menu", timeout=None)
 
         run.assert_called_once_with(
-            [TMUX_MODULE.tmux_executable(), "-L", "letee@v1", "display-menu"],
+            [TMUX_MODULE.tmux_executable(), "-L", "mux15@v1", "display-menu"],
             text=True, capture_output=False, check=True, timeout=None, env=None,
         )
 
     def test_timeout_exits_with_command_without_chained_exception(self):
-        from letee.config import Timing
+        from mux15.config import Timing
 
         with (
-            patch("letee.tmux.load_timing", return_value=Timing()),
-            patch("letee.tmux.subprocess.run", side_effect=subprocess.TimeoutExpired(["tmux"], 5)),
+            patch("mux15.tmux.load_timing", return_value=Timing()),
+            patch("mux15.tmux.subprocess.run", side_effect=subprocess.TimeoutExpired(["tmux"], 5)),
         ):
             with self.assertRaises(SystemExit) as raised:
                 tmux("list-sessions")
 
         self.assertEqual(
             str(raised.exception),
-            f"{TMUX_MODULE.tmux_executable()} -L letee@v1 list-sessions timed out after 2 seconds",
+            f"{TMUX_MODULE.tmux_executable()} -L mux15@v1 list-sessions timed out after 2 seconds",
         )
         self.assertIsNone(raised.exception.__cause__)
 

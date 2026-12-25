@@ -9,20 +9,20 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from letee import config, resurrect, sessions
-from letee.config import Timing
-from letee.discovery import SessionSnapshot, SourceSnapshot, UNAVAILABLE
-from letee.names import PaneTarget, Target
+from mux15 import config, resurrect, sessions
+from mux15.config import Timing
+from mux15.discovery import SessionSnapshot, SourceSnapshot, UNAVAILABLE
+from mux15.names import PaneTarget, Target
 from tests import use_bare_inner_tmux
 
 
 def setUpModule():
     use_bare_inner_tmux()
-    for target in ("letee.resurrect.load_timing", "letee.sessions.load_timing"):
+    for target in ("mux15.resurrect.load_timing", "mux15.sessions.load_timing"):
         patcher = patch(target, return_value=Timing())
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
-    for target in ("letee.resurrect.load_session_restore_pane_contents", "letee.sessions.load_session_restore_pane_contents"):
+    for target in ("mux15.resurrect.load_session_restore_pane_contents", "mux15.sessions.load_session_restore_pane_contents"):
         patcher = patch(target, return_value=True)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
@@ -76,7 +76,7 @@ class RemoteStateTest(unittest.TestCase):
 
 
 class FakeTmux:
-    """letee.inner as seen by resurrect: running, ready, and the calls it got."""
+    """mux15.inner as seen by resurrect: running, ready, and the calls it got."""
 
     def __init__(self, *, running=False, ready=False, script_rc=0, never_overwrite=""):
         self.running, self.ready, self.script_rc = running, ready, script_rc
@@ -104,7 +104,7 @@ class FakeTmux:
 
     @staticmethod
     def assert_inner(argv):
-        assert tuple(argv[:3]) == ("tmux", "-L", "letee.inner"), argv
+        assert tuple(argv[:3]) == ("tmux", "-L", "mux15.inner"), argv
 
     def commands(self):
         return [call[0] if "run-shell" not in call else "script" for call in self.calls]
@@ -117,14 +117,14 @@ class ResurrectTestCase(unittest.TestCase):
         env = patch.dict(os.environ, {"XDG_STATE_HOME": tempdir.name})
         env.start()
         self.addCleanup(env.stop)
-        self.state = Path(tempdir.name) / "letee" / "resurrect"
+        self.state = Path(tempdir.name) / "mux15" / "resurrect"
 
     def save_exists(self):
         self.state.mkdir(parents=True, exist_ok=True)
         (self.state / "last").write_text("pane\n")
 
     def run_with(self, fake, function, pane_contents=True):
-        with patch("letee.resurrect.subprocess.run", side_effect=fake):
+        with patch("mux15.resurrect.subprocess.run", side_effect=fake):
             return function(pane_contents=pane_contents)
 
 
@@ -132,7 +132,7 @@ class EnsureRestoredTest(ResurrectTestCase):
     def test_restore_diagnostics_separate_lock_wait_and_script(self):
         self.save_exists()
         fake = FakeTmux()
-        with patch("letee.resurrect.diagnostics.operation", wraps=resurrect.diagnostics.operation) as operation:
+        with patch("mux15.resurrect.diagnostics.operation", wraps=resurrect.diagnostics.operation) as operation:
             self.assertEqual(self.run_with(fake, resurrect.ensure_restored), "restored")
         names = [call.args[0] for call in operation.call_args_list]
         self.assertIn("resurrect.restore.lock_wait", names)
@@ -172,7 +172,7 @@ class EnsureRestoredTest(ResurrectTestCase):
         self.save_exists()
         for pane_contents, value in ((True, "on"), (False, "off")):
             with self.subTest(pane_contents=pane_contents), \
-                 patch("letee.resurrect.pane_log.prepare_restore") as prepare:
+                 patch("mux15.resurrect.pane_log.prepare_restore") as prepare:
                 fake = FakeTmux(running=True, ready=False, never_overwrite="on")
                 self.run_with(fake, resurrect.ensure_restored, pane_contents)
                 script = next(call for call in fake.calls if "run-shell" in call)
@@ -221,8 +221,8 @@ class EnsureRestoredTest(ResurrectTestCase):
             timeouts.append(kwargs["timeout"])
             return FakeTmux(running=True)(argv)
 
-        with patch("letee.resurrect.load_timing", return_value=Timing(session_restore_timeout=42)), \
-             patch("letee.resurrect.subprocess.run", side_effect=fake):
+        with patch("mux15.resurrect.load_timing", return_value=Timing(session_restore_timeout=42)), \
+             patch("mux15.resurrect.subprocess.run", side_effect=fake):
             resurrect.ensure_restored(pane_contents=True)
         self.assertIn(42, timeouts)
 
@@ -234,7 +234,7 @@ class EnsureRestoredTest(ResurrectTestCase):
 
     def test_timeout_is_reported_as_failure(self):
         self.save_exists()
-        with patch("letee.resurrect.subprocess.run", side_effect=subprocess.TimeoutExpired("tmux", 30)):
+        with patch("mux15.resurrect.subprocess.run", side_effect=subprocess.TimeoutExpired("tmux", 30)):
             self.assertEqual(resurrect.ensure_restored(pane_contents=True), "failed")
 
     def test_server_marked_while_waiting_for_lock_is_not_restored(self):
@@ -261,7 +261,7 @@ class SaveTest(ResurrectTestCase):
     def test_unchecked_server_runs_restore_check_first(self):
         self.save_exists()
         fake = FakeTmux(running=True)
-        with patch("letee.resurrect.pane_log.save"):
+        with patch("mux15.resurrect.pane_log.save"):
             self.assertEqual(self.run_with(fake, resurrect.save), "saved")
         self.assertEqual(fake.commands(), ["show", "show", "show", "show", "set", "script", "set", "set", "script"])
         self.assertIn("restore.sh", fake.calls[5][-1])
@@ -270,7 +270,7 @@ class SaveTest(ResurrectTestCase):
     def test_save_script_never_captures_pane_contents(self):
         self.save_exists()
         for pane_contents, restore_value in ((True, "on"), (False, "off")):
-            with self.subTest(pane_contents=pane_contents), patch("letee.resurrect.pane_log.save"):
+            with self.subTest(pane_contents=pane_contents), patch("mux15.resurrect.pane_log.save"):
                 fake = FakeTmux(running=True)
                 self.assertEqual(self.run_with(fake, resurrect.save, pane_contents), "saved")
                 restore, save = [call[5:9] for call in fake.calls if "run-shell" in call]
@@ -279,28 +279,28 @@ class SaveTest(ResurrectTestCase):
 
     def test_save_captures_pane_contents_after_script(self):
         fake = FakeTmux(running=True, ready=True)
-        with patch("letee.resurrect.pane_log.save") as pane_save, \
-             patch("letee.resurrect.pane_log.forget") as forget:
+        with patch("mux15.resurrect.pane_log.save") as pane_save, \
+             patch("mux15.resurrect.pane_log.forget") as forget:
             self.assertEqual(self.run_with(fake, resurrect.save), "saved")
         pane_save.assert_called_once_with(resurrect._tmux, self.state)
         forget.assert_not_called()
 
     def test_disabled_pane_contents_forgets_scrollback(self):
         fake = FakeTmux(running=True, ready=True)
-        with patch("letee.resurrect.pane_log.save") as pane_save, \
-             patch("letee.resurrect.pane_log.forget") as forget:
+        with patch("mux15.resurrect.pane_log.save") as pane_save, \
+             patch("mux15.resurrect.pane_log.forget") as forget:
             self.assertEqual(self.run_with(fake, resurrect.save, False), "saved")
         pane_save.assert_not_called()
         forget.assert_called_once_with(self.state)
 
     def test_pane_capture_failure_fails_save(self):
         fake = FakeTmux(running=True, ready=True)
-        with patch("letee.resurrect.pane_log.save", side_effect=subprocess.CalledProcessError(1, "tmux")):
+        with patch("mux15.resurrect.pane_log.save", side_effect=subprocess.CalledProcessError(1, "tmux")):
             self.assertEqual(self.run_with(fake, resurrect.save), "failed")
 
     def test_failed_script_skips_pane_capture(self):
         fake = FakeTmux(running=True, ready=True, script_rc=1)
-        with patch("letee.resurrect.pane_log.save") as pane_save:
+        with patch("mux15.resurrect.pane_log.save") as pane_save:
             self.assertEqual(self.run_with(fake, resurrect.save), "failed")
         pane_save.assert_not_called()
 
@@ -317,7 +317,7 @@ class SaveTest(ResurrectTestCase):
             self.assertEqual(self.run_with(fake, resurrect.save), "busy")
         self.assertEqual(fake.commands(), ["show"])
 
-    def test_save_blocks_under_lock_with_letee_dir(self):
+    def test_save_blocks_under_lock_with_mux15_dir(self):
         fake = FakeTmux(running=True, ready=True)
         timeouts = []
 
@@ -325,8 +325,8 @@ class SaveTest(ResurrectTestCase):
             timeouts.append(kwargs["timeout"])
             return fake(argv)
 
-        with patch("letee.resurrect.load_timing", return_value=Timing(session_restore_timeout=42)), \
-             patch("letee.resurrect.pane_log.save"):
+        with patch("mux15.resurrect.load_timing", return_value=Timing(session_restore_timeout=42)), \
+             patch("mux15.resurrect.pane_log.save"):
             self.assertEqual(self.run_with(recording, resurrect.save), "saved")
         command = fake.calls[-1]
         self.assertEqual(command[:5], ("set", "-g", "@resurrect-dir", str(self.state), ";"))
@@ -343,7 +343,7 @@ class SaveTest(ResurrectTestCase):
 
 class ForgetTest(ResurrectTestCase):
     def list_sessions(self, rc, stdout=""):
-        return patch("letee.resurrect.subprocess.run",
+        return patch("mux15.resurrect.subprocess.run",
                      return_value=subprocess.CompletedProcess((), rc, stdout, ""))
 
     def test_empty_or_missing_server_drops_last_save(self):
@@ -370,12 +370,12 @@ class ForgetTest(ResurrectTestCase):
 
 class RemoteCommandTest(unittest.TestCase):
     def test_remote_command_uses_login_shell(self):
-        self.assertEqual(resurrect.remote_command("save"), sessions.remote_letee_command("resurrect", "save"))
+        self.assertEqual(resurrect.remote_command("save"), sessions.remote_mux15_command("resurrect", "save"))
 
     def test_remote_actions_resolve_and_preserve_arguments(self):
         with tempfile.TemporaryDirectory(prefix="remote home ' ") as directory:
             home = Path(directory)
-            fallback = home / ".local/bin/letee"
+            fallback = home / ".local/bin/mux15"
             fallback.parent.mkdir(parents=True)
             path_bin = home / "path bin"
             path_bin.mkdir()
@@ -387,7 +387,7 @@ class RemoteCommandTest(unittest.TestCase):
             fallback.write_text('#!/bin/sh\nprintf "fallback\\n"; printf "%s\\n" "$@"\n')
             fallback.chmod(0o755)
             for on_path in (False, True):
-                executable = path_bin / "letee"
+                executable = path_bin / "mux15"
                 if on_path:
                     executable.write_text('#!/bin/sh\nprintf "path\\n"; printf "%s\\n" "$@"\n')
                     executable.chmod(0o755)
@@ -405,7 +405,7 @@ class RemoteCommandTest(unittest.TestCase):
             self.assertEqual(result.returncode, 127)
 
     def test_remote_command_flags_disabled_pane_contents(self):
-        with patch("letee.resurrect.load_session_restore_pane_contents", return_value=False):
+        with patch("mux15.resurrect.load_session_restore_pane_contents", return_value=False):
             self.assertTrue(resurrect.remote_command("restore").endswith("resurrect restore --no-pane-contents'"))
             self.assertIn("resurrect restore --no-pane-contents", resurrect.remote_guard("dev"))
             self.assertNotIn("--no-pane-contents", resurrect.remote_command("forget"))
@@ -413,7 +413,7 @@ class RemoteCommandTest(unittest.TestCase):
     def test_guard_checks_marker_before_restoring(self):
         self.assertEqual(
             resurrect.remote_guard("dev"),
-            '[ "$(tmux -L letee.inner show -gqv @letee-resurrect-ready 2>/dev/null)" = 1 ] || '
+            '[ "$(tmux -L mux15.inner show -gqv @mux15-resurrect-ready 2>/dev/null)" = 1 ] || '
             + resurrect.remote_command("restore"),
         )
 
@@ -568,10 +568,10 @@ def source(*panes):
 
 class SessionSaverTest(unittest.TestCase):
     def setUp(self):
-        thread = patch("letee.resurrect.threading.Thread")
+        thread = patch("mux15.resurrect.threading.Thread")
         thread.start()
         self.addCleanup(thread.stop)
-        with patch("letee.resurrect.load_timing", return_value=Timing(session_save_interval=60)):
+        with patch("mux15.resurrect.load_timing", return_value=Timing(session_save_interval=60)):
             self.saver = resurrect.SessionSaver()
 
     def queued(self):
@@ -629,16 +629,16 @@ class SessionSaverTest(unittest.TestCase):
     def test_local_save_runs_in_process(self):
         for pane_contents in (True, False):
             with self.subTest(pane_contents=pane_contents), \
-                 patch("letee.resurrect.load_session_restore_pane_contents", return_value=pane_contents), \
+                 patch("mux15.resurrect.load_session_restore_pane_contents", return_value=pane_contents), \
                  patch.object(resurrect, "save", return_value="saved") as save:
                 self.assertTrue(resurrect.SessionSaver._save(None))
             save.assert_called_once_with(pane_contents=pane_contents)
         with patch.object(resurrect, "save", return_value="busy"):
             self.assertFalse(resurrect.SessionSaver._save(None))
 
-    def test_remote_save_runs_letee_over_ssh(self):
-        with patch("letee.resurrect.subprocess.run", return_value=Mock(returncode=0)) as run, \
-             patch("letee.sessions.load_persistent_ssh", return_value=False):
+    def test_remote_save_runs_mux15_over_ssh(self):
+        with patch("mux15.resurrect.subprocess.run", return_value=Mock(returncode=0)) as run, \
+             patch("mux15.sessions.load_persistent_ssh", return_value=False):
             self.assertTrue(resurrect.SessionSaver._save("dev"))
         command = run.call_args.args[0]
         self.assertEqual(command[-2:], ("dev", resurrect.remote_command("save")))
@@ -649,8 +649,8 @@ class SessionSaverTest(unittest.TestCase):
     def test_remote_save_failures_report_false(self):
         for outcome in (Mock(returncode=255), subprocess.TimeoutExpired("ssh", 3)):
             with self.subTest(outcome=outcome), \
-                 patch("letee.resurrect.subprocess.run", side_effect=[outcome]), \
-                 patch("letee.sessions.load_persistent_ssh", return_value=False):
+                 patch("mux15.resurrect.subprocess.run", side_effect=[outcome]), \
+                 patch("mux15.sessions.load_persistent_ssh", return_value=False):
                 self.assertFalse(resurrect.SessionSaver._save("dev"))
 
     def test_worker_reports_each_result(self):
@@ -672,26 +672,26 @@ class SessionsGateTest(unittest.TestCase):
     def test_local_create_and_attach_run_restore_check(self):
         with patch.object(sessions, "load_session_restore", return_value=True), \
              patch.object(resurrect, "ensure_restored") as ensure, \
-             patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")):
+             patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")):
             sessions.create(Target("local", "work"))
             sessions.attach_command(Target("local", "work"))
         self.assertEqual(ensure.call_args_list, [unittest.mock.call(pane_contents=True)] * 2)
 
     def test_remote_create_runs_guard_with_restore_timeout(self):
         with patch.object(sessions, "load_session_restore", return_value=True), \
-             patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
+             patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
             sessions.create(Target("ssh", "work", "dev"))
         restore, create = run.call_args_list
         self.assertEqual(restore.args[0][-1], resurrect.remote_guard("dev"))
         self.assertEqual(restore.kwargs["timeout"], Timing().session_restore_timeout)
-        self.assertEqual(create.args[0][-1], "tmux -L letee.inner new-session -d -s work")
+        self.assertEqual(create.args[0][-1], "tmux -L mux15.inner new-session -d -s work")
 
     def test_failing_remote_restore_does_not_block_create(self):
-        failure = subprocess.CalledProcessError(127, "ssh", stderr="letee: invalid choice")
+        failure = subprocess.CalledProcessError(127, "ssh", stderr="mux15: invalid choice")
         with patch.object(sessions, "load_session_restore", return_value=True), \
-             patch("letee.sessions.subprocess.run", side_effect=[failure, Mock(returncode=0, stdout="")]) as run:
+             patch("mux15.sessions.subprocess.run", side_effect=[failure, Mock(returncode=0, stdout="")]) as run:
             sessions.create(Target("ssh", "work", "dev"))
-        self.assertEqual(run.call_args.args[0][-1], "tmux -L letee.inner new-session -d -s work")
+        self.assertEqual(run.call_args.args[0][-1], "tmux -L mux15.inner new-session -d -s work")
 
     def test_remote_attach_groups_guard_before_tmux(self):
         with patch.object(sessions, "load_session_restore", return_value=True):
@@ -699,7 +699,7 @@ class SessionsGateTest(unittest.TestCase):
         self.assertEqual(
             command,
             f"{{ {{ {resurrect.remote_guard('dev')}; }} </dev/null >/dev/null 2>&1; "
-            "tmux -L letee.inner -T clipboard new-session -A -s work; }",
+            "tmux -L mux15.inner -T clipboard new-session -A -s work; }",
         )
 
     def test_remote_attach_overlay_installer_controls_the_group(self):
@@ -710,16 +710,16 @@ class SessionsGateTest(unittest.TestCase):
     def test_local_kill_forgets_save(self):
         with patch.object(sessions, "load_session_restore", return_value=True), \
              patch.object(resurrect, "forget") as forget, \
-             patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")):
+             patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")):
             sessions.kill(Target("local", "work"))
         forget.assert_called_once_with()
 
     def test_remote_kill_forgets_save_best_effort(self):
-        failure = subprocess.CalledProcessError(2, "ssh", stderr="letee: invalid choice: 'forget'")
+        failure = subprocess.CalledProcessError(2, "ssh", stderr="mux15: invalid choice: 'forget'")
         for outcome in (Mock(returncode=0, stdout=""), failure):
             with self.subTest(outcome=outcome), \
                  patch.object(sessions, "load_session_restore", return_value=True), \
-                 patch("letee.sessions.subprocess.run",
+                 patch("mux15.sessions.subprocess.run",
                        side_effect=[Mock(returncode=0, stdout=""), outcome]) as run:
                 sessions.kill(Target("ssh", "work", "dev"))
             command = run.call_args.args[0]
@@ -729,7 +729,7 @@ class SessionsGateTest(unittest.TestCase):
     def test_kill_skips_forget_when_disabled(self):
         with patch.object(sessions, "load_session_restore", return_value=False), \
              patch.object(resurrect, "forget") as forget, \
-             patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
+             patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
             sessions.kill(Target("local", "work"))
             sessions.kill(Target("ssh", "work", "dev"))
         forget.assert_not_called()
@@ -740,7 +740,7 @@ class SessionsGateTest(unittest.TestCase):
             with self.subTest(enabled=enabled, attach_only=attach_only), \
                  patch.object(sessions, "load_session_restore", return_value=enabled), \
                  patch.object(resurrect, "ensure_restored") as ensure, \
-                 patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
+                 patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:
                 if not attach_only:
                     sessions.create(Target("local", "work"))
                     sessions.create(Target("ssh", "work", "dev"))

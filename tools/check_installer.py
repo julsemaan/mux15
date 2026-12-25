@@ -18,25 +18,25 @@ from urllib.parse import unquote, urlparse
 
 MARKER = "_installer_ci_marker"
 BRANCH = "ci/installer-fixture"
-BRANCH_URL = "https://github.com/julsemaan/letee/archive/refs/heads/ci%2Finstaller-fixture.tar.gz"
+BRANCH_URL = "https://github.com/julsemaan/mux15/archive/refs/heads/ci%2Finstaller-fixture.tar.gz"
 
 
 def verify(checkout: Path, marker: str, version: str) -> None:
     """Called with the installed tool's Python, isolated and outside the checkout."""
-    import letee
+    import mux15
 
-    package = Path(letee.__file__).resolve().parent
+    package = Path(mux15.__file__).resolve().parent
     environment = Path(sys.prefix).resolve()
     assert package.is_relative_to(environment), package
     assert not package.is_relative_to(checkout), package
-    distribution = importlib.metadata.distribution("letee")
+    distribution = importlib.metadata.distribution("mux15")
     assert distribution.version == version, distribution.version
     origin = distribution.read_text("direct_url.json")
     if marker == "published":
         assert origin is None, origin  # An index distribution, not the old local source.
-        assert importlib.util.find_spec(f"letee.{MARKER}") is None
+        assert importlib.util.find_spec(f"mux15.{MARKER}") is None
     else:
-        installed = __import__(f"letee.{MARKER}", fromlist=["VALUE"])
+        installed = __import__(f"mux15.{MARKER}", fromlist=["VALUE"])
         assert installed.VALUE == marker, installed.VALUE
         direct_url = json.loads(origin)
         assert direct_url.get("dir_info") == {}, direct_url
@@ -54,7 +54,7 @@ def verify(checkout: Path, marker: str, version: str) -> None:
             package / "_vendor/tmux", archives, fetcher["ARTIFACTS"]
         ), "installed tmux assets differ from the pinned archives"
 
-    home = Path.home() / ".local/share/letee"
+    home = Path.home() / ".local/share/mux15"
     for path in environment.rglob("*"):
         if path.is_symlink():
             target = path.resolve(strict=True)
@@ -70,25 +70,25 @@ def verify(checkout: Path, marker: str, version: str) -> None:
         if origin:
             direct_url = json.loads(origin)
             assert not direct_url.get("dir_info", {}).get("editable"), origin
-            if entry.metadata["Name"] != "letee":
+            if entry.metadata["Name"] != "mux15":
                 assert urlparse(direct_url["url"]).scheme != "file", origin
-    print(f"verified {marker}, letee {version}", flush=True)
+    print(f"verified {marker}, mux15 {version}", flush=True)
 
 
 def main() -> None:
     assert os.environ.get("GITHUB_ACTIONS") == "true", "CI disposable runners only"
     checkout = Path(__file__).resolve().parents[1]
     installer = checkout / "install.sh"
-    python = Path.home() / ".local/share/letee/tools/letee/bin/python"
+    python = Path.home() / ".local/share/mux15/tools/mux15/bin/python"
     helper = Path(__file__).resolve()
     real_curl = shutil.which("curl")
     assert real_curl
     # Fill the archive cache that verify() compares installed bundles against.
     subprocess.run([sys.executable, str(checkout / "tools/fetch_tmux.py")], check=True)
-    with tempfile.TemporaryDirectory(prefix="letee-installer-ci-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="mux15-installer-ci-") as temporary:
         work = Path(temporary)
         version = subprocess.check_output(
-            [str(python), "-I", "-c", "import importlib.metadata; print(importlib.metadata.version('letee'))"],
+            [str(python), "-I", "-c", "import importlib.metadata; print(importlib.metadata.version('mux15'))"],
             cwd=work, text=True,
         ).strip()
 
@@ -97,10 +97,10 @@ def main() -> None:
                 [str(python), "-I", str(helper), "--verify", str(checkout), marker, version],
                 cwd=work, check=True,
             )
-            for command in ("letee", "agent-status"):
+            for command in ("mux15", "agent-status"):
                 subprocess.run(
                     [str(Path.home() / ".local/bin" / command),
-                     "version" if command == "letee" else "--help"],
+                     "version" if command == "mux15" else "--help"],
                     cwd=work, check=True,
                 )
 
@@ -143,7 +143,7 @@ def main() -> None:
             )
             assert count == 1
             project.write_text(content)
-            (source / "letee" / f"{MARKER}.py").write_text(f"VALUE = {marker!r}\n")
+            (source / "mux15" / f"{MARKER}.py").write_text(f"VALUE = {marker!r}\n")
             subprocess.run(
                 ["tar", "-czf", str(archive), "-C", str(work), "source"], check=True,
             )

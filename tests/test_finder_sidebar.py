@@ -3,9 +3,9 @@ import subprocess
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
-from letee import sidebar, workspace
-from letee.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
-from letee.names import PaneTarget, Target
+from mux15 import sidebar, workspace
+from mux15.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
+from mux15.names import PaneTarget, Target
 from tests.test_sidebar import FakeScreen, OperationTestCase, STOP
 from tests import disable_session_restore
 
@@ -49,7 +49,7 @@ class FinderSidebarTest(OperationTestCase):
             layout = stack.enter_context(patch.object(sidebar.cockpit, "toggle_sidebar"))
             stack.enter_context(patch.object(sidebar.cockpit.tmux, "out", return_value=""))
             stack.enter_context(patch.object(sidebar.cockpit.tmux, "tmux"))
-            stack.enter_context(patch.object(sidebar.cockpit, "_letee_command", return_value="letee find-work"))
+            stack.enter_context(patch.object(sidebar.cockpit, "_mux15_command", return_value="mux15 find-work"))
             popen = stack.enter_context(patch.object(sidebar.subprocess, "Popen"))
             popen.return_value.poll.return_value = popup_exit
             popen.side_effect = launch_error
@@ -81,7 +81,7 @@ class FinderSidebarTest(OperationTestCase):
              (0, 38, 0, 0, curses.BUTTON1_PRESSED)],
         )
         popen.assert_called_once_with(
-            ["letee", "find-work"], stdin=subprocess.DEVNULL,
+            ["mux15", "find-work"], stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         popen.return_value.terminate.assert_not_called()

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from letee import config, diagnostics
+from mux15 import config, diagnostics
 
 
 class ConfigTest(unittest.TestCase):
@@ -12,7 +12,7 @@ class ConfigTest(unittest.TestCase):
         self.addCleanup(config.load_timing.cache_clear)
         self.tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tempdir.cleanup)
-        self.env = patch.dict("letee.config.os.environ", {"LETEE_CONFIG_DIR": self.tempdir.name}, clear=True)
+        self.env = patch.dict("mux15.config.os.environ", {"MUX15_CONFIG_DIR": self.tempdir.name}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
         config.set_server("default")
@@ -393,7 +393,7 @@ class ConfigTest(unittest.TestCase):
                     config.load_hosts()
 
     def test_add_and_remove_host_keep_comments_and_other_keys(self):
-        text = '# letee\nhosts = ["dev"]  # remotes\nprefix = "C-a"\n\n[timing]\n# tuned\nretry_max_delay = 7\n'
+        text = '# mux15\nhosts = ["dev"]  # remotes\nprefix = "C-a"\n\n[timing]\n# tuned\nretry_max_delay = 7\n'
         self.write_config(text)
 
         config.add_host("prod")
@@ -449,7 +449,7 @@ class ConfigTest(unittest.TestCase):
     def test_host_edits_report_write_failures(self):
         self.write_config('hosts = ["dev"]\n')
 
-        with patch("letee.config.os.replace", side_effect=OSError("disk full")):
+        with patch("mux15.config.os.replace", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(SystemExit, "Could not update config .*disk full"):
                 config.add_host("prod")
 
@@ -467,7 +467,7 @@ class ConfigTest(unittest.TestCase):
         self.write_config("hosts = []\n")
         before = config.config_revision()
 
-        with patch("letee.config.os.replace", wraps=config.os.replace) as replace:
+        with patch("mux15.config.os.replace", wraps=config.os.replace) as replace:
             config.add_host("dev")
 
         replace.assert_called_once()
@@ -552,7 +552,7 @@ class KeybindingConfigTest(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tempdir.cleanup)
-        self.env = patch.dict("letee.config.os.environ", {"LETEE_CONFIG_DIR": self.tempdir.name}, clear=True)
+        self.env = patch.dict("mux15.config.os.environ", {"MUX15_CONFIG_DIR": self.tempdir.name}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
         config.set_server("default")

@@ -52,7 +52,7 @@ PALETTE_8 = {
 
 def ascii_mode() -> bool:
     enc = locale.getpreferredencoding(False).lower()
-    return os.environ.get("LETEE_ASCII") == "1" or "utf" not in enc
+    return os.environ.get("MUX15_ASCII") == "1" or "utf" not in enc
 
 
 # Optional overrides keep sidebar's existing patch points local to that view.

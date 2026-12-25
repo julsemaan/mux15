@@ -1,6 +1,6 @@
 """Open dedicated file links in a registered Neovim in the source window.
 
-Stdlib only: remote overlays ship this file independently of the letee package.
+Stdlib only: remote overlays ship this file independently of the mux15 package.
 """
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ _OPEN_LUA = (
 
 
 def parse_uri(uri: str) -> tuple[str, int | None]:
-    """Accept only letee-open:///absolute/path with an optional positive line."""
-    if (not uri.startswith("letee-open:///") or "#" in uri
+    """Accept only mux15-open:///absolute/path with an optional positive line."""
+    if (not uri.startswith("mux15-open:///") or "#" in uri
             or re.search(r"[\x00-\x20\x7f]", uri) or re.search(r"%(?![0-9a-fA-F]{2})", uri)):
-        raise ValueError("expected letee-open:///percent-encoded/absolute/path?line=N")
+        raise ValueError("expected mux15-open:///percent-encoded/absolute/path?line=N")
     parts = urlsplit(uri)
     if parts.netloc or not parts.path.startswith("/"):
         raise ValueError("file link must contain an absolute path without a host")
@@ -61,7 +61,7 @@ def open_uri(socket: str, pane: str, uri: str, *, tmux: str = "tmux") -> None:
     if not re.fullmatch(r"@[0-9]+", window):
         raise ValueError("source pane window no longer exists")
     rows = _run([*command, "list-panes", "-t", window, "-F",
-                 "#{pane_id}\t#{@letee_nvim_socket}\t#{@letee_nvim_executable}"]).stdout
+                 "#{pane_id}\t#{@mux15_nvim_socket}\t#{@mux15_nvim_executable}"]).stdout
     live = []
     for row in rows.splitlines():
         candidate, separator, registration = row.partition("\t")
@@ -92,20 +92,20 @@ def open_uri(socket: str, pane: str, uri: str, *, tmux: str = "tmux") -> None:
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--socket", required=True, help="absolute source tmux socket path")
     parser.add_argument("--pane", required=True, help="source pane %%ID")
-    parser.add_argument("uri", help="letee-open:///absolute/path?line=N")
+    parser.add_argument("uri", help="mux15-open:///absolute/path?line=N")
 
 
 def dispatch(args: argparse.Namespace, *, tmux: str = "tmux") -> int:
     try:
         open_uri(args.socket, args.pane, args.uri, tmux=tmux)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
-        print(f"letee open-file: {error}", file=sys.stderr)
+        print(f"mux15 open-file: {error}", file=sys.stderr)
         return 1
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="letee open-file")
+    parser = argparse.ArgumentParser(prog="mux15 open-file")
     add_arguments(parser)
     return dispatch(parser.parse_args(argv))
 

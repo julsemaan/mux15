@@ -1,4 +1,4 @@
-"""Right-pane screen for a remote host without letee: press i to install it over SSH."""
+"""Right-pane screen for a remote host without mux15: press i to install it over SSH."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from . import attachment, diagnostics, sessions
 from .names import Target
 
 INSTALL_KEY = b"i"
-PROGRESS = "Waiting for letee"
+PROGRESS = "Waiting for mux15"
 _INDENT = "    "
 _SAVE_CURSOR = "\0337"
 _CLEAR_SCREEN = "\033[2J\033[H"
@@ -53,17 +53,17 @@ def install(host: str) -> int:
 
 def main(target: Target) -> int:
     host = target.host
-    header, states = attachment.animation_data(target, "letee not installed")
+    header, states = attachment.animation_data(target, "mux15 not installed")
     manual = f"Or run on {host}: {sessions.INSTALL_COMMAND}"
     sys.stdout.write(header)
-    _show(f"Press i to install letee on {host}.\n{manual}")
+    _show(f"Press i to install mux15 on {host}.\n{manual}")
     while True:
         _spin(states, until_key=True)
         sys.stdout.write(_CLEAR_SCREEN)
         sys.stdout.flush()
         returncode = install(host)
         if returncode == 0:
-            # The sidebar replaces this pane once discovery finds letee on the host.
-            _show(f"\nletee installed on {host}. Connecting...")
+            # The sidebar replaces this pane once discovery finds mux15 on the host.
+            _show(f"\nmux15 installed on {host}. Connecting...")
             _spin(states, until_key=False)
         _show(f"\nInstall failed with exit status {returncode}. Press i to try again.\n{manual}")

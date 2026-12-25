@@ -3,9 +3,9 @@ from datetime import datetime, timezone
 import json
 import unittest
 
-from letee.discovery import AgentEntry, SessionSnapshot, SourceSnapshot, UNAVAILABLE
-from letee.names import PaneTarget, Target
-from letee.workspace import (
+from mux15.discovery import AgentEntry, SessionSnapshot, SourceSnapshot, UNAVAILABLE
+from mux15.names import PaneTarget, Target
+from mux15.workspace import (
     AgentActivity, build_workspace, target_status, visible_agents,
     workspace_from_json, workspace_to_json,
 )

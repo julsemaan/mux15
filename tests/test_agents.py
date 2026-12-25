@@ -8,8 +8,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from letee import agents
-from letee.__main__ import main
+from mux15 import agents
+from mux15.__main__ import main
 
 CLAUDE_LIST = ("claude", "plugin", "list", "--json")
 CLAUDE_INSTALL = [
@@ -203,7 +203,7 @@ class AgentsInstallTest(unittest.TestCase):
 
     def test_cli_runs_install_without_touching_tmux(self):
         with patch.object(agents, "install", return_value=0) as install, \
-                patch("letee.__main__._configure_server") as configure:
+                patch("mux15.__main__._configure_server") as configure:
             self.assertEqual(main(["agents", "install"]), 0)
         install.assert_called_once_with()
         configure.assert_not_called()

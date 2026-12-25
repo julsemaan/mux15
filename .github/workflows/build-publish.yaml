@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - pyproject.toml
-      - letee/__init__.py
+      - mux15/__init__.py
     types:
       - closed
 
@@ -59,10 +59,10 @@ jobs:
           )["project"]["version"]
           package_match = re.fullmatch(
               r'__version__\s*=\s*"([^"]+)"\s*',
-              Path("letee/__init__.py").read_text(),
+              Path("mux15/__init__.py").read_text(),
           )
           if package_match is None:
-              raise SystemExit("letee/__init__.py does not define __version__")
+              raise SystemExit("mux15/__init__.py does not define __version__")
           package_version = package_match.group(1)
 
           if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", project_version):
@@ -73,7 +73,7 @@ jobs:
               raise SystemExit(
                   "Version mismatch: "
                   f"pyproject.toml={project_version!r}, "
-                  f"letee/__init__.py={package_version!r}"
+                  f"mux15/__init__.py={package_version!r}"
               )
 
           expected_branch = f"release/v{project_version}"
@@ -127,7 +127,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/p/letee
+      url: https://pypi.org/p/mux15
     permissions:
       id-token: write
     steps:
@@ -160,7 +160,7 @@ jobs:
           target_commitish: ${{ github.event.pull_request.merge_commit_sha }}
           generate_release_notes: true
           body: |
-            This release bundles tmux next-3.9 (preview build 20261212-264e7494) for letee's outer cockpit.
+            This release bundles tmux next-3.9 (preview build 20261212-264e7494) for mux15's outer cockpit.
             Upstream source: https://github.com/tmux/tmux-builds/releases/tag/preview
           files: |
             dist/*

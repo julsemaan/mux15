@@ -3,8 +3,8 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from letee import remote_install, sessions
-from letee.names import Target
+from mux15 import remote_install, sessions
+from mux15.names import Target
 
 TARGET = Target("ssh", "work", "dev")
 SAVED = ["saved-termios"]
@@ -49,7 +49,7 @@ class RemoteInstallTest(unittest.TestCase):
     def test_only_i_starts_install(self):
         output, run, *_ = self.run_screen([b"x", None, b"q"])
         run.assert_not_called()
-        self.assertIn("Press i to install letee on dev.", output)
+        self.assertIn("Press i to install mux15 on dev.", output)
         self.assertIn(f"Or run on dev: {sessions.INSTALL_COMMAND}", output)
 
         _, run, *_ = self.run_screen([b"x", b"i"], returncodes=[0])
@@ -58,7 +58,7 @@ class RemoteInstallTest(unittest.TestCase):
     def test_success_keeps_waiting_for_connection_and_ignores_keys(self):
         output, run, *_ = self.run_screen([b"i", None, b"i"], returncodes=[0])
         run.assert_called_once()
-        self.assertIn("letee installed on dev. Connecting...", output)
+        self.assertIn("mux15 installed on dev. Connecting...", output)
 
     def test_failure_shows_status_and_accepts_retry(self):
         output, run, *_ = self.run_screen([b"i", None, b"i"], returncodes=[1, 0])
@@ -87,7 +87,7 @@ class RemoteInstallTest(unittest.TestCase):
 
     def test_screen_shows_header_and_spinner(self):
         output, *_ = self.run_screen([None])
-        self.assertIn("letee not installed", output)
+        self.assertIn("mux15 not installed", output)
         self.assertIn("dev", output)
         self.assertIn(remote_install.PROGRESS, output)
 

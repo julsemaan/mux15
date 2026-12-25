@@ -28,7 +28,7 @@ from .sessions import _inner_server_env, server_argv, shell_join, ssh_command
 # After the legacy colon header: TAB session_id:window_index:pane_index
 # :osc7501:program_name:program_state TAB window_name. The final name is unescaped and may contain tabs and colons.
 PANES_FORMAT = "#{session_name}:#{window_id}:#{pane_id}:#{window_bell_flag}:#{window_flags}:#{pane_active}:#{window_active}:#{socket_path}\t#{session_id}:#{window_index}:#{pane_index}:osc7501:#{pane_program_name}:#{pane_program_state}\t#{window_name}"
-REMOTE_SEPARATOR = "__LETEE_AGENT_STATUS__"
+REMOTE_SEPARATOR = "__MUX15_AGENT_STATUS__"
 # Remote record read/parse errors are aggregated in allowlisted counters.
 # Exception text, filenames, and record contents never enter the summary.
 _REMOTE_READER = """import glob,json,os,pathlib
@@ -43,7 +43,7 @@ for path in sorted(glob.glob(os.path.join(root,'*.json'))):
   loaded+=1
  except Exception:
   failed+=1
-print(json.dumps({'_letee_discovery':{'file_count':min(files,1048576),'loaded_count':min(loaded,1048576),'failed_count':min(failed,1048576)}}))
+print(json.dumps({'_mux15_discovery':{'file_count':min(files,1048576),'loaded_count':min(loaded,1048576),'failed_count':min(failed,1048576)}}))
 """
 
 
@@ -54,14 +54,14 @@ def panes_argv(tmux_path: str) -> tuple[str, ...]:
 def remote_command(tmux_path: str) -> str:
     return (
         f"{shell_join(panes_argv(tmux_path))}; rc=$?; printf '\\n{REMOTE_SEPARATOR}\\n'; "
-        f"python3 -c {shlex.quote(_REMOTE_READER)}; letee_reader_rc=$?; "
-        "printf '{\"_letee_reader_exit\": %s}\\n' \"$letee_reader_rc\"; exit $rc"
+        f"python3 -c {shlex.quote(_REMOTE_READER)}; mux15_reader_rc=$?; "
+        "printf '{\"_mux15_reader_exit\": %s}\\n' \"$mux15_reader_rc\"; exit $rc"
     )
 # Diagnostic trailers have a separate fixed budget, preserving the payload limit.
 _DIAGNOSTIC_TRAILER_LIMIT = 512
 _DIAGNOSTIC_TRAILERS = re.compile(
-    rb'(?:\{"_letee_discovery": \{"file_count": [0-9]{1,7}, "loaded_count": [0-9]{1,7}, "failed_count": [0-9]{1,7}\}\}\n'
-    rb'|\{"_letee_reader_exit": [0-9]{1,3}\}\n){1,2}$'
+    rb'(?:\{"_mux15_discovery": \{"file_count": [0-9]{1,7}, "loaded_count": [0-9]{1,7}, "failed_count": [0-9]{1,7}\}\}\n'
+    rb'|\{"_mux15_reader_exit": [0-9]{1,3}\}\n){1,2}$'
 )
 AGENT_STALE_SECONDS = 60
 SUPPORTED_TASK_STATES = {
@@ -383,14 +383,14 @@ def _source_result(
                 # Expected malformed remote records are counted, not logged raw.
                 malformed += 1
                 continue
-            if isinstance(payload, dict) and set(payload) == {"_letee_reader_exit"} and type(payload["_letee_reader_exit"]) is int and 0 <= payload["_letee_reader_exit"] <= 255:
-                reader_returncode = payload["_letee_reader_exit"]
-            elif isinstance(payload, dict) and set(payload) == {"_letee_discovery"} and isinstance(payload["_letee_discovery"], dict):
+            if isinstance(payload, dict) and set(payload) == {"_mux15_reader_exit"} and type(payload["_mux15_reader_exit"]) is int and 0 <= payload["_mux15_reader_exit"] <= 255:
+                reader_returncode = payload["_mux15_reader_exit"]
+            elif isinstance(payload, dict) and set(payload) == {"_mux15_discovery"} and isinstance(payload["_mux15_discovery"], dict):
                 reader_metadata_present = True
                 remote_counts = {
                     key: min(value, MAX_REMOTE_OUTPUT)
                     for key in ("file_count", "loaded_count", "failed_count")
-                    if type(value := payload["_letee_discovery"].get(key)) is int and value >= 0
+                    if type(value := payload["_mux15_discovery"].get(key)) is int and value >= 0
                 }
             else:
                 records.append(payload)
@@ -487,7 +487,7 @@ def remote_snapshot(host: str) -> SourceSnapshot:
 
 
 def _unavailable_status(error: SystemExit) -> str | None:
-    return sessions.LETEE_MISSING if isinstance(error, sessions.RemoteLeteeMissing) else None
+    return sessions.MUX15_MISSING if isinstance(error, sessions.RemoteMux15Missing) else None
 
 
 def _remote_snapshot(host: str, request_id: str | None) -> SourceSnapshot:
@@ -688,7 +688,7 @@ class DiscoveryPoller:
         self._next_local_poll = self._clock() + LOCAL_POLL_INTERVAL
         self._active: dict[str, _Request] = {}
         # Resolving a host's tmux path may block on SSH, so it runs off the tick loop.
-        self._resolver = ThreadPoolExecutor(thread_name_prefix="letee-tmux-resolve")
+        self._resolver = ThreadPoolExecutor(thread_name_prefix="mux15-tmux-resolve")
         self._resolving: dict[str, Future[str]] = {}
         # In-flight resolver ssh processes, so close() can stop them instead of waiting out their timeout.
         self._resolver_processes: dict[str, object] = {}

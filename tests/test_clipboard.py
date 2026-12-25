@@ -11,8 +11,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from letee import clipboard, config, paste_paths, sessions
-from letee.names import Target
+from mux15 import clipboard, config, paste_paths, sessions
+from mux15.names import Target
 
 
 class ClipboardTest(unittest.TestCase):
@@ -28,12 +28,12 @@ class ClipboardTest(unittest.TestCase):
         attached_patch = patch.object(clipboard, "attached", return_value=True)
         attached_patch.start()
         self.addCleanup(attached_patch.stop)
-        self.env = patch.dict(os.environ, {"LETEE_CONFIG_DIR": str(self.root / "config")})
+        self.env = patch.dict(os.environ, {"MUX15_CONFIG_DIR": str(self.root / "config")})
         self.env.start()
         self.addCleanup(self.env.stop)
 
     def envelope(self):
-        return shlex.join(["env", "LETEE_PASTE_TMUX_BASE=" + self.base, "attach", "paste attach"])
+        return shlex.join(["env", "MUX15_PASTE_TMUX_BASE=" + self.base, "attach", "paste attach"])
 
     def test_server_identity_separates_sockets_and_preserves_aliases(self):
         key = "a" * 32
@@ -170,10 +170,10 @@ class ClipboardTest(unittest.TestCase):
 
     def test_invalid_envelope_fails_before_spawning(self):
         for command in (
-            "attach", "env WRONG=[] attach", "env LETEE_PASTE_TMUX_BASE=[] attach",
-            shlex.join(["env", "LETEE_PASTE_TMUX_BASE=[]", "plain", "paste"]),
-            shlex.join(["env", 'LETEE_PASTE_TMUX_BASE=["tmux", "-L", "../bad"]', "plain", "paste"]),
-            shlex.join(["env", "LETEE_PASTE_TMUX_BASE=" + self.base, "", "paste"]),
+            "attach", "env WRONG=[] attach", "env MUX15_PASTE_TMUX_BASE=[] attach",
+            shlex.join(["env", "MUX15_PASTE_TMUX_BASE=[]", "plain", "paste"]),
+            shlex.join(["env", 'MUX15_PASTE_TMUX_BASE=["tmux", "-L", "../bad"]', "plain", "paste"]),
+            shlex.join(["env", "MUX15_PASTE_TMUX_BASE=" + self.base, "", "paste"]),
             self.envelope() + " ; executable-fallback",
         ):
             with (self.subTest(command=command), patch.object(config, "load_ssh_image_paste", return_value=True),
@@ -186,11 +186,11 @@ class ClipboardTest(unittest.TestCase):
     def remote_setup_result(self, command, **kwargs):
         if "-G" in command:
             return subprocess.CompletedProcess(command, 0, "controlpath /scratch/managed-master\n", "")
-        return subprocess.CompletedProcess(command, 0, f"/tmp/letee-paste-{os.getuid()}/{'c' * 32}\n", "")
+        return subprocess.CompletedProcess(command, 0, f"/tmp/mux15-paste-{os.getuid()}/{'c' * 32}\n", "")
 
     def test_persistent_connection_reuses_master_and_cancels_exact_forward(self):
         target = Target("ssh", "s", "h")
-        command = shlex.join(["env", "LETEE_PASTE_TMUX_BASE=" + self.base, "plain attach", "wrapped attach"])
+        command = shlex.join(["env", "MUX15_PASTE_TMUX_BASE=" + self.base, "plain attach", "wrapped attach"])
         argv = list(sessions.ssh_command("-t", "user@h", command, persistent_ssh=True, interactive=True))
         daemon = self.root / "daemon-cli.js"
         daemon.touch()
@@ -215,7 +215,7 @@ class ClipboardTest(unittest.TestCase):
               patch.object(clipboard.subprocess, "run", side_effect=self.remote_setup_result) as run):
             with clipboard.connection(target, argv) as actual:
                 self.assertEqual(actual[:-1], argv[:-1])
-                self.assertIn("ControlPath=~/.ssh/letee-%C", actual)
+                self.assertIn("ControlPath=~/.ssh/mux15-%C", actual)
                 self.assertNotIn("ControlPath=none", actual)
                 self.assertNotIn("-R", actual)
                 self.assertEqual(actual[-2], "user@h")
@@ -281,7 +281,7 @@ class ClipboardTest(unittest.TestCase):
                 def request(launch, op, **fields):
                     calls.append((launch, op))
                     pause(op)
-                    return {'ok': True, 'directory': '/tmp/letee-paste-123/' + 'c' * 32}
+                    return {'ok': True, 'directory': '/tmp/mux15-paste-123/' + 'c' * 32}
 
                 def run(command, **kwargs):
                     pause(command[6])
@@ -337,7 +337,7 @@ class ClipboardTest(unittest.TestCase):
                 self.assertEqual(actual[-3:-1], argv[-3:-1])
                 self.assertIn("paste attach", actual[-1])
             run.assert_called_once()
-            self.assertNotIn("ControlPath=~/.ssh/letee-%C", run.call_args.args[0])
+            self.assertNotIn("ControlPath=~/.ssh/mux15-%C", run.call_args.args[0])
             child.terminate.assert_called_once()
             child.wait.assert_called_once()
 
@@ -547,7 +547,7 @@ class ClipboardTest(unittest.TestCase):
         target = Target("ssh", "s", "h")
         plain = "'/custom tmux' -S '/private socket' attach-session -t '=quoted name'"
         argv = ["ssh", "-o", "ControlMaster=auto", "-t", "h",
-                shlex.join(["env", "LETEE_PASTE_TMUX_BASE=" + self.base, plain, "paste attach"])]
+                shlex.join(["env", "MUX15_PASTE_TMUX_BASE=" + self.base, plain, "paste attach"])]
         for result, reason in (
             (subprocess.CompletedProcess([], 1, "secret remote error", "secret"), "prepare_failed"),
             (subprocess.CompletedProcess([], 0, "/untrusted/secret\n", ""), "invalid_directory"),
@@ -617,7 +617,7 @@ class ClipboardTest(unittest.TestCase):
         self.assertEqual(child.wait.call_count, 2)
 
     def test_attachment_failure_does_not_print_secret_arguments(self):
-        from letee import attachment
+        from mux15 import attachment
         import contextlib
         import io
         output = io.StringIO()
@@ -654,7 +654,7 @@ class ClipboardTest(unittest.TestCase):
             clipboard._metadata(path)
 
     def test_cli_contract_dispatches_before_server_configuration(self):
-        from letee import __main__ as cli
+        from mux15 import __main__ as cli
         with (patch.object(clipboard, "attach", return_value=7) as attach,
               patch.object(cli, "_configure_server") as configure):
             self.assertEqual(cli.main(["paste-bridge", "attach", "s", '["tmux", "-S", "/scratch/socket"]', "original"]), 7)

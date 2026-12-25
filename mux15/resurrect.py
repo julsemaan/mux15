@@ -1,7 +1,7 @@
-"""Save and restore every session on letee.inner with the bundled tmux-resurrect.
+"""Save and restore every session on mux15.inner with the bundled tmux-resurrect.
 
 The host-side functions run in-process for local targets and as
-`letee resurrect restore|save|forget` over SSH for remote ones.
+`mux15 resurrect restore|save|forget` over SSH for remote ones.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from .config import file_lock, load_session_restore_pane_contents, load_timing
 if TYPE_CHECKING:
     from .discovery import SessionSnapshot
 
-READY_OPTION = "@letee-resurrect-ready"
+READY_OPTION = "@mux15-resurrect-ready"
 _DIR_OPTION = "@resurrect-dir"
 _PANE_CONTENTS_OPTION = "@resurrect-capture-pane-contents"
 # Stops resurrect from replacing live panes when it mistakes a one-pane server for a fresh one.
@@ -32,7 +32,7 @@ _PLACEHOLDER_SESSION = "0"
 
 def state_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
-    return Path(base) / "letee" / "resurrect"
+    return Path(base) / "mux15" / "resurrect"
 
 
 def scripts_dir() -> Path:
@@ -56,7 +56,7 @@ def _tmux(*args: str, timeout: float | None = None) -> subprocess.CompletedProce
 
 
 def _script(name: str, *args: str, pane_contents: bool = False) -> tuple[str, ...]:
-    """Point resurrect at letee's save dir and settings, then run one of its scripts.
+    """Point resurrect at mux15's save dir and settings, then run one of its scripts.
 
     pane_log captures pane contents, so resurrect only replays them on restore.
     run-shell blocks until the script finishes, so callers can hold the lock for its whole run.
@@ -184,20 +184,20 @@ def forget() -> str:
 
 
 def remote_command(action: str) -> str:
-    """Run `letee resurrect <action>` in a login shell, like the tmux-path lookup.
+    """Run `mux15 resurrect <action>` in a login shell, like the tmux-path lookup.
 
-    The flag is only added to save and restore when disabled, so remote letee versions
+    The flag is only added to save and restore when disabled, so remote mux15 versions
     without it keep working.
     """
     disabled = action in ("save", "restore") and not load_session_restore_pane_contents()
     flag = ("--no-pane-contents",) if disabled else ()
-    return sessions.remote_letee_command("resurrect", action, *flag)
+    return sessions.remote_mux15_command("resurrect", action, *flag)
 
 
 def remote_guard(host: str) -> str:
-    """Shell snippet that asks the remote letee to restore unless already checked.
+    """Shell snippet that asks the remote mux15 to restore unless already checked.
 
-    It fails when the remote letee is too old to have the subcommand.
+    It fails when the remote mux15 is too old to have the subcommand.
     """
     probe = sessions.shell_join(sessions.inner_argv(host, "show", "-gqv", READY_OPTION))
     return f'[ "$({probe} 2>/dev/null)" = 1 ] || {remote_command("restore")}'
@@ -218,7 +218,7 @@ class SessionSaver:
         self._pending: set[str | None] = set()
         self._requests: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._results: queue.SimpleQueue[tuple[str | None, bool]] = queue.SimpleQueue()
-        threading.Thread(target=self._drain, name="letee-session-saver", daemon=True).start()
+        threading.Thread(target=self._drain, name="mux15-session-saver", daemon=True).start()
 
     def observe(self, snapshot: SessionSnapshot, now: float) -> None:
         while not self._results.empty():

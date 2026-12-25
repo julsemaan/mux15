@@ -18,7 +18,7 @@ from .workspace import Workspace, workspace_from_json, workspace_to_json
 
 
 STATUS_POLL_INTERVAL = 0.1
-WORKSPACE_OPTION = "@letee_workspace"
+WORKSPACE_OPTION = "@mux15_workspace"
 # Worker commands: ("discard", Target), ("refresh", None) or ("set_hosts", hosts).
 StatusCommand = tuple[str, Target | tuple[str, ...] | None]
 
@@ -71,7 +71,7 @@ def _focused_agent_id(snapshot: SessionSnapshot, current_target: Target | None, 
 class StatusPoller:
     def __init__(self, poller: DiscoveryPoller, current_target: Target | None) -> None:
         self._poller = poller
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="letee-status")
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mux15-status")
         self._future: Future[StatusResult] | None = None
         self._commands: list[StatusCommand] = []
         self._next_poll = 0.0
@@ -385,7 +385,7 @@ class WorkspacePublisher:
         self._stopped = threading.Event()
         self._pending: Workspace | None = None
         self._published: Workspace | None = None
-        self._thread = threading.Thread(target=self._run, name="letee-workspace-publisher", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="mux15-workspace-publisher", daemon=True)
         self._thread.start()
 
     def publish(self, workspace: Workspace) -> None:
@@ -400,7 +400,7 @@ class WorkspacePublisher:
             self._publish_pending()
         else:
             # Each publisher owns a private file, advertised only on its outer server.
-            with tempfile.TemporaryDirectory(prefix=f"letee-workspace-{tmux.SOCKET}-") as directory:
+            with tempfile.TemporaryDirectory(prefix=f"mux15-workspace-{tmux.SOCKET}-") as directory:
                 path = Path(directory) / "workspace.json"
                 self._writer = lambda payload: _write_workspace(payload, path)
                 self._publish_pending()
@@ -441,7 +441,7 @@ class WorkspaceReader:
         self._stopped = threading.Event()
         self._current = Workspace(loading=True)
         self._delivered = self._current
-        self._thread = threading.Thread(target=self._run, name="letee-workspace-reader", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="mux15-workspace-reader", daemon=True)
         self._thread.start()
 
     @property

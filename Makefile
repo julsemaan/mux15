@@ -7,7 +7,7 @@ test:
 	$(PYTHON) -m unittest discover -s tests -t .
 
 lint:
-	$(PYTHON) -m ruff check letee tests
+	$(PYTHON) -m ruff check mux15 tests
 
 coverage:
 	$(PYTHON) -m coverage run -m unittest discover -s tests -t .

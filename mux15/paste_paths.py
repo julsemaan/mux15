@@ -43,7 +43,7 @@ def server_socket(base: list[str]) -> Path:
 
 
 def paste_root() -> Path:
-    return private_directory(Path(f"/tmp/letee-paste-{os.getuid()}"))
+    return private_directory(Path(f"/tmp/mux15-paste-{os.getuid()}"))
 
 
 def prepare(key: str, tmux_base_json: str) -> Path:

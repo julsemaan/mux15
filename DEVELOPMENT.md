@@ -1,6 +1,6 @@
 # Development guide
 
-This guide covers local development and manual integration testing for letee. See the [README](https://github.com/julsemaan/letee/blob/main/README.md) for user-facing installation and usage instructions.
+This guide covers local development and manual integration testing for mux15. See the [README](https://github.com/julsemaan/mux15/blob/main/README.md) for user-facing installation and usage instructions.
 
 ## Set up
 
@@ -10,7 +10,7 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 make dev-install
 ```
 
-This creates `.venv` with the dev tools and links the working copy's `letee` and `agent-status` into `~/.local/bin`. uv won't overwrite an existing `letee` or `agent-status`, so remove an earlier install first with `sh install.sh --uninstall` or `pip uninstall letee agent-status`.
+This creates `.venv` with the dev tools and links the working copy's `mux15` and `agent-status` into `~/.local/bin`. uv won't overwrite an existing `mux15` or `agent-status`, so remove an earlier install first with `sh install.sh --uninstall` or `pip uninstall mux15 agent-status`.
 
 Dev dependencies live in the `dev` group in `pyproject.toml`. After changing dependencies, run `uv lock` and commit `uv.lock`. CI fails on a stale lock.
 
@@ -26,7 +26,7 @@ make build-check   # build distributions and validate metadata
 make check         # all quality gates
 ```
 
-Unit tests are safe to run next to a live letee: `tests/__init__.py` points `TMUX_TMPDIR`, the config dir and the agent-status dir at a throwaway directory. That only works when tests load as the `tests` package, so use `make test` or `python -m unittest` from the repo root, not `discover -s tests` without `-t .`.
+Unit tests are safe to run next to a live mux15: `tests/__init__.py` points `TMUX_TMPDIR`, the config dir and the agent-status dir at a throwaway directory. That only works when tests load as the `tests` package, so use `make test` or `python -m unittest` from the repo root, not `discover -s tests` without `-t .`.
 
 ## OSC 7501 discovery investigation
 
@@ -44,7 +44,7 @@ are no fabricated timestamps, ownership heuristics, new services or polling
 changes. Accurate lifecycle discovery still requires the validation below.
 
 Implementation checks: `make test` passed 1307 tests and `make lint` passed using
-`PATH=/tmp/letee-osc7501.W1NzHp/venv/bin:$PATH`. No host app, manual tmux run or
+`PATH=/tmp/mux15-osc7501.W1NzHp/venv/bin:$PATH`. No host app, manual tmux run or
 E2E test was used for implementation validation.
 
 Tested tmux master revision `b2a01282069146476ceca974ff255437ff00865e`
@@ -75,7 +75,7 @@ pane that writes `\x1b]7501;app=codex:state=working\x1b\\`, then sleeps.
 SIGKILL that process from outside the pane, query the two format fields,
 and start an unrelated foreground job. Both queries still return the old
 report. Always stop only the scratch server and verify the original host
-sockets afterward. The host sockets `letee.inner` and `letee@v1` were unchanged.
+sockets afterward. The host sockets `mux15.inner` and `mux15@v1` were unchanged.
 
 A foreground-job existence check alone is insufficient. A future attempt
 needs verified ownership of the reporting foreground job, including across
@@ -85,7 +85,7 @@ shared-daemon Codex and external-editor lifecycle behavior remain unverified.
 Do not describe this prototype as accurate discovery until these gates pass.
 
 Follow-up in the `osc7501-codex` worktree rebuilt the same pinned revision
-under `/tmp/letee-osc7501.W1NzHp` and reproduced these results. An additional
+under `/tmp/mux15-osc7501.W1NzHp` and reproduced these results. An additional
 check replaced the killed Python reporter with a nonreporting Python foreground
 job. Both `pane_current_command=python3` and `codex|working` remained visible.
 Checking the foreground command name therefore does not establish ownership
@@ -110,7 +110,7 @@ with a command-name heuristic or assume clean-exit clearing covers SIGKILL.
 To reproduce same-command replacement, set `TMUX_BUILD` to the absolute scratch
 build directory containing `install/bin/tmux` at the pinned revision above, then
 run this self-contained check. It requires Python 3 and Bash, never launches
-letee, and removes only its own disposable server and files.
+mux15, and removes only its own disposable server and files.
 
 ```sh
 TMUX_BUILD=/absolute/scratch python3 - <<'PY'
@@ -128,7 +128,7 @@ def sockets():
 before = sockets()
 tmux = Path(os.environ["TMUX_BUILD"]) / "install/bin/tmux"
 assert tmux.is_absolute() and tmux.is_file(), tmux
-with tempfile.TemporaryDirectory(prefix="letee-osc7501-") as directory:
+with tempfile.TemporaryDirectory(prefix="mux15-osc7501-") as directory:
     root = Path(directory)
     env = dict(os.environ, TMUX_TMPDIR=directory)
     env.pop("TMUX", None)
@@ -177,19 +177,19 @@ and `make lint` to pass. No E2E tests ran.
 
 `sh install.sh --branch NAME` downloads the explicit remote branch archive, then runs its `tools/fetch_tmux.py` using managed Python and `uv run --no-project`. This stages and verifies bundled tmux without creating a development environment or applying the checkout's lockfile, including under `UV_LOCKED=1`. Preparation must succeed before uv replaces the installed tool. The non-editable install copies package files before the temporary source and cache are deleted.
 
-Every install uses `uv tool install --force` so same-version branch updates and switching back to PyPI replace the previous contents. Without `--branch`, `LETEE_VERSION` still pins a published release. Existing command ownership checks apply to both modes. uv's forced replacement is not transactional. A package-build or dependency-download failure during replacement can leave the commands unavailable; rerun the installer to repair the installation.
+Every install uses `uv tool install --force` so same-version branch updates and switching back to PyPI replace the previous contents. Without `--branch`, `MUX15_VERSION` still pins a published release. Existing command ownership checks apply to both modes. uv's forced replacement is not transactional. A package-build or dependency-download failure during replacement can leave the commands unavailable; rerun the installer to repair the installation.
 
 Run `shellcheck install.sh`, `make test` and `make lint` after installer changes. Unit tests fake external commands. CI uses real uv with controlled branch archives to check published-to-source, same-version source updates and return-to-release behavior, including installed bundle contents and permissions after cleanup.
 
 To smoke-test locally, use a container, never the host:
 
 ```sh
-docker run --rm -v "$PWD:/src:ro" debian:stable-slim sh -c 'apt-get update -qq && apt-get install -yqq curl ca-certificates >/dev/null && sh /src/install.sh && ~/.local/bin/letee version && sh /src/install.sh --uninstall'
+docker run --rm -v "$PWD:/src:ro" debian:stable-slim sh -c 'apt-get update -qq && apt-get install -yqq curl ca-certificates >/dev/null && sh /src/install.sh && ~/.local/bin/mux15 version && sh /src/install.sh --uninstall'
 ```
 
 ## Vendored tmux
 
-We bundle tmux `next-3.9`, build `20261212-264e7494`, from [tmux-builds preview](https://github.com/tmux/tmux-builds/releases/tag/preview). Upstream's rolling release no longer has this build, so we host the four platform archives and `LICENSES.tar.gz` ourselves, at `DOWNLOAD_BASE` in `tools/fetch_tmux.py`. `make fetch-tmux` downloads missing archives into the ignored `release-assets/` cache, verifies their pinned hashes and stages them into the ignored `letee/_vendor/tmux/`. A cached archive that fails its hash check is an error. Delete it to download it again.
+We bundle tmux `next-3.9`, build `20261212-264e7494`, from [tmux-builds preview](https://github.com/tmux/tmux-builds/releases/tag/preview). Upstream's rolling release no longer has this build, so we host the four platform archives and `LICENSES.tar.gz` ourselves, at `DOWNLOAD_BASE` in `tools/fetch_tmux.py`. `make fetch-tmux` downloads missing archives into the ignored `release-assets/` cache, verifies their pinned hashes and stages them into the ignored `mux15/_vendor/tmux/`. A cached archive that fails its hash check is an error. Delete it to download it again.
 
 To update, attach the five new archives to a GitHub release. Then update `DOWNLOAD_BASE`, the build and the SHA-256 pins in `tools/fetch_tmux.py`, and the tmux build text in `.github/workflows/build-publish.yaml`. Each release attaches the archives from the cache.
 
@@ -208,11 +208,11 @@ Use the new build identifier in the checksum command after an update. Run `make 
 
 ## Vendored tmux-resurrect
 
-`letee/_vendor/tmux_resurrect/` is a copy of [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) at the commit in its `PROVENANCE` file, plus the patches listed there. Re-apply those patches after every update. It holds only `scripts/`, `strategies/`, `save_command_strategies/` and `LICENSE.md`; letee runs the scripts by path and never loads `resurrect.tmux`. To update it, check out the new commit in a scratch directory, replace those four entries with `cp -a` so the executable bits survive, update `PROVENANCE`, and run `make test build-check`. `tools/check_dist.py` fails if a script is missing or loses its executable bit in the wheel or sdist.
+`mux15/_vendor/tmux_resurrect/` is a copy of [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) at the commit in its `PROVENANCE` file, plus the patches listed there. Re-apply those patches after every update. It holds only `scripts/`, `strategies/`, `save_command_strategies/` and `LICENSE.md`; mux15 runs the scripts by path and never loads `resurrect.tmux`. To update it, check out the new commit in a scratch directory, replace those four entries with `cp -a` so the executable bits survive, update `PROVENANCE`, and run `make test build-check`. `tools/check_dist.py` fails if a script is missing or loses its executable bit in the wheel or sdist.
 
 ## Session coordination
 
-`letee.operations` owns server-scoped session transactions. CLI commands and sidebar workers submit intent there rather than acquire `sessions_lock` themselves. Reload tracking, validate automatic work, prepare attachments, and publish launches within one transaction. Never nest lock acquisitions or wait for a transaction on the curses thread. Status synchronization and startup-marker cleanup run in workers too.
+`mux15.operations` owns server-scoped session transactions. CLI commands and sidebar workers submit intent there rather than acquire `sessions_lock` themselves. Reload tracking, validate automatic work, prepare attachments, and publish launches within one transaction. Never nest lock acquisitions or wait for a transaction on the curses thread. Status synchronization and startup-marker cleanup run in workers too.
 
 The coordination rules are:
 
@@ -240,7 +240,7 @@ Do not invoke `pytest` directly or run end-to-end tests against host tmux. Docke
 
 ## Manual SSH latency testing
 
-Use `tools/ssh_latency_proxy.py` to test letee against a slow SSH connection without root access or global network shaping. Add a separate alias so normal host connections remain unaffected:
+Use `tools/ssh_latency_proxy.py` to test mux15 against a slow SSH connection without root access or global network shaping. Add a separate alias so normal host connections remain unaffected:
 
 ```sshconfig
 Host dev-slow
@@ -249,14 +249,14 @@ Host dev-slow
     ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --delay-ms 300 %h %p
 ```
 
-Configure letee to use the delayed alias:
+Configure mux15 to use the delayed alias:
 
 ```toml
 hosts = ["dev-slow"]
 persistent_ssh = false
 ```
 
-`--delay-ms` adds one-way delay, so `300ms` approximates `600ms` RTT. `--delay-ms 1500` is slow enough that discovery only connects once its timeouts escalate; watch `timeout_factor` in `discovery.request_starting` diagnostics. Set `persistent_ssh = false` so letee's OpenSSH multiplexing does not bypass the proxy after the first connection. Run a direct smoke test with:
+`--delay-ms` adds one-way delay, so `300ms` approximates `600ms` RTT. `--delay-ms 1500` is slow enough that discovery only connects once its timeouts escalate; watch `timeout_factor` in `discovery.request_starting` diagnostics. Set `persistent_ssh = false` so mux15's OpenSSH multiplexing does not bypass the proxy after the first connection. Run a direct smoke test with:
 
 ```sh
 ssh dev-slow
@@ -270,20 +270,20 @@ Use a separate alias and marker file to disconnect active `ProxyCommand` connect
 Host dev-reconnect
     HostName dev.example.com
     User me
-    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --disconnect-while-file /tmp/letee-dev-reconnect.outage %h %p
+    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --disconnect-while-file /tmp/mux15-dev-reconnect.outage %h %p
 ```
 
-Configure letee to use the alias with persistent SSH enabled:
+Configure mux15 to use the alias with persistent SSH enabled:
 
 ```toml
 hosts = ["dev-reconnect"]
 persistent_ssh = true
 ```
 
-Start letee, then run this loop in another terminal:
+Start mux15, then run this loop in another terminal:
 
 ```sh
-outage=/tmp/letee-dev-reconnect.outage
+outage=/tmp/mux15-dev-reconnect.outage
 rm -f "$outage"
 for cycle in 1 2 3 4 5; do
     touch "$outage"
@@ -303,7 +303,7 @@ Use `--timeout-while-file` to pause forwarding in both directions without closin
 Host dev-timeout
     HostName dev.example.com
     User me
-    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --timeout-while-file /tmp/letee-dev-timeout.outage %h %p
+    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --timeout-while-file /tmp/mux15-dev-timeout.outage %h %p
 ```
 
 You can combine both modes in one `ProxyCommand`. Use separate marker files. The disconnect marker takes precedence: it rejects a new connection at startup and closes an active connection even while the timeout marker exists.
@@ -312,7 +312,7 @@ You can combine both modes in one `ProxyCommand`. Use separate marker files. The
 Host dev-reconnect-timeout
     HostName dev.example.com
     User me
-    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --disconnect-while-file /tmp/letee-dev-disconnect.outage --timeout-while-file /tmp/letee-dev-timeout.outage %h %p
+    ProxyCommand python3 /absolute/path/tools/ssh_latency_proxy.py --disconnect-while-file /tmp/mux15-dev-disconnect.outage --timeout-while-file /tmp/mux15-dev-timeout.outage %h %p
 ```
 
 ## Diagnostic coverage
@@ -332,7 +332,7 @@ These are representative unit checks, not proof that every branch emits an event
 | CLI errors and server probes | `cli.server_tmux`/`cli.legacy_tmux`, `error` with `operation="cli"` or probe name; CLI flushes before returning or propagating | main: `test_cli_reported_errors_flush_diagnostics_without_private_exception_payloads`, `test_cli_propagation_flushes_and_retains_original_exception_privately`, `test_server_probe_and_legacy_cleanup_exceptions_are_private_fallbacks` |
 | SSH agent, authentication and grouping | `sessions.agent_*`, `sessions.authentication`, `sessions.ssh_config`, `sessions.group_hosts`, `sessions.probe_hosts`, `ssh_preparation*` | sessions: `test_agent_directory_and_lock_failures_capture_fallback`, `test_lock_acquisition_failure_closes_open_file_and_keeps_fallback_observable`, `test_agent_start_failure_still_probes_for_concurrent_agent`, `test_parallel_authentication_retains_action_context`; cockpit: `test_authentication_group_probe_and_retry_have_distinct_origins` |
 | Session mutation and local fallbacks | `sessions.command`, `sessions.create`/`kill`/`rename`/`kill_agent`, `sessions.overlay_*`, `error` with stage | sessions: `test_remaining_local_handlers_capture_only_safe_error_metadata`, `test_pane_parse_failures_are_observable`, `test_unlock_failure_preserves_error_and_closes_lock` |
-| Remote tmux resolution | `sessions.remote_tmux` with outcome `cached`, `resolved`, `missing` or `unreachable`; never the remote path or output | inner_tmux: `test_miss_resolves_through_login_shell_and_caches`, `test_missing_letee_raises_install_hint_and_caches_nothing` |
+| Remote tmux resolution | `sessions.remote_tmux` with outcome `cached`, `resolved`, `missing` or `unreachable`; never the remote path or output | inner_tmux: `test_miss_resolves_through_login_shell_and_caches`, `test_missing_mux15_raises_install_hint_and_caches_nothing` |
 | Remote install from the missing screen | `remote_install.install` with outcome `installed` or `failed` and `returncode`; never installer output or remote paths | remote_install: `test_install_records_outcome` |
 | Remote agent termination and overlay | `sessions.kill_agent.remote` stage/category/query/signal counts; `sessions.overlay_source.remote` ignored status | sessions: `test_remote_helper_failures_preserve_messages_and_emit_safe_stage_counts`, `test_remote_failures_log_metadata_without_sensitive_error_text`, `test_remote_overlay_reports_ignored_failure_and_preserves_create_status` |
 | Discovery parsing and bounded reads | `discovery.panes_parsed`, `discovery.agents_parsed`, `discovery.local_agents_read`, `discovery.source_result`, `discovery.output_read` | discovery: `test_invalid_timestamps_are_counted_without_values`, `test_local_read_error_has_safe_frames`, `test_remote_reader_emits_bounded_failure_summary`, `test_remote_metadata_is_allowlisted_and_capped`, `test_diagnostic_trailers_do_not_reduce_original_payload_budget`, `test_remote_reader_status_distinguishes_missing_python_and_failure` |
@@ -397,8 +397,8 @@ measure first SSH output, not a fully rendered screen or the earlier sidebar
 input. Compare median and slowest warm samples. Logs contain no clipboard
 contents, tokens, or attachment commands.
 
-The installed console script routes preparation through `letee.entrypoint` and
-stdlib-only `letee.paste_paths`, without loading the full CLI. Refresh the console
+The installed console script routes preparation through `mux15.entrypoint` and
+stdlib-only `mux15.paste_paths`, without loading the full CLI. Refresh the console
 script after changing its entry point, using `uv sync` for development installs.
 Update the remote installation too to get this import reduction; older compatible
 remotes still handle the unchanged preparation command through their full CLI.
@@ -407,7 +407,7 @@ remotes still handle the unchanged preparation command through their full CLI.
 
 `test_background_remote_recovery_reaches_screen_without_input_or_switching_active_local` follows an unavailable remote through recovery, accepted sampling and drawing while a local session remains active. `test_expected_exit_and_future_cancellation_are_not_failed_operations` and `test_successful_help_exit_is_not_reported_as_failure` distinguish normal exits and cancellation from failures. Remote discovery trailers use a separate 512-byte allowance, so diagnostic metadata does not reduce the existing 1 MiB payload limit.
 
-No `suppress` remains in `letee/*.py`. Handlers report errors directly or through enclosing operations, aggregate parser rejections/read failures, or annotate cleanup decisions such as `term_wait_timed_out`, `term_group_missing` and `kill_group_missing`. The embedded remote reader reports counts, not per-file exceptions. Both remote kill-helper handlers now emit allowlisted stage/category and query/signal counts; missing or invalid metadata is reported separately. Unexpected thread exceptions are captured when the default logger is enabled, then delegated to the previous `threading.excepthook`.
+No `suppress` remains in `mux15/*.py`. Handlers report errors directly or through enclosing operations, aggregate parser rejections/read failures, or annotate cleanup decisions such as `term_wait_timed_out`, `term_group_missing` and `kill_group_missing`. The embedded remote reader reports counts, not per-file exceptions. Both remote kill-helper handlers now emit allowlisted stage/category and query/signal counts; missing or invalid metadata is reported separately. Unexpected thread exceptions are captured when the default logger is enabled, then delegated to the previous `threading.excepthook`.
 
 Additional audit checks cover synchronous discovery timeouts, master-check exceptions and missing process groups in `test_synchronous_timeouts_return_unavailable_with_correlated_safe_events`, `test_master_check_exceptions_log_safe_inconclusive_fallback` and `test_term_missing_group_is_ignored_and_cleanup_still_reaps`. Logger cleanup and expected queue waits are checked by `test_startup_cleanup_failure_warns_once_and_leaves_logging_disabled`, `test_writer_empty_queue_wait_is_expected_and_does_not_warn` and `test_exception_reference_eviction_is_bounded_and_close_releases_references`.
 
@@ -426,7 +426,7 @@ Use GitHub UI to create release PR:
 3. Leave **Version** blank for next patch version, or enter explicit `MAJOR.MINOR.PATCH` version.
 4. Click **Run workflow**.
 
-Workflow creates `release/v<version>`, commits `pyproject.toml` and `letee/__init__.py`, pushes branch, and opens PR to `main`.
+Workflow creates `release/v<version>`, commits `pyproject.toml` and `mux15/__init__.py`, pushes branch, and opens PR to `main`.
 
 Enable **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** so workflow can open PRs with built-in `GITHUB_TOKEN`.
 

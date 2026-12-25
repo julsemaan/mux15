@@ -441,7 +441,7 @@ class SessionReconciler:
 
         worker = threading.Thread(
             target=clear,
-            name="letee-startup-cleanup", daemon=True,
+            name="mux15-startup-cleanup", daemon=True,
         )
         self._startup_clears[key] = (worker, succeeded)
         worker.start()
@@ -632,8 +632,8 @@ def _sync_active_session(
     ):
         return interrupted
     if status in RETRYING_STATUSES:
-        # Startup moves a host from "connecting…" to "letee missing" under an overlay already on screen.
-        stale = retry is not None and (status == sessions.LETEE_MISSING) != (retry.overlay == sessions.LETEE_MISSING)
+        # Startup moves a host from "connecting…" to "mux15 missing" under an overlay already on screen.
+        stale = retry is not None and (status == sessions.MUX15_MISSING) != (retry.overlay == sessions.MUX15_MISSING)
         if (interrupted != target or stale) and not run(Effect("show_reconnecting", target, automatic=True, message=status)):
             return interrupted
         return marker_after_submit(target)
@@ -656,7 +656,7 @@ def _sync_active_session(
 
 def _overlay_status(effect: Effect) -> str | None:
     """Status of the reconnecting screen an effect leaves in the right pane, if any."""
-    if effect.kind == "show_reconnecting" or operations.installs_letee(effect):
+    if effect.kind == "show_reconnecting" or operations.installs_mux15(effect):
         return effect.message
     return None
 
@@ -750,8 +750,8 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
 
 
 def _addable(source: SourceSnapshot | None) -> bool:
-    # Sessions on a host without letee are added now and created after installing letee.
-    return source is not None and (source.available or source.status == sessions.LETEE_MISSING)
+    # Sessions on a host without mux15 are added now and created after installing mux15.
+    return source is not None and (source.available or source.status == sessions.MUX15_MISSING)
 
 
 def _available_locations(snapshot: SessionSnapshot) -> list[tuple[str, str]]:
@@ -1404,10 +1404,10 @@ def _execute(
 
 class EffectRunner:
     def __init__(self) -> None:
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="letee-action")
-        self._recovery_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="letee-recovery")
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mux15-action")
+        self._recovery_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="mux15-recovery")
         # Explicit navigation must not queue behind background restores waiting on one host.
-        self._navigation_recovery_executor = ThreadPoolExecutor(thread_name_prefix="letee-navigation-recovery")
+        self._navigation_recovery_executor = ThreadPoolExecutor(thread_name_prefix="mux15-navigation-recovery")
         self._recoveries: dict[Target, Future[EffectResult]] = {}
         # Replaced recoveries still report back so the reconciler can clear their pending request.
         self._superseded_recoveries: list[Future[EffectResult]] = []
@@ -2456,7 +2456,7 @@ def _draw_title(
     creation_host: str | None = None,
 ) -> tuple[int, int | None]:
     width = max(1, w)
-    brand = " letee"
+    brand = " mux15"
     if adding:
         section = "Add session"
         if creation_host is not None:
@@ -2815,11 +2815,11 @@ def _draw_name(stdscr: curses.window, state: SidebarState, dimmed: bool = False)
     attr = _color("title") or (curses.A_BOLD | curses.A_REVERSE)
     ascii_mode = _ascii()
     if state.add_view == "host":
-        title, label, placeholder, rule, action = " letee / Add host", "Host", "user@host or alias", HOST_RULE, "add"
+        title, label, placeholder, rule, action = " mux15 / Add host", "Host", "user@host or alias", HOST_RULE, "add"
     else:
         # Same layout as add-search: the host lives in the title and the field sits on row 1.
         host = "localhost" if state.creation_host == "" else (state.creation_host or "")
-        title = f" letee / Rename{_SEPARATOR[ascii_mode]}{host}" if host else " letee / Rename"
+        title = f" mux15 / Rename{_SEPARATOR[ascii_mode]}{host}" if host else " mux15 / Rename"
         label, placeholder, rule, action = "Name", "session-name", NAME_RULE, "rename"
     back_col = _draw_back_title(stdscr, width, title, attr, dimmed)
     cursor = _draw_text_field(stdscr, 1, width, state.creation_text, dimmed, placeholder=placeholder, label=label)
@@ -3102,7 +3102,7 @@ def run(stdscr: curses.window) -> None:
         height, width = stdscr.getmaxyx()
         debug.emit(
             "sidebar_startup",
-            letee_version=__version__,
+            mux15_version=__version__,
             python_version=platform.python_version(),
             ncurses_version=str(
                 getattr(curses, "ncurses_version", getattr(curses, "version", "unknown"))
@@ -3209,7 +3209,7 @@ def run(stdscr: curses.window) -> None:
         }
 
     def trace_input(key: object) -> str | None:
-        if key == -1 or not isinstance(key, int) or key is getattr(stdscr, "_letee_test_stop", None):
+        if key == -1 or not isinstance(key, int) or key is getattr(stdscr, "_mux15_test_stop", None):
             return None
         if not debug.enabled:
             return None
@@ -3239,7 +3239,7 @@ def run(stdscr: curses.window) -> None:
         if key == -1:
             return None
         input_id = trace_input(key)
-        if key is getattr(stdscr, "_letee_test_stop", None) or key != curses.KEY_MOUSE:
+        if key is getattr(stdscr, "_mux15_test_stop", None) or key != curses.KEY_MOUSE:
             return InputEvent(key, input_id)
         try:
             mouse = curses.getmouse()
@@ -4144,7 +4144,7 @@ def run(stdscr: curses.window) -> None:
             last_event_marked = False
             last_event_outcome = "ignored"
             # Tests use private sentinel; removed q cannot terminate loop.
-            if key is getattr(stdscr, "_letee_test_stop", None):
+            if key is getattr(stdscr, "_mux15_test_stop", None):
                 if burst_count or layout_dirty:
                     render_sidebar(now, current_target)
                 return
@@ -4670,7 +4670,7 @@ def run(stdscr: curses.window) -> None:
                         if finder_process is None:
                             try:
                                 finder_process = subprocess.Popen(
-                                    shlex.split(cockpit._letee_command("find-work")),
+                                    shlex.split(cockpit._mux15_command("find-work")),
                                     stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL,
@@ -5088,7 +5088,7 @@ def run(stdscr: curses.window) -> None:
                     host = state.creation_host or ""
                     target = Target("local", entry.label) if host == "" else Target("ssh", entry.label, host)
                     source = poller.snapshot.remotes.get(host) if host else None
-                    status = sessions.LETEE_MISSING if source is not None and source.status == sessions.LETEE_MISSING else ""
+                    status = sessions.MUX15_MISSING if source is not None and source.status == sessions.MUX15_MISSING else ""
                     effect = Effect("create", target, message=status)
                 elif entry.kind == "location":
                     _select_location(state, entry.host or "")

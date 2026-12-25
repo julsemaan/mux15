@@ -1,39 +1,39 @@
-<h1 align="center">letee</h1>
+<h1 align="center">mux15</h1>
 
 <p align="center">
-  Letee, pronounced luh-tee, is a tmux cockpit for local and remote tmux sessions and coding agents.
+  mux15, pronounced luh-tee, is a tmux cockpit for local and remote tmux sessions and coding agents.
 </p>
 
-It adds a persistent sidebar to an existing terminal. Your sessions remain ordinary tmux sessions, with your terminal, keybindings, plugins, and workflows unchanged. Letee keeps managed sessions on a dedicated inner server named `letee.inner` on each local or remote host, and does not discover or change sessions on tmux's ordinary default server. By default, letee applies a server-wide tmux configuration overlay to each `letee.inner` server. It changes styles, mouse, clipboard, passthrough, and bell settings. Set `tmux_config_overlay = false` to opt out.
+It adds a persistent sidebar to an existing terminal. Your sessions remain ordinary tmux sessions, with your terminal, keybindings, plugins, and workflows unchanged. mux15 keeps managed sessions on a dedicated inner server named `mux15.inner` on each local or remote host, and does not discover or change sessions on tmux's ordinary default server. By default, mux15 applies a server-wide tmux configuration overlay to each `mux15.inner` server. It changes styles, mouse, clipboard, passthrough, and bell settings. Set `tmux_config_overlay = false` to opt out.
 
-## Why letee?
+## Why mux15?
 
-- **Keep your setup.** Letee builds on tmux instead of replacing it. There is no new terminal app or replacement tmux setup.
+- **Keep your setup.** mux15 builds on tmux instead of replacing it. There is no new terminal app or replacement tmux setup.
 - **See local and remote work together.** Sessions and their agents share one sidebar.
 - **Find work that needs attention.** Agent states, alerts, and tmux bells point to sessions that need you.
 - **Jump to the right pane.** Select a session or go directly to an agent's exact tmux window and pane.
 
 ## Requirements
 
-Install letee on every machine where letee runs sessions, local or remote. Letee runs those sessions on its bundled tmux. Platforms without a bundle need tmux on PATH.
+Install mux15 on every machine where mux15 runs sessions, local or remote. mux15 runs those sessions on its bundled tmux. Platforms without a bundle need tmux on PATH.
 
 If you want to connect to machines remotely, you need OpenSSH (or SSH equivalent on your machine)
 
 ## Install and launch
 
-If you installed letee with pip or `uv tool install` before, uninstall it first (`pip uninstall letee agent-status` or `uv tool uninstall letee`). The script won't replace commands it didn't install.
+If you installed mux15 with pip or `uv tool install` before, uninstall it first (`pip uninstall mux15 agent-status` or `uv tool uninstall mux15`). The script won't replace commands it didn't install.
 
 Run the install script:
 
 ```sh
-# Install letee
-curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh | sh
+# Install mux15
+curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh
 
 # Restart your shell or run the following:
 export PATH="$HOME/.local/bin:$PATH"
 
-# Now start letee
-letee
+# Now start mux15
+mux15
 ```
 
 Run the same install command on each remote host you connect to. To upgrade, run the same commands again.
@@ -41,55 +41,55 @@ Run the same install command on each remote host you connect to. To upgrade, run
 To install the current contents of a remote branch:
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh | sh -s -- --branch tmux-preview-plus-image-paste
+curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --branch tmux-preview-plus-image-paste
 ```
 
-Run the normal install command without `--branch` to return to the latest release. Branch selection is not saved. `--branch` cannot be combined with `LETEE_VERSION` or `--uninstall`.
+Run the normal install command without `--branch` to return to the latest release. Branch selection is not saved. `--branch` cannot be combined with `MUX15_VERSION` or `--uninstall`.
 
 To uninstall:
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh | sh -s -- --uninstall
+curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --uninstall
 ```
 
 If you already use [uv](https://docs.astral.sh/uv/) 0.8.5 or newer:
 
 ```sh
-uv tool install letee --with-executables-from agent-status
+uv tool install mux15 --with-executables-from agent-status
 ```
 
-Upgrade with `uv tool upgrade letee` and remove with `uv tool uninstall letee`.
+Upgrade with `uv tool upgrade mux15` and remove with `uv tool uninstall mux15`.
 
-Letee opens an outer tmux cockpit with the sidebar on the left and the selected session, or a startup pane, on the right. The default outer prefix is `C-s`. Your tmux prefix and keybindings stay the same if you have any. Use your mouse if that's what you're most comfortable with.
+mux15 opens an outer tmux cockpit with the sidebar on the left and the selected session, or a startup pane, on the right. The default outer prefix is `C-s`. Your tmux prefix and keybindings stay the same if you have any. Use your mouse if that's what you're most comfortable with.
 
 ## How it works
 
-Letee creates or attaches to a dedicated outer tmux server. Bare `letee` uses the `letee` outer socket; `-L NAME` uses `letee-NAME`. Reopening the same name uses `attach -d`, moving the cockpit to the newest terminal.
+mux15 creates or attaches to a dedicated outer tmux server. Bare `mux15` uses the `mux15` outer socket; `-L NAME` uses `mux15-NAME`. Reopening the same name uses `attach -d`, moving the cockpit to the newest terminal.
 
-Inner local and remote sessions use `letee.inner`, one shared server per host. Named outer cockpits on the same host share those inner sessions. The ordinary tmux default server is outside letee's scope. Sessions there stay running but are not discovered or changed.
+Inner local and remote sessions use `mux15.inner`, one shared server per host. Named outer cockpits on the same host share those inner sessions. The ordinary tmux default server is outside mux15's scope. Sessions there stay running but are not discovered or changed.
 
-After a reboot or a crash of `letee.inner`, letee brings its sessions back with their windows, layout, working directories and pane contents. See [restore after a restart](https://github.com/julsemaan/letee/blob/main/docs/usage.md#restore-after-a-restart).
+After a reboot or a crash of `mux15.inner`, mux15 brings its sessions back with their windows, layout, working directories and pane contents. See [restore after a restart](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart).
 
 ## Open or add a local tmux session
 
 1. Use your mouse and click "+ add" or use the keyboard equivalent:
-  1. Press `C-s +`, type a session name, and press `Enter`. Letee searches every discovered session on the chosen host, including tracked sessions. Pressing `Enter` on a tracked match switches to it, an untracked match tracks and opens it, and a free name creates and tracks it.
+  1. Press `C-s +`, type a session name, and press `Enter`. mux15 searches every discovered session on the chosen host, including tracked sessions. Pressing `Enter` on a tracked match switches to it, an untracked match tracks and opens it, and a free name creates and tracks it.
 
 ## Paste a clipboard image
 
-With the [clipboard integration](https://github.com/julsemaan/letee/blob/main/docs/configuration.md#remote-image-paste)
-installed, copy an image on your laptop and run `letee paste-image` in a local or
-remote Letee pane. It saves the image and prints its path. Pi and Docker are not required.
+With the [clipboard integration](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md#remote-image-paste)
+installed, copy an image on your laptop and run `mux15 paste-image` in a local or
+remote mux15 pane. It saves the image and prints its path. Pi and Docker are not required.
 
 ## Configure agent discovery
 
 Install the agent-status plugin into every supported coding agent on PATH (Claude Code, Codex, Pi, and OpenCode):
 
 ```sh
-letee agents install
+mux15 agents install
 ```
 
-Run it on each machine where your agents run, then restart them. In Codex, open `/hooks` and trust the agent-status hooks. The [agent discovery guide](https://github.com/julsemaan/letee/blob/main/docs/agent-discovery.md) has the manual steps for machines without letee. It also explains where letee reads status files and how it matches agents to tmux panes.
+Run it on each machine where your agents run, then restart them. In Codex, open `/hooks` and trust the agent-status hooks. The [agent discovery guide](https://github.com/julsemaan/mux15/blob/main/docs/agent-discovery.md) has the manual steps for machines without mux15. It also explains where mux15 reads status files and how it matches agents to tmux panes.
 
 ## Open the Agents view and jump to an agent
 
@@ -97,11 +97,11 @@ Start an agent inside a session, then press `C-s a`. The selector starts on the 
 
 Use `C-s Left` and `C-s Right` to jump to the previous or next agent in displayed order across tracked sessions, wrapping at either end. With no active listed agent, Right opens the first and Left the last. `C-s s` focuses the active session without switching.
 
-Press `C-s j` to jump to the first agent in the current Agents ordering with a stored bell alert or an `input-required`, `auth-required`, `failed`, or `rejected` state. With no eligible agent, letee reports `no agents need attention`. See the [agent integration guide](https://github.com/julsemaan/letee/blob/main/docs/agents.md) for alert states and termination behavior.
+Press `C-s j` to jump to the first agent in the current Agents ordering with a stored bell alert or an `input-required`, `auth-required`, `failed`, or `rejected` state. With no eligible agent, mux15 reports `no agents need attention`. See the [agent integration guide](https://github.com/julsemaan/mux15/blob/main/docs/agents.md) for alert states and termination behavior.
 
 ## Essential controls
 
-Everything in letee aims to support mouse clicks, use this if you're most comfortable with a mouse.
+Everything in mux15 aims to support mouse clicks, use this if you're most comfortable with a mouse.
 
 For keyboard enthusiasts, these are the default keys.
 
@@ -131,19 +131,19 @@ For keyboard enthusiasts, these are the default keys.
 
 ### Quit or Detach
 
-`C-s q` quits the outer letee cockpit. Inner tmux sessions keep running.
+`C-s q` quits the outer mux15 cockpit. Inner tmux sessions keep running.
 
-`C-s d` detaches the outer letee cockpit. Inner tmux sessions keep running. Returning to a running cockpit skips SSH preparation and keeps its sidebar running.
+`C-s d` detaches the outer mux15 cockpit. Inner tmux sessions keep running. Returning to a running cockpit skips SSH preparation and keeps its sidebar running.
 
 ## Looking for more?
 
 See:
 
-- [Configuration Guide](https://github.com/julsemaan/letee/blob/main/docs/configuration.md)
-- [Usage Reference](https://github.com/julsemaan/letee/blob/main/docs/usage.md)
-- [Agent Integration Guide](https://github.com/julsemaan/letee/blob/main/docs/agents.md)
-- [Development Guide](https://github.com/julsemaan/letee/blob/main/DEVELOPMENT.md).
+- [Configuration Guide](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md)
+- [Usage Reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md)
+- [Agent Integration Guide](https://github.com/julsemaan/mux15/blob/main/docs/agents.md)
+- [Development Guide](https://github.com/julsemaan/mux15/blob/main/DEVELOPMENT.md).
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/julsemaan/letee/blob/main/LICENSE).
+Licensed under the [Apache License 2.0](https://github.com/julsemaan/mux15/blob/main/LICENSE).

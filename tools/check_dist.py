@@ -19,14 +19,14 @@ from tools.fetch_tmux import ARTIFACTS, TMUX_VERSION  # noqa: E402
 
 BINARY_PATHS = frozenset(
     {
-        "letee/_vendor/tmux/linux-x86_64/tmux",
-        "letee/_vendor/tmux/linux-arm64/tmux",
-        "letee/_vendor/tmux/macos-x86_64/tmux",
-        "letee/_vendor/tmux/macos-arm64/tmux",
+        "mux15/_vendor/tmux/linux-x86_64/tmux",
+        "mux15/_vendor/tmux/linux-arm64/tmux",
+        "mux15/_vendor/tmux/macos-x86_64/tmux",
+        "mux15/_vendor/tmux/macos-arm64/tmux",
     }
 )
 LICENSE_PATHS = frozenset(
-    f"letee/_vendor/tmux/licenses/{name}"
+    f"mux15/_vendor/tmux/licenses/{name}"
     for name in (
         "COPYRIGHT.musl",
         "LICENSE.utf8proc",
@@ -35,8 +35,8 @@ LICENSE_PATHS = frozenset(
         "COPYING.ncurses",
     )
 )
-PROVENANCE_PATH = "letee/_vendor/tmux/provenance.json"
-RESURRECT_DIR = "letee/_vendor/tmux_resurrect"
+PROVENANCE_PATH = "mux15/_vendor/tmux/provenance.json"
+RESURRECT_DIR = "mux15/_vendor/tmux_resurrect"
 _SUPPORTED_ARCHITECTURES = frozenset({"x86_64", "amd64", "aarch64", "arm64"})
 RAW_ARCHIVES = frozenset(artifact.filename for artifact in ARTIFACTS)
 
@@ -189,7 +189,7 @@ def _check_sdist(path: Path) -> None:
 
 
 def _check_host_binary() -> None:
-    from letee import tmux
+    from mux15 import tmux
 
     path = tmux.bundled_tmux_path()
     if path is None:

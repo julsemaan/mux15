@@ -8,7 +8,7 @@ build/
 dist/
 *.egg-info/
 .eggs/
-letee/_vendor/tmux/
+mux15/_vendor/tmux/
 release-assets/
 
 # Test, coverage, and type-checker caches

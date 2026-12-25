@@ -13,9 +13,9 @@ from .names import Target, parse_target
 from .warm_relay import control
 
 FORMAT = '\t'.join('#{' + name + '}' for name in (
-    'window_name', '@letee_cockpit', '@letee_sidebar_pane', '@letee_right_pane', 'pane_id',
-    'pane_pid', 'pane_dead', '@letee_attachment_generation', '@letee_attachment_id',
-    '@letee_attachment_target', '@letee_cache', '@letee_used', 'pane_width', 'pane_height',
+    'window_name', '@mux15_cockpit', '@mux15_sidebar_pane', '@mux15_right_pane', 'pane_id',
+    'pane_pid', 'pane_dead', '@mux15_attachment_generation', '@mux15_attachment_id',
+    '@mux15_attachment_target', '@mux15_cache', '@mux15_used', 'pane_width', 'pane_height',
 )) + '\t.'
 # tmux next-3.9 shows popups as floating panes in the cockpit window, and {right} can resolve to one.
 TILED = '#{!=:#{pane_floating_flag},1}'
@@ -46,7 +46,7 @@ def snapshot(rows, entries: list[Entry]) -> str | None:
             members.add(pane)
             if pane != right:
                 continue
-        elif window != 'letee-park':
+        elif window != 'mux15-park':
             continue
         if (cache and pid.isdecimal() and pid == generation and dead == '0'
                 and re.fullmatch('[a-f0-9]{32}', attachment) and target.startswith('ssh:')):
@@ -93,12 +93,12 @@ def victims(entries: list[Entry], incoming: str, total: int, per_host: int) -> l
 
 
 def clear_bell(entry: Entry) -> str:
-    return f"set-option -F -t letee @letee_park_bells '#{{s|:{entry.attachment}:||:@letee_park_bells}}'"
+    return f"set-option -F -t mux15 @mux15_park_bells '#{{s|:{entry.attachment}:||:@mux15_park_bells}}'"
 
 
 def evict(entry: Entry) -> None:
     # A delayed eviction must never touch the visible pane or its successor.
-    guard = f'#{{&&:#{{==:#{{window_name}},letee-park}},#{{==:#{{pane_pid}},{entry.pid}}}}}'
+    guard = f'#{{&&:#{{==:#{{window_name}},mux15-park}},#{{==:#{{pane_pid}},{entry.pid}}}}}'
     tmux.tmux('if-shell', '-F', '-t', entry.pane, guard, f'{clear_bell(entry)} ; kill-pane -t {entry.pane}', check=False, capture=True)
     diagnostics.log('cache_evicted', attachment_id=entry.attachment, target=entry.target)
 
@@ -111,7 +111,7 @@ def invalidate(target: Target | None = None) -> None:
             continue
         if entry.pane == right:
             control(entry.attachment, 'disable')
-            tmux.tmux('set-option', '-pu', '-t', right, '@letee_cache', check=False)
+            tmux.tmux('set-option', '-pu', '-t', right, '@mux15_cache', check=False)
         else:
             evict(entry)
 
@@ -132,7 +132,7 @@ def reconcile(incoming: str = '') -> None:
             foreground = incoming or entry.key
             if not valid:
                 control(entry.attachment, 'disable')
-                tmux.tmux('set-option', '-pu', '-t', right, '@letee_cache', check=False)
+                tmux.tmux('set-option', '-pu', '-t', right, '@mux15_cache', check=False)
         elif valid:
             parked.append(entry)
         else:
@@ -187,7 +187,7 @@ def exchange(entries: list[Entry], right: str, target: Target, master: str, laun
             # An empty command creates a special tmux pane that mishandles
             # nested redraws even after respawn. Keep a normal PTY until then.
             slot = tmux.out('new-window', '-d', '-P', '-F', '#{pane_id}', '-t', tmux.SESSION + ':',
-                            '-n', 'letee-park', 'exec cat')
+                            '-n', 'mux15-park', 'exec cat')
             if not re.fullmatch(r'%\d+', slot):
                 raise SystemExit('Could not create parking window')
         except BaseException:
@@ -201,10 +201,10 @@ def exchange(entries: list[Entry], right: str, target: Target, master: str, laun
         if outgoing and outgoing.width and outgoing.height:
             queue.append(f'resize-window -t {slot} -x {outgoing.width} -y {outgoing.height}')
         queue.extend([f'swap-pane -Z -s {slot} -t {right}',
-                      f'set-option -t letee @letee_right_pane {slot}',
+                      f'set-option -t mux15 @mux15_right_pane {slot}',
                       f'set-option -p -t {slot} remain-on-exit on'])
         if outgoing:
-            queue.extend([f'set-option -p -t {right} @letee_used {outgoing.used}',
+            queue.extend([f'set-option -p -t {right} @mux15_used {outgoing.used}',
                           f'set-option -p -t {right} remain-on-exit off',
                           f'set-window-option -t {right} monitor-bell on'])
         else:
@@ -212,12 +212,12 @@ def exchange(entries: list[Entry], right: str, target: Target, master: str, laun
     if hit:
         queue.extend([markers(slot), clear_bell(hit), f'select-pane -Z -t {slot}'])
     queue.append(f"list-panes -t {tmux.SESSION}:{tmux.WINDOW} -f '{RIGHT}' "
-                 "-F '#{pane_id}\t#{pane_pid}\t#{pane_dead}\t#{@letee_startup_launch}'")
-    guard = f'#{{&&:#{{==:#{{window_name}},cockpit}},#{{==:#{{@letee_right_pane}},{right}}}}}'
+                 "-F '#{pane_id}\t#{pane_pid}\t#{pane_dead}\t#{@mux15_startup_launch}'")
+    guard = f'#{{&&:#{{==:#{{window_name}},cockpit}},#{{==:#{{@mux15_right_pane}},{right}}}}}'
     if outgoing:
         guard = f'#{{&&:{guard},#{{==:#{{pane_pid}},{outgoing.pid}}}}}'
     if hit:
-        window = tmux.WINDOW if slot == right else 'letee-park'
+        window = tmux.WINDOW if slot == right else 'mux15-park'
         valid = f'#{{&&:#{{==:#{{window_name}},{window}}},#{{==:#{{pane_pid}},{hit.pid}}}}}'
         queue = [f"if-shell -F -t {slot} '{valid}' {{ {' ; '.join(queue)} }}"]
     try:
@@ -235,7 +235,7 @@ def exchange(entries: list[Entry], right: str, target: Target, master: str, laun
     except BaseException:
         actual = tmux.out('list-panes', '-t', f'{tmux.SESSION}:{tmux.WINDOW}', '-f', RIGHT, '-F', '#{pane_id}', check=False)
         if actual in (slot, right):
-            tmux.tmux('set-option', '-t', tmux.SESSION, '@letee_right_pane', actual, check=False)
+            tmux.tmux('set-option', '-t', tmux.SESSION, '@mux15_right_pane', actual, check=False)
         if hit:
             control(hit.attachment, 'shutdown', launch=launch)
         if outgoing and actual == right:

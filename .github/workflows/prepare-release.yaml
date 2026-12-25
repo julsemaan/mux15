@@ -65,7 +65,7 @@ jobs:
           git switch -c "$branch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pyproject.toml letee/__init__.py uv.lock
+          git add pyproject.toml mux15/__init__.py uv.lock
           if git diff --cached --quiet; then
             echo "::error::Requested version $VERSION matches current version; no changes to commit."
             exit 1

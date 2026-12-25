@@ -12,7 +12,7 @@ SESSION_ID_RE = re.compile(r"^\$\d+$")
 WINDOW_ID_RE = re.compile(r"^@\d+$")
 PANE_ID_RE = re.compile(r"^%\d+$")
 DEFAULT_SERVER = "default"
-INNER_SERVER_SOCKET = "letee.inner"
+INNER_SERVER_SOCKET = "mux15.inner"
 SOCKET_GENERATION = "v1"
 SOCKET_GENERATION_SEPARATOR = "@"
 
@@ -60,13 +60,13 @@ def normalize_server(value: str | None) -> str:
 
 def server_socket(value: str | None) -> str:
     server = normalize_server(value)
-    prefix = f"letee{SOCKET_GENERATION_SEPARATOR}{SOCKET_GENERATION}"
+    prefix = f"mux15{SOCKET_GENERATION_SEPARATOR}{SOCKET_GENERATION}"
     return prefix if server == DEFAULT_SERVER else f"{prefix}-{server}"
 
 
 def legacy_server_socket(value: str | None) -> str:
     server = normalize_server(value)
-    return "letee" if server == DEFAULT_SERVER else f"letee-{server}"
+    return "mux15" if server == DEFAULT_SERVER else f"mux15-{server}"
 
 
 @dataclass(frozen=True)

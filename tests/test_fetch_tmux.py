@@ -97,7 +97,7 @@ class FetchTmuxStagingTest(unittest.TestCase):
         self.root = Path(temporary.name)
         self.release_dir = self.root / "release-assets"
         self.release_dir.mkdir()
-        self.vendor = self.root / "letee" / "_vendor" / "tmux"
+        self.vendor = self.root / "mux15" / "_vendor" / "tmux"
         binaries = {
             "linux-x86_64": b"linux-x86_64 tmux",
             "linux-arm64": b"linux-arm64 tmux",

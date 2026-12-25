@@ -16,11 +16,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import ANY, call, patch
 
-import letee.sidebar as sidebar
+import mux15.sidebar as sidebar
 from tests import disable_session_restore, use_bare_inner_tmux
-from letee import config, operations
-from letee.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
-from letee.names import PaneTarget, Target
+from mux15 import config, operations
+from mux15.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
+from mux15.names import PaneTarget, Target
 
 _overlay_patch = None
 _publisher_patch = None
@@ -29,7 +29,7 @@ _publisher_patch = None
 class OperationTestCase(unittest.TestCase):
     def run(self, result=None):
         # Operation identities and tracking are server-scoped persistent state.
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, LETEE_CONFIG_DIR=directory):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, MUX15_CONFIG_DIR=directory):
             return super().run(result)
 
 
@@ -145,7 +145,7 @@ class RevisionTargetSynchronizationTest(OperationTestCase):
             release.wait(2)
             return None
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
             config.save_sessions([old])
             status = sidebar.AsyncStatusPoller(unittest.mock.Mock(snapshot=data), old)
             try:
@@ -173,8 +173,8 @@ class RevisionTargetSynchronizationTest(OperationTestCase):
 
     def test_synchronized_sample_waits_out_switch_marker_window(self):
         work, stale = Target("local", "work"), Target("local", "stale")
-        new_command = "tmux -L letee.inner attach-session -t work"
-        old_command = "tmux -L letee.inner attach-session -t stale"
+        new_command = "tmux -L mux15.inner attach-session -t work"
+        old_command = "tmux -L mux15.inner attach-session -t stale"
         in_window, release, respawned = threading.Event(), threading.Event(), threading.Event()
         pane_queried = threading.Event()
         options, events, errors, results = {}, [], [], []
@@ -219,7 +219,7 @@ class RevisionTargetSynchronizationTest(OperationTestCase):
             except BaseException as error:
                 errors.append(error)
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
             status = sidebar.AsyncStatusPoller(unittest.mock.Mock(snapshot=snapshot(local=("work",))), stale)
             switcher = threading.Thread(target=run_switch)
             sampler = threading.Thread(target=run_sample)
@@ -284,7 +284,7 @@ class RevisionTargetSynchronizationTest(OperationTestCase):
                 return curses.KEY_DOWN
             return -1
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
             config.save_sessions([first, second])
             discovery = unittest.mock.Mock(snapshot=snapshot(local=("first", "second")))
             status = sidebar.AsyncStatusPoller(discovery, first)
@@ -331,7 +331,7 @@ class RevisionTargetSynchronizationTest(OperationTestCase):
     def test_results_superseded_by_revision_or_navigation_are_discarded(self):
         old, stale, newer = (Target("local", name) for name in ("old", "stale", "newer"))
         for change in ("revision", "navigation"):
-            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
                 config.save_sessions([old])
                 status = sidebar.AsyncStatusPoller(unittest.mock.Mock(snapshot=snapshot()), old)
                 try:
@@ -374,12 +374,12 @@ class SessionReconcilerTest(OperationTestCase):
         self.assertEqual(self.submit.call_args.args[0].target, target)
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
-    def test_failed_launch_clears_letee_missing_overlay_once(self, _load_timing):
+    def test_failed_launch_clears_mux15_missing_overlay_once(self, _load_timing):
         target = Target("ssh", "work", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         data = snapshot(remotes={"dev": bare})
         retry = sidebar.RestorationRetry()
-        retry.overlay = "letee missing"
+        retry.overlay = "mux15 missing"
         self.reconciler.reconcile((target,), target, data, self.submit, 1, shared_launch_id="L1",
                                   attachment_failed=True, restoration_retry=retry)
         self.assertIsNone(retry.overlay)
@@ -388,21 +388,21 @@ class SessionReconcilerTest(OperationTestCase):
             target, data, target, lambda effect: submitted.append(effect) or True, retry=retry, now=1,
         )
         self.assertEqual(
-            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "letee missing")]
+            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "mux15 missing")]
         )
-        retry.overlay = "letee missing"
+        retry.overlay = "mux15 missing"
         self.reconciler.reconcile((target,), target, data, self.submit, 2, shared_launch_id="L1",
                                   attachment_failed=True, restoration_retry=retry)
-        self.assertEqual(retry.overlay, "letee missing")
+        self.assertEqual(retry.overlay, "mux15 missing")
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
-    def test_create_on_letee_missing_host_keeps_install_screen_until_letee_is_installed(self, _load_timing):
+    def test_create_on_mux15_missing_host_keeps_install_screen_until_mux15_is_installed(self, _load_timing):
         target = Target("ssh", "new", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
-        result = sidebar.EffectResult(sidebar.Effect("create", target, message="letee missing"), (target,), completed_at=0)
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
+        result = sidebar.EffectResult(sidebar.Effect("create", target, message="mux15 missing"), (target,), completed_at=0)
         retry = sidebar.RestorationRetry()
         marker = sidebar._reconcile_active_session_effect(None, result, retry=retry, now=0)
-        self.assertEqual((marker, retry.overlay), (target, "letee missing"))
+        self.assertEqual((marker, retry.overlay), (target, "mux15 missing"))
         self.reconciler.observe(result)
         submitted = []
         data = snapshot(remotes={"dev": bare})
@@ -653,7 +653,7 @@ class SessionReconcilerTest(OperationTestCase):
     @patch.object(sidebar.cockpit, "right_pane", return_value="%2")
     @patch.object(time, "monotonic", return_value=5)
     def test_numbered_shortcut_shares_startup_wait_without_observe(self, _clock, _pane, _timing):
-        from letee.__main__ import main
+        from mux15.__main__ import main
 
         target = Target("ssh", "work", "dev")
         options = {}
@@ -683,7 +683,7 @@ class SessionReconcilerTest(OperationTestCase):
         with (
             patch.object(sidebar.cockpit.tmux, "tmux", side_effect=tmux_command),
             patch.object(sidebar.cockpit, "_option", side_effect=lambda name: options.get(name, "")),
-            patch("letee.config.load_sessions", return_value=[target]),
+            patch("mux15.config.load_sessions", return_value=[target]),
             patch.object(sidebar.sessions, "attach_command", return_value="slow ssh attachment"),
         ):
             cached = snapshot(remotes={
@@ -731,7 +731,7 @@ class SessionReconcilerTest(OperationTestCase):
     @patch.object(sidebar.cockpit, "right_pane", return_value="%2")
     @patch.object(time, "monotonic", return_value=5)
     def test_delayed_overlay_observation_preserves_same_target_shortcut_startup(self, clock, _pane, _timing):
-        from letee.__main__ import main
+        from mux15.__main__ import main
 
         target = Target("ssh", "work", "dev")
         for kind in ("show_reconnecting", "show_unavailable"):
@@ -763,7 +763,7 @@ class SessionReconcilerTest(OperationTestCase):
                     patch.object(sidebar.cockpit, "current_target", return_value=target),
                     patch.object(sidebar.cockpit.tmux, "tmux", side_effect=tmux_command) as tmux_command_mock,
                     patch.object(sidebar.cockpit, "_option", side_effect=lambda name: options.get(name, "")),
-                    patch("letee.config.load_sessions", return_value=[target]),
+                    patch("mux15.config.load_sessions", return_value=[target]),
                     patch.object(sidebar.sessions, "attach_command", return_value="slow ssh attachment"),
                 ):
                     clock.return_value = 5
@@ -1109,14 +1109,14 @@ class ReconciliationLoopTest(OperationTestCase):
         self.assertIsNone(draw.call_args.kwargs.get("current_target"))
 
     def test_cli_mutations_while_sidebar_is_running(self):
-        from letee.__main__ import main
+        from mux15.__main__ import main
 
         old, renamed = Target("local", "old"), Target("local", "renamed")
         other = Target("local", "other")
         for command, tracked in (("kill", True), ("rename", True), ("kill", False)):
             for active in (old, other):
                 with self.subTest(command=command, active=active, tracked=tracked), tempfile.TemporaryDirectory() as directory:
-                    with patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+                    with patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
                         config.save_sessions([old, other] if tracked else [other])
                         marker = [active]
                         data = snapshot(local=("old", "other"))
@@ -1187,7 +1187,7 @@ class ReconciliationLoopTest(OperationTestCase):
         old = Target("ssh", "old", "dev")
         active, missing = Target("local", "work"), Target("local", "missing")
         data = snapshot(local=("work",), remotes={"dev": source("ssh", host="dev")})
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
             config.save_sessions([old, active, missing])
             poller = sidebar.AsyncStatusPoller(unittest.mock.Mock(snapshot=data), old)
             marker = [old]
@@ -1286,7 +1286,7 @@ class SidebarTrackingMutationTest(OperationTestCase):
                 attach.assert_called_once_with(destination)
                 tmux_command.assert_any_call(
                     "respawn-pane", "-k", "-t", "%2", command, ";",
-                    "display-message", "-p", "letee-respawn-succeeded", ";",
+                    "display-message", "-p", "mux15-respawn-succeeded", ";",
                     "set-option", "-p", "-t", "%2", sidebar.cockpit.ATTACHMENT_TARGET_OPTION, target.format(), ";",
                     "set-option", "-p", "-F", "-t", "%2", sidebar.cockpit.ATTACHMENT_LAUNCH_GENERATION_OPTION, "#{pane_pid}", ";",
                     "display-message", "-p", "-t", "%2", "#{pane_pid}", capture=True,
@@ -1294,7 +1294,7 @@ class SidebarTrackingMutationTest(OperationTestCase):
 
     def test_cli_kill_before_sidebar_rename_acquires_lock(self):
         from contextlib import contextmanager
-        from letee.__main__ import main
+        from mux15.__main__ import main
 
         killed, old, renamed = (Target("local", name) for name in ("A", "B", "new"))
         lock = config.sessions_lock
@@ -1311,7 +1311,7 @@ class SidebarTrackingMutationTest(OperationTestCase):
                 self.assertFalse(acquired)
             return renamed
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
             config.save_sessions([killed, old])
             with (
                 patch.object(sidebar.cockpit, "current_target", return_value=None),
@@ -1339,7 +1339,7 @@ class SidebarTrackingMutationTest(OperationTestCase):
         killed, first, second, added = (Target("local", name) for name in ("A", "B", "C", "D"))
         for action, expected in (("remove_session", [second, added]), ("move_session_down", [second, first, added])):
             with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
-                with patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+                with patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
                     state = SidebarState(favorites=[killed, first, second], selected_target=first, selected_tracked=True)
                     effect = sidebar._transition(state, action)
                     config.save_sessions([first, second, added])
@@ -1517,9 +1517,9 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                         [] if marker == active else [Effect(overlay, active, automatic=True, message=message)],
                     )
 
-    def test_overlay_refreshes_once_when_host_turns_out_to_lack_letee(self):
+    def test_overlay_refreshes_once_when_host_turns_out_to_lack_mux15(self):
         target = Target("ssh", "work", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         retry = sidebar.RestorationRetry()
         submitted = []
 
@@ -1537,15 +1537,15 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                 marker = sidebar._reconcile_active_session_effect(
                     marker, sidebar.EffectResult(effect, ()), retry=retry, now=1,
                 )
-        self.assertEqual(overlays, [("show_reconnecting", "connecting…"), ("show_reconnecting", "letee missing")])
-        self.assertEqual((marker, retry.overlay), (target, "letee missing"))
+        self.assertEqual(overlays, [("show_reconnecting", "connecting…"), ("show_reconnecting", "mux15 missing")])
+        self.assertEqual((marker, retry.overlay), (target, "mux15 missing"))
 
-    def test_failed_manual_switch_lets_discovery_restore_letee_missing_overlay(self):
+    def test_failed_manual_switch_lets_discovery_restore_mux15_missing_overlay(self):
         target = Target("ssh", "work", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         retry = sidebar.RestorationRetry()
-        retry.overlay = "letee missing"
-        failed = sidebar.EffectResult(sidebar.Effect("switch", target), (), error="letee is not installed")
+        retry.overlay = "mux15 missing"
+        failed = sidebar.EffectResult(sidebar.Effect("switch", target), (), error="mux15 is not installed")
         marker = sidebar._reconcile_active_session_effect(target, failed, retry=retry, now=1)
         submitted = []
         sidebar._sync_active_session(
@@ -1553,15 +1553,15 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
             lambda effect: submitted.append(effect) or True, retry=retry, now=1,
         )
         self.assertEqual(
-            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "letee missing")]
+            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "mux15 missing")]
         )
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
-    def test_external_attachment_failure_lets_discovery_restore_letee_missing_overlay(self, _load_timing):
+    def test_external_attachment_failure_lets_discovery_restore_mux15_missing_overlay(self, _load_timing):
         target = Target("ssh", "work", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         retry = sidebar.RestorationRetry()
-        retry.overlay = "letee missing"
+        retry.overlay = "mux15 missing"
         marker = sidebar._reconcile_attachment_failure(target, target, (target, "launch"), retry, 1)
         submitted = []
         sidebar._sync_active_session(
@@ -1569,7 +1569,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
             lambda effect: submitted.append(effect) or True, retry=retry, now=retry.deadline,
         )
         self.assertEqual(
-            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "letee missing")]
+            [(effect.kind, effect.message) for effect in submitted], [("show_reconnecting", "mux15 missing")]
         )
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
@@ -1813,7 +1813,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                                 options[command[-2]] = expand(command[-1])
 
                 with (
-                    patch.dict(os.environ, {"LETEE_DEBUG_LOG": ""}),
+                    patch.dict(os.environ, {"MUX15_DEBUG_LOG": ""}),
                     patch.object(cockpit.tmux, "tmux") as call,
                 ):
                     cockpit._install_right_pane_reset("%1", "%2", "C-x")
@@ -1959,7 +1959,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                     cockpit._install_right_pane_reset("%1", "%2", "C-x")
                 hook = command.call_args.args[-1]
                 condition = re.search(
-                    r"if-shell -F '([^']+)' \{ set-option -F -t 'letee:cockpit\.\{right\}' @letee_attachment_failure_target", hook,
+                    r"if-shell -F '([^']+)' \{ set-option -F -t 'mux15:cockpit\.\{right\}' @mux15_attachment_failure_target", hook,
                 )[1]
                 options["pane_dead"] = "1"
                 failure = (new, "123") if expand(condition) == "1" else None
@@ -2302,7 +2302,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
 
     def test_failed_switch_pane_marks_host_session_for_retry(self):
         target = Target("ssh", "work", "dev")
-        pane = PaneTarget(target, "@1", "%1", "/tmp/tmux-1000/letee", "editor")
+        pane = PaneTarget(target, "@1", "%1", "/tmp/tmux-1000/mux15", "editor")
         result = sidebar.EffectResult(
             sidebar.Effect("switch_pane", pane), (), error="ssh failed"
         )
@@ -2372,7 +2372,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(len(respawns), 2)
         self.assertIn("Switching session", respawns[0][4])
         actual = shlex.split(respawns[1][respawns[1].index(';') - 1])
-        self.assertEqual(actual[:-1], [sys.executable, '-m', 'letee.attachment', target.format(), '--argv-file'])
+        self.assertEqual(actual[:-1], [sys.executable, '-m', 'mux15.attachment', target.format(), '--argv-file'])
         path = Path(actual[-1])
         self.addCleanup(path.unlink, missing_ok=True)
         self.assertEqual(json.loads(path.read_text())[0], 'ssh')
@@ -2722,7 +2722,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(events, [("reconnecting", False), ("switch", False)])
 
 
-from letee.sidebar import (
+from mux15.sidebar import (
     Effect,
     Entry,
     SidebarState,
@@ -2765,7 +2765,7 @@ class FakeScreen:
         self.keys = list(keys or [])
         self.key = ord("y")
         self.timeout_value = None
-        self._letee_test_stop = STOP
+        self._mux15_test_stop = STOP
         self.size = size
 
     def erase(self):
@@ -3159,7 +3159,7 @@ class SidebarViewModeTest(OperationTestCase):
 
     def test_empty_normal_view_shows_add_instructions(self):
         for ascii_mode, hint in ((False, "Press ↵ or click ＋ add"), (True, "Press Enter or click + add")):
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 entries = _entries(snapshot(local=("work",)), [])
             self.assertEqual([(entry.label, entry.kind) for entry in entries], [("No sessions yet", "empty"), (hint, "hint")])
 
@@ -3182,14 +3182,14 @@ class SidebarViewModeTest(OperationTestCase):
         self.assertEqual(entry.status, "reconnecting…")
         self.assertIn("reconnecting…", _entry_lines(entry, False, set(), None, 40)[1])
 
-    def test_tracked_remote_favorite_shows_letee_missing(self):
+    def test_tracked_remote_favorite_shows_mux15_missing(self):
         target = Target("ssh", "work", "dev")
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
 
         entry = next(entry for entry in _entries(snapshot(remotes={"dev": bare}), [target]) if entry.target == target)
 
-        self.assertEqual(entry.status, "letee missing")
-        self.assertIn("└─ letee missing", _entry_lines(entry, False, set(), None, 40)[1])
+        self.assertEqual(entry.status, "mux15 missing")
+        self.assertIn("└─ mux15 missing", _entry_lines(entry, False, set(), None, 40)[1])
 
     def test_tracked_reachable_sessions_have_no_missing_label_when_absent(self):
         targets = (Target("local", "work"), Target("ssh", "work", "dev"))
@@ -3200,7 +3200,7 @@ class SidebarViewModeTest(OperationTestCase):
         self.assertFalse(any(entry.unavailable_favorite for entry in entries))
         self.assertEqual([entry.status for entry in entries], [None, None])
         for ascii_mode in (False, True):
-            with patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 self.assertTrue(all("missing" not in line for entry in entries
                                     for line in _entry_lines(entry, False, set(), None, 40)))
 
@@ -3257,7 +3257,7 @@ class ReconnectingSelectionTest(OperationTestCase):
 
     def test_enter_on_reconnecting_session_shows_progress_without_attaching(self):
         failed = source("ssh", host="dev", available=False, error="connection refused")
-        for remote, status in ((failed, "reconnecting…"), (replace(failed, status="letee missing"), "letee missing")):
+        for remote, status in ((failed, "reconnecting…"), (replace(failed, status="mux15 missing"), "mux15 missing")):
             with self.subTest(status=status):
                 self._assert_enter_shows_progress(remote, status)
 
@@ -3340,24 +3340,24 @@ class AgentSidebarTest(OperationTestCase):
             True: {"working": "|", "submitted": ".", "idle": "o", "completed": "+", "input-required": "?", "auth-required": "@", "failed": "x", "rejected": "!", "canceled": "-", "unknown": "?"},
         }
         for ascii_mode, icons in expected.items():
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 self.assertEqual({status: sidebar._status_icon(status, 0) for status in icons}, icons)
 
     def test_agent_cursor_replaces_icon_only_while_focused(self):
         entry = Entry("pi", "agent", Target("local", "work"), status="completed")
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(entry, True, set(), None, 40)[0], "› pi · completed")
             self.assertEqual(_entry_lines(entry, False, set(), None, 40)[0], "✓ pi · completed")
 
     def test_spinner_frames_progress_and_wrap(self):
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual([sidebar._spinner_frame(t) for t in (0, 0.1, 0.9, 1.0)], ["⠋", "⠙", "⠏", "⠋"])
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             self.assertEqual([sidebar._spinner_frame(t) for t in (0, 0.1, 0.2, 0.3, 0.4)], ["|", "/", "-", "\\", "|"])
 
     def test_agent_icon_and_status_share_semantic_attr_but_cursor_stays_active(self):
         entry = Entry("pi", "agent", Target("local", "work"), status="completed")
-        with patch.dict("letee.sidebar._COLOR", {"active": 123, "agent_completed": 456}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123, "agent_completed": 456}, clear=True):
             screen = FakeScreen(size=(6, 40))
             sidebar._draw_entries(screen, [entry], 0, 5, 40, set(), None, dimmed=True)
             semantic = [call for call in screen.calls if call[0] == "addnstr" and call[3] in ("✓", "completed")]
@@ -3390,14 +3390,14 @@ class AgentSidebarTest(OperationTestCase):
 
         self.assertEqual(entry.pane_target, pane)
         self.assertEqual(entry.host, "dev")
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(entry, True, set(), None, 40), ["› pi · idle", "  └─ work · editor"])
 
     def test_agent_location_omits_host_and_truncates_safely(self):
         pane = PaneTarget(Target("ssh", "work", "dev"), "@1", "%2", "/tmp/tmux", "editor")
         entry = Entry("pi", "agent", pane.target, host="dev", pane_target=pane, agent_id="id")
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(entry, False, set(), None, 40), ["? pi · unknown", "  └─ work · editor"])
             lines = _entry_lines(entry, False, set(), None, 4)
 
@@ -3410,7 +3410,7 @@ class AgentSidebarTest(OperationTestCase):
             entry = Entry("pi", "agent", pane.target, pane_target=pane, agent_id="id", status="idle")
             return sidebar._agent_row_parts(entry, None, width, None, None, None)[1]
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(location("notes", "notes", 40), "  └─ notes · notes")
             self.assertEqual(location("infra", "terraform", 40), "  └─ infra · terraform")
             self.assertEqual(location("infra", "terraform", 22), "  └─ infra · terraform")
@@ -3423,7 +3423,7 @@ class AgentSidebarTest(OperationTestCase):
             pane = PaneTarget(Target("local", session), "@1", "%2", "/tmp/tmux", window)
             entry = Entry("claude", "agent", pane.target, pane_target=pane, agent_id="id",
                           status="working", task_status_timestamp=now - timedelta(minutes=3))
-            with self.subTest(session=session), patch("letee.sidebar._ascii", return_value=False):
+            with self.subTest(session=session), patch("mux15.sidebar._ascii", return_value=False):
                 self.assertEqual(_entry_lines(entry, False, set(), None, 32, now=now,
                                              spinner_frame="⠋", agent_alerts={(pane, "id")}),
                                  ["⠋ claude · working 3m !", f"  └─ {session} · {window}"])
@@ -3432,7 +3432,7 @@ class AgentSidebarTest(OperationTestCase):
         pane = PaneTarget(Target("local", "run_ai"), "@1", "%2", "/tmp/tmux", "界面e\u0301cole-terraform")
         entry = Entry("a long agent name", "agent", pane.target, pane_target=pane, status="working")
         for ascii_mode in (False, True):
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 full = _entry_lines(entry, False, set(), None, 60)[1]
                 for width in (0, 1, 4, 14, 22):
                     lines = _entry_lines(entry, False, set(), None, width)
@@ -3480,7 +3480,7 @@ class AgentSidebarTest(OperationTestCase):
 
         entry = _agent_entries(data, [pane.target])[0]
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(entry, False, set(), None, 40)[1], "  └─ work · shell")
 
     def test_draw_shows_agent_divider_and_empty_state(self):
@@ -3562,7 +3562,7 @@ class AgentSidebarTest(OperationTestCase):
     def test_switch_pane_uses_exact_attach_command_and_agent_id(self):
         pane = PaneTarget(Target("local", "work"), "@1", "%2", "/tmp/tmux")
         state = SidebarState()
-        with patch("letee.sidebar.cockpit.switch") as switch:
+        with patch("mux15.sidebar.cockpit.switch") as switch:
             _execute(Effect("switch_pane", pane, message="id"), state, unittest.mock.Mock(), 5)
 
         _assert_deferred_switch(self, switch, pane.target, "id")
@@ -3579,13 +3579,13 @@ class AgentSidebarTest(OperationTestCase):
         source = shlex.quote(str(sidebar.sessions.OVERLAY_FILE))
         with (
             patch.object(sidebar.sessions, "load_tmux_config_overlay", return_value=True),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             _execute(Effect("switch", target), SidebarState(), unittest.mock.Mock(), 5)
             _execute(Effect("switch_pane", pane, message="id"), SidebarState(), unittest.mock.Mock(), 5)
             attach, pane_attach = (call.args[1]() for call in switch.call_args_list)
 
-        self.assertIn(f"tmux -L letee.inner -T clipboard new-session -A -s work \\; source-file {source}", attach)
+        self.assertIn(f"tmux -L mux15.inner -T clipboard new-session -A -s work \\; source-file {source}", attach)
         self.assertIn(f"tmux -S /tmp/tmux -T clipboard source-file {source} \\; select-window -t work:@1", pane_attach)
 
     def test_kill_agent_refreshes_discovery_without_changing_favorites(self):
@@ -3663,7 +3663,7 @@ class AgentSidebarTest(OperationTestCase):
         )
         entries = _agent_entries(SessionSnapshot(SourceSnapshot(True, (), frozenset(), agents=agents), {}), [pane.target])
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             lines = {entry.agent_id: _entry_lines(entry, False, set(), None, 40, now=now)[0] for entry in entries}
 
         self.assertEqual(lines["working"][2:], "pi · working 12s")
@@ -3675,7 +3675,7 @@ class AgentSidebarTest(OperationTestCase):
 
     def test_missing_timestamp_omits_duration_and_narrow_ascii_truncates_safely(self):
         entry = Entry("pi", "agent", Target("local", "work"), host="laptop", status="working")
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             lines = _entry_lines(entry, False, set(), None, 14)
         self.assertIn(lines[0][0], "|/-\\")
         self.assertEqual(lines[0][1:], " pi - working")
@@ -3752,7 +3752,7 @@ class AgentAlertTest(OperationTestCase):
     def test_successful_exact_pane_switch_clears_alert_after_focus_update(self):
         key = (self.pane, "id")
         self.state.agent_alerts.add(key)
-        with patch("letee.sidebar.cockpit.switch"):
+        with patch("mux15.sidebar.cockpit.switch"):
             _execute(Effect("switch_pane", self.pane, message="id"), self.state, unittest.mock.Mock(), 5)
 
         self.assertIn(key, self.state.agent_alerts)
@@ -3786,7 +3786,7 @@ class AgentAlertTest(OperationTestCase):
             [entry.agent_id for entry in _agent_entries(data, [self.target], agent_alerts=state.agent_alerts)],
             ["first", "second"],
         )
-        with patch("letee.sidebar.cockpit.switch"):
+        with patch("mux15.sidebar.cockpit.switch"):
             _execute(Effect("switch_pane", first_pane, message="first"), state, unittest.mock.Mock(), 5)
 
         self.assertEqual(
@@ -3797,7 +3797,7 @@ class AgentAlertTest(OperationTestCase):
     def test_agent_alert_marker_has_unicode_and_ascii_forms(self):
         entry = Entry("pi", "agent", self.target, pane_target=self.pane, agent_id="id", status="completed")
         for ascii_mode in (False, True):
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 line = _entry_lines(entry, False, set(), None, 40, agent_alerts={(self.pane, "id")})[0]
             self.assertIn("completed !", line)
 
@@ -3814,8 +3814,8 @@ class AddFlowTest(OperationTestCase):
         labels = [entry.label for entry in sidebar._add_entries("location", "", snapshot, []) if entry.kind == "host_unavailable"]
         self.assertEqual(labels, ["auth: auth failed", "slow: timed out", "odd: boom", "bare: unavailable", "notmux: tmux missing"])
 
-    def test_letee_missing_host_is_a_plain_location(self):
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+    def test_mux15_missing_host_is_a_plain_location(self):
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         data = snapshot(remotes={"dev": bare, "auth": source("ssh", host="auth", available=False, error="Permission denied")})
         entries = sidebar._add_entries("location", "", data, [])
         self.assertEqual(
@@ -3824,8 +3824,8 @@ class AddFlowTest(OperationTestCase):
              ("auth: auth failed", "host_unavailable"), ("add host", "add_host")],
         )
 
-    def test_letee_missing_host_search_offers_create(self):
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+    def test_mux15_missing_host_search_offers_create(self):
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         data = snapshot(remotes={"dev": bare})
         self.assertEqual(
             [(entry.label, entry.kind) for entry in sidebar._search_entries("dev", "", data, [])],
@@ -3919,7 +3919,7 @@ class AddFlowTest(OperationTestCase):
     def test_back_title_uses_ascii_label(self):
         screen = FakeScreen(size=(6, 40))
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             _, back_col = _draw(
                 screen,
                 sidebar._add_entries("location", "", snapshot(), []),
@@ -3956,14 +3956,14 @@ class AddFlowTest(OperationTestCase):
     def test_create_row_uses_the_create_icon_and_color(self):
         create = Entry("fresh", "create", host="")
 
-        with patch("letee.sidebar._ascii", return_value=False), patch.dict(
-            "letee.sidebar._COLOR", {"create": 11}, clear=True
+        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
+            "mux15.sidebar._COLOR", {"create": 11}, clear=True
         ):
             self.assertEqual(_entry_lines(create, True, set(), None, 40), ["› ＋ fresh"])
             self.assertEqual(_entry_lines(create, False, set(), None, 40), ["  ＋ fresh"])
             self.assertEqual(_entry_attr(create, False), 11 | curses.A_BOLD)
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             self.assertEqual(_entry_lines(create, False, set(), None, 40), ["  + fresh"])
 
         self.assertEqual(_entry_height(create), 1)
@@ -3980,8 +3980,8 @@ class AddFlowTest(OperationTestCase):
         local = Entry("localhost", "location", host="")
         remote = Entry("dev", "location", host="dev")
 
-        with patch("letee.sidebar._ascii", return_value=False), patch.dict(
-            "letee.sidebar._COLOR", {"local": 11, "remote": 22, "add_entry": 33}, clear=True
+        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
+            "mux15.sidebar._COLOR", {"local": 11, "remote": 22, "add_entry": 33}, clear=True
         ):
             self.assertEqual(_entry_lines(local, False, set(), None, 40), ["  ● localhost"])
             self.assertEqual(_entry_lines(remote, True, set(), None, 40), ["› ◆ dev"])
@@ -4006,14 +4006,14 @@ class AddFlowTest(OperationTestCase):
             [("Select a location", "section"), ("localhost", "location"), ("dev: auth failed", "host_unavailable"), ("add host", "add_host")],
         )
         self.assertFalse(any(entry.kind == "hint" for entry in entries))
-        with patch("letee.sidebar._ascii", return_value=False), patch.dict(
-            "letee.sidebar._COLOR", {"create": 4, "unavailable": 5}, clear=True
+        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
+            "mux15.sidebar._COLOR", {"create": 4, "unavailable": 5}, clear=True
         ):
             self.assertEqual(_entry_lines(entries[3], True, set(), None, 40), ["› ＋ add host"])
             self.assertEqual(_entry_lines(entries[2], False, set(), None, 40), ["  ⚠ dev: auth failed"])
             self.assertEqual(_entry_attr(entries[3], False), 4 | curses.A_BOLD)
             self.assertEqual(_entry_attr(entries[2], False), 5)
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             self.assertEqual(_entry_lines(entries[3], False, set(), None, 40), ["  + add host"])
         for row, index in ((2, 1), (3, 2), (4, 3), (1, None)):
             with self.subTest(row=row):
@@ -4024,14 +4024,14 @@ class AddFlowTest(OperationTestCase):
         entries = sidebar._add_entries("location", "", data, [])
         screen = FakeScreen(size=(10, 40))
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             sidebar._draw(screen, entries, 2, "", "", adding=True)
 
         rows = [row_text(screen, row) for row in range(10)]
         self.assertIn("+ add host", rows)
         self.assertEqual(rows[9], "Enter select  r remove host  Esc back")
         screen = FakeScreen(size=(10, 40))
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             sidebar._draw(screen, entries, 1, "", "", adding=True)
         self.assertEqual(row_text(screen, 9), "Enter select  Esc back")
 
@@ -4247,7 +4247,7 @@ class AddFlowTest(OperationTestCase):
         state = SidebarState(add_view="name", creation_host="", creation_text="x" * 64)
         sidebar._draw_name(screen, state)
         lines = [call[3] for call in screen.calls if call[0] == "addnstr"]
-        self.assertTrue(any(line.startswith(" letee") for line in lines))
+        self.assertTrue(any(line.startswith(" mux15") for line in lines))
         self.assertEqual(row_text(screen, 1), "Name: " + "x" * 8)
         self.assertTrue(any("Letters" in line for line in lines))
         cursor = next(call for call in screen.calls if call[0] == "move")
@@ -4273,11 +4273,11 @@ class AddFlowTest(OperationTestCase):
             creation_text="work",
         )
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             sidebar._draw_name(screen, state)
 
         lines = [call[3] for call in screen.calls if call[0] == "addnstr"]
-        self.assertTrue(any(line.startswith(" letee / Rename - dev") for line in lines))
+        self.assertTrue(any(line.startswith(" mux15 / Rename - dev") for line in lines))
         self.assertEqual(row_text(screen, 1), "Name: work")
         self.assertEqual(row_text(screen, 5), "Enter rename  Esc back")
 
@@ -4295,15 +4295,15 @@ class AddMouseTest(OperationTestCase):
         poller.tick.return_value = False
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.DiscoveryPoller"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.curses.curs_set") as curs_set,
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar.curses.getmouse", side_effect=events),
-            patch("letee.sidebar._init_colors"),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.DiscoveryPoller"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set") as curs_set,
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.getmouse", side_effect=events),
+            patch("mux15.sidebar._init_colors"),
             patch.object(sidebar, "_add_back", wraps=sidebar._add_back) as add_back,
         ):
             run(screen)
@@ -4415,17 +4415,17 @@ class AddRunLoopTest(OperationTestCase):
         poller.tick.return_value = False
         self.poller = poller
         patches = [
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.DiscoveryPoller"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=list(favorites)),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.DiscoveryPoller"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=list(favorites)),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
         ]
         if getmouse is not None:
-            patches.append(patch("letee.sidebar.curses.getmouse", side_effect=getmouse))
+            patches.append(patch("mux15.sidebar.curses.getmouse", side_effect=getmouse))
         for item in patches:
             item.start()
         try:
@@ -4447,7 +4447,7 @@ class AddRunLoopTest(OperationTestCase):
 
         self.assertEqual(config.load_hosts(), ["dev"])
         text = self._text(screen)
-        self.assertIn("letee / Add host", text)
+        self.assertIn("mux15 / Add host", text)
         self.assertIn("added host dev", text)
 
     def test_add_host_accepts_user_at_host(self):
@@ -4471,7 +4471,7 @@ class AddRunLoopTest(OperationTestCase):
                 self.assertEqual(config.load_hosts(), ["dev"])
                 last_frame = screen.calls[max(i for i, item in enumerate(screen.calls) if item[0] == "erase"):]
                 frame_text = " ".join(str(item[3]) for item in last_frame if item[0] == "addnstr")
-                self.assertIn("letee / Add host", frame_text)
+                self.assertIn("mux15 / Add host", frame_text)
                 self.assertIn(message, frame_text)
 
     def test_remove_key_confirms_before_removing_remote_host(self):
@@ -4507,7 +4507,7 @@ class AddRunLoopTest(OperationTestCase):
     def test_config_host_edit_is_sent_to_the_status_worker(self):
         watcher = unittest.mock.Mock(hosts=())
         watcher.changed_hosts.side_effect = [("dev",)] + [None] * 20
-        with patch("letee.sidebar._HostsWatcher", return_value=watcher):
+        with patch("mux15.sidebar._HostsWatcher", return_value=watcher):
             self._run_add_flow([-1, -1, STOP], snapshot())
 
         self.poller.set_hosts.assert_called_once_with(("dev",))
@@ -4522,7 +4522,7 @@ class AddRunLoopTest(OperationTestCase):
             with self.subTest(error=type(error).__name__):
                 watcher = unittest.mock.Mock(hosts=("dev",))
                 watcher.changed_hosts.side_effect = [error] + [None] * 20
-                with patch("letee.sidebar._HostsWatcher", return_value=watcher):
+                with patch("mux15.sidebar._HostsWatcher", return_value=watcher):
                     screen = self._run_add_flow([-1, -1, STOP], snapshot())
 
                 self.poller.set_hosts.assert_not_called()
@@ -4530,10 +4530,10 @@ class AddRunLoopTest(OperationTestCase):
 
     def test_typed_name_then_enter_creates_and_tracks(self):
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch"),
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
@@ -4543,17 +4543,17 @@ class AddRunLoopTest(OperationTestCase):
         create.assert_called_once_with(Target("local", "new"))
         save.assert_called_once_with([Target("local", "new")])
 
-    def test_create_on_letee_missing_host_tracks_and_shows_install_screen(self):
-        bare = replace(source("ssh", host="dev", available=False, error="letee is not installed"), status="letee missing")
+    def test_create_on_mux15_missing_host_tracks_and_shows_install_screen(self):
+        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
         target = Target("ssh", "new", "dev")
         with (
-            patch("letee.config.load_session_restore", return_value=True),
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.sidebar.sessions.remote_state") as remote_state,
-            patch("letee.sidebar.sessions.restore_remote") as restore_remote,
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.cockpit.switch") as switch,
-            patch("letee.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
+            patch("mux15.config.load_session_restore", return_value=True),
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.sidebar.sessions.remote_state") as remote_state,
+            patch("mux15.sidebar.sessions.restore_remote") as restore_remote,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
@@ -4563,15 +4563,15 @@ class AddRunLoopTest(OperationTestCase):
         for mock in (create, remote_state, restore_remote, switch):
             mock.assert_not_called()
         save.assert_called_once_with([target])
-        self.assertEqual(switch_reconnecting.call_args.args, (target, "letee missing"))
+        self.assertEqual(switch_reconnecting.call_args.args, (target, "mux15 missing"))
 
     def test_create_on_reachable_host_creates_the_session(self):
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch"),
-            patch("letee.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
@@ -4583,10 +4583,10 @@ class AddRunLoopTest(OperationTestCase):
 
     def test_enter_on_untracked_match_tracks_and_switches_without_creating(self):
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "existing"), curses.KEY_ENTER, STOP],
@@ -4603,10 +4603,10 @@ class AddRunLoopTest(OperationTestCase):
     def test_enter_on_tracked_match_switches_without_creating_or_persisting(self):
         target = Target("local", "existing")
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "existing"), curses.KEY_ENTER, STOP],
@@ -4624,10 +4624,10 @@ class AddRunLoopTest(OperationTestCase):
     def test_enter_on_location_immediately_lists_that_hosts_sessions(self):
         data = snapshot(local=("work",), remotes={"dev": source("ssh", ("notes",), host="dev")})
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             self._run_add_flow(
                 [
@@ -4651,10 +4651,10 @@ class AddRunLoopTest(OperationTestCase):
 
     def test_region_keys_do_not_steal_enter_from_the_add_search(self):
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch"),
         ):
             self._run_add_flow(
                 [
@@ -4691,10 +4691,10 @@ class AddRunLoopTest(OperationTestCase):
 
     def test_clicking_the_create_row_creates(self):
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch"),
         ):
             self._run_add_flow(
                 [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_MOUSE, STOP],
@@ -4764,15 +4764,15 @@ class AddRunLoopTest(OperationTestCase):
                 runner.submit.side_effect = submit
                 runner.poll.side_effect = poll
                 with (
-                    patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-                    patch("letee.sidebar.DiscoveryPoller"),
-                    patch("letee.sidebar.load_hosts", return_value=[]),
-                    patch("letee.config.load_sessions", return_value=list(favorites)),
-                    patch("letee.cockpit.current_target", return_value=current_target),
-                    patch("letee.sidebar.EffectRunner", return_value=runner),
-                    patch("letee.sidebar.curses.curs_set") as curs_set,
-                    patch("letee.sidebar.curses.mousemask"),
-                    patch("letee.sidebar._init_colors"),
+                    patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+                    patch("mux15.sidebar.DiscoveryPoller"),
+                    patch("mux15.sidebar.load_hosts", return_value=[]),
+                    patch("mux15.config.load_sessions", return_value=list(favorites)),
+                    patch("mux15.cockpit.current_target", return_value=current_target),
+                    patch("mux15.sidebar.EffectRunner", return_value=runner),
+                    patch("mux15.sidebar.curses.curs_set") as curs_set,
+                    patch("mux15.sidebar.curses.mousemask"),
+                    patch("mux15.sidebar._init_colors"),
                 ):
                     run(screen)
 
@@ -5235,10 +5235,10 @@ class SidebarStateTest(OperationTestCase):
         state = SidebarState()
         poller = unittest.mock.Mock(launch_id=None, )
         with (
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             self.assertFalse(_execute(Effect("create", target=target), state, poller, 5))
             attach_command.assert_not_called()
@@ -5257,9 +5257,9 @@ class SidebarStateTest(OperationTestCase):
         poller = unittest.mock.Mock(launch_id=None, )
 
         with (
-            patch("letee.sidebar.sessions.kill"),
+            patch("mux15.sidebar.sessions.kill"),
             patch.object(config, "load_sessions", return_value=[target, other]),
-            patch("letee.config.save_sessions") as save,
+            patch("mux15.config.save_sessions") as save,
         ):
             _execute(Effect("kill", target=target), state, poller, 5)
 
@@ -5430,9 +5430,9 @@ class SidebarStateTest(OperationTestCase):
         poller = unittest.mock.Mock(launch_id=None, )
         with (
             patch.object(config, "load_sessions", return_value=[]),
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             _execute(Effect("add_switch", target=target), state, poller, 5)
             attach_command.assert_not_called()
@@ -5451,10 +5451,10 @@ class SidebarStateTest(OperationTestCase):
         poller = unittest.mock.Mock(launch_id=None, )
         with (
             patch.object(config, "load_sessions", return_value=[]),
-            patch("letee.sidebar.sessions.create") as create,
-            patch("letee.config.save_sessions") as save,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.sessions.create") as create,
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch"),
         ):
             _execute(Effect("create", target=target), state, poller, 5)
 
@@ -5467,8 +5467,8 @@ class SidebarStateTest(OperationTestCase):
         state = SidebarState(add_view="search", creation_host="dev", filter_text="new")
         poller = unittest.mock.Mock(launch_id=None, )
         with (
-            patch("letee.sidebar.sessions.create", side_effect=SystemExit("create failed")),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.create", side_effect=SystemExit("create failed")),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             self.assertFalse(_execute(Effect("create", target=target), state, poller, 5))
 
@@ -5481,7 +5481,7 @@ class SidebarStateTest(OperationTestCase):
         target = Target("ssh", "new", "dev")
         state = SidebarState(add_view="search", creation_host="dev", filter_text="new")
         poller = unittest.mock.Mock(launch_id=None, )
-        with patch("letee.sidebar.sessions.create", side_effect=SystemExit("create failed")):
+        with patch("mux15.sidebar.sessions.create", side_effect=SystemExit("create failed")):
             _execute(Effect("create", target=target), state, poller, 5)
 
         self.assertEqual(state.status, "create failed")
@@ -5495,9 +5495,9 @@ class SidebarStateTest(OperationTestCase):
         state = SidebarState(add_view="search", creation_host="")
         poller = unittest.mock.Mock(launch_id=None, )
         with (
-            patch("letee.config.save_sessions"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
-            patch("letee.sidebar.cockpit.switch", side_effect=SystemExit("add failed")),
+            patch("mux15.config.save_sessions"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.cockpit.switch", side_effect=SystemExit("add failed")),
         ):
             _execute(Effect("add_switch", target=target), state, poller, 5)
 
@@ -5510,7 +5510,7 @@ class SidebarStateTest(OperationTestCase):
     def test_pane_timeout_status_includes_action_and_session_target(self):
         pane = PaneTarget(Target("local", "work"), "@1", "%2", "/tmp/tmux")
         state = SidebarState()
-        with patch("letee.sidebar.cockpit.switch", side_effect=subprocess.TimeoutExpired("tmux", 10)):
+        with patch("mux15.sidebar.cockpit.switch", side_effect=subprocess.TimeoutExpired("tmux", 10)):
             _execute(Effect("switch_pane", pane), state, unittest.mock.Mock(), 5)
 
         self.assertEqual(state.status, "switch_pane local:work timed out")
@@ -5522,7 +5522,7 @@ class SidebarStateTest(OperationTestCase):
             Entry("pi", "agent", target, host="laptop", agent_id="two", status="working"),
         ]
         screen = FakeScreen(size=(8, 40))
-        with patch.dict("letee.sidebar._COLOR", {"active": 123, "agent_working": 456}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123, "agent_working": 456}, clear=True):
             sidebar._draw_entries(screen, entries, 0, 7, 40, set(), None, active_agent_id="one")
 
         first_row = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 1 and "pi" in call[3])
@@ -5542,7 +5542,7 @@ class SidebarStateTest(OperationTestCase):
     def test_active_agent_uses_active_session_color(self):
         entry = Entry("pi", "agent", Target("local", "work"), host="laptop", agent_id="one", status="working")
         screen = FakeScreen(size=(6, 40))
-        with patch.dict("letee.sidebar._COLOR", {"active": 123, "agent_working": 456}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123, "agent_working": 456}, clear=True):
             sidebar._draw_entries(screen, [entry], 0, 5, 40, set(), None, active_agent_id="one")
 
         location = next(call for call in screen.calls if call[0] == "addnstr" and "work" in call[3])
@@ -5744,7 +5744,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
         runner = sidebar.EffectRunner()
         try:
             with patch.object(sidebar.operations.config, "load_session_restore", return_value=True), \
-                 patch("letee.sidebar._perform_effect", side_effect=perform):
+                 patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(remote, ()))
                 self.assertTrue(started.wait(1))
                 self.assertFalse(runner.submit(remote, ()))
@@ -5789,7 +5789,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         try:
             with patch.object(sidebar.operations.config, "load_session_restore", return_value=True), \
-                 patch("letee.sidebar._perform_effect", side_effect=perform):
+                 patch("mux15.sidebar._perform_effect", side_effect=perform):
                 reconciler.reconcile((target,), target, data, submit, 0)
                 self.assertIn(target, reconciler._pending)
                 self.assertTrue(submit(Effect("switch", Target("local", "other"))))
@@ -5835,7 +5835,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
         runner = sidebar.EffectRunner()
         try:
             with patch.object(sidebar.operations.config, "load_session_restore", return_value=True), \
-                 patch("letee.sidebar._perform_effect", side_effect=perform):
+                 patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(prepare, ()))
                 self.assertTrue(gates["ensure_created"][0].wait(1))
                 self.assertTrue(runner.submit(switch, ()))
@@ -5864,7 +5864,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
             return sidebar.EffectResult(effect, favorites, stale_navigation=not current[-1])
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(create, ()))
                 self.assertFalse(runner.submit(Effect("switch", Target("local", "other")), ()))
                 release.set()
@@ -5890,7 +5890,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(effect, ()))
                 self.assertTrue(started.wait(1))
                 self.assertIsNone(runner.poll())
@@ -5918,7 +5918,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(first, ()))
                 self.assertTrue(runner.submit(middle, ()))
                 self.assertTrue(runner.submit(latest, ()))
@@ -5951,7 +5951,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(reconnecting, ()))
                 self.assertTrue(runner.submit(latest, ()))
                 release.set()
@@ -5980,7 +5980,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(switch, ()))
                 self.assertFalse(runner.submit(create, ()))
         finally:
@@ -5998,7 +5998,7 @@ class AsyncSidebarWorkTest(OperationTestCase):
 
         runner = sidebar.EffectRunner()
         try:
-            with patch("letee.sidebar._perform_effect", side_effect=perform):
+            with patch("mux15.sidebar._perform_effect", side_effect=perform):
                 self.assertTrue(runner.submit(create, ()))
                 self.assertFalse(runner.submit(switch, ()))
         finally:
@@ -6624,12 +6624,12 @@ class SidebarColorTest(OperationTestCase):
 
     def test_256_color_terminal_uses_logo_palette(self):
         with (
-            patch("letee.sidebar.curses.has_colors", return_value=True),
-            patch("letee.sidebar.curses.start_color"),
-            patch("letee.sidebar.curses.use_default_colors"),
+            patch("mux15.sidebar.curses.has_colors", return_value=True),
+            patch("mux15.sidebar.curses.start_color"),
+            patch("mux15.sidebar.curses.use_default_colors"),
             patch.object(curses, "COLORS", 256, create=True),
-            patch("letee.sidebar.curses.init_pair") as init_pair,
-            patch("letee.sidebar.curses.color_pair", side_effect=lambda pair: pair << 8),
+            patch("mux15.sidebar.curses.init_pair") as init_pair,
+            patch("mux15.sidebar.curses.color_pair", side_effect=lambda pair: pair << 8),
         ):
             _init_colors()
 
@@ -6653,12 +6653,12 @@ class SidebarColorTest(OperationTestCase):
 
     def test_8_color_terminal_uses_safe_palette(self):
         with (
-            patch("letee.sidebar.curses.has_colors", return_value=True),
-            patch("letee.sidebar.curses.start_color"),
-            patch("letee.sidebar.curses.use_default_colors"),
+            patch("mux15.sidebar.curses.has_colors", return_value=True),
+            patch("mux15.sidebar.curses.start_color"),
+            patch("mux15.sidebar.curses.use_default_colors"),
             patch.object(curses, "COLORS", 8, create=True),
-            patch("letee.sidebar.curses.init_pair") as init_pair,
-            patch("letee.sidebar.curses.color_pair", side_effect=lambda pair: pair << 8),
+            patch("mux15.sidebar.curses.init_pair") as init_pair,
+            patch("mux15.sidebar.curses.color_pair", side_effect=lambda pair: pair << 8),
         ):
             _init_colors()
 
@@ -6692,15 +6692,15 @@ class SidebarColorTest(OperationTestCase):
 
     def test_no_color_terminal_leaves_palette_empty(self):
         sidebar._COLOR = {"title": 123}
-        with patch("letee.sidebar.curses.has_colors", return_value=False):
+        with patch("mux15.sidebar.curses.has_colors", return_value=False):
             _init_colors()
         self.assertEqual(sidebar._COLOR, {})
 
     def test_curses_error_leaves_palette_empty(self):
         sidebar._COLOR = {"title": 123}
         with (
-            patch("letee.sidebar.curses.has_colors", return_value=True),
-            patch("letee.sidebar.curses.start_color", side_effect=curses.error),
+            patch("mux15.sidebar.curses.has_colors", return_value=True),
+            patch("mux15.sidebar.curses.start_color", side_effect=curses.error),
         ):
             _init_colors()
         self.assertEqual(sidebar._COLOR, {})
@@ -6737,7 +6737,7 @@ class SidebarDrawTest(OperationTestCase):
         target = Target("local", "work")
         screen = FakeScreen(size=(7, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"local": 45}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"local": 45}, clear=True):
             _draw(screen, [Entry("work", "session", target)], 0, "", "", pane_active=False)
 
         row = next(call for call in screen.calls if call[0] == "addnstr" and "work" in call[3])
@@ -6818,16 +6818,16 @@ class SidebarDrawTest(OperationTestCase):
         )
         poller.tick.return_value = False
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.load_agent_panel_resize_step", return_value=resize_step),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._mouse_mask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[]),
-            patch("letee.sidebar._entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.load_agent_panel_resize_step", return_value=resize_step),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._mouse_mask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[]),
+            patch("mux15.sidebar._entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
         ):
             run(screen)
 
@@ -6909,7 +6909,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_main_restarts_after_keyboard_interrupt(self):
         with (
             patch.dict(sidebar.os.environ, {}, clear=True),
-            patch("letee.sidebar.curses.wrapper", side_effect=[KeyboardInterrupt, None]) as wrapper,
+            patch("mux15.sidebar.curses.wrapper", side_effect=[KeyboardInterrupt, None]) as wrapper,
         ):
             self.assertEqual(main(), 0)
 
@@ -6931,9 +6931,9 @@ class SidebarDrawTest(OperationTestCase):
             | curses.REPORT_MOUSE_POSITION
         )
         with (
-            patch("letee.sidebar.curses.mousemask") as mousemask,
-            patch("letee.sidebar.curses.mouseinterval") as mouseinterval,
-            patch("letee.sidebar.os.write"),
+            patch("mux15.sidebar.curses.mousemask") as mousemask,
+            patch("mux15.sidebar.curses.mouseinterval") as mouseinterval,
+            patch("mux15.sidebar.os.write"),
         ):
             _mouse_mask()
             _mouse_mask(True)
@@ -6944,15 +6944,15 @@ class SidebarDrawTest(OperationTestCase):
     def test_mouse_mask_restores_base_tracking_after_disabling_motion(self):
         events = []
         with (
-            patch("letee.sidebar.curses.mousemask", side_effect=lambda _: events.append("mask")),
-            patch("letee.sidebar.os.write", side_effect=lambda *_: events.append("disable")),
+            patch("mux15.sidebar.curses.mousemask", side_effect=lambda _: events.append("mask")),
+            patch("mux15.sidebar.os.write", side_effect=lambda *_: events.append("disable")),
         ):
             _mouse_mask()
 
         self.assertEqual(events, ["disable", "mask"])
 
     def test_mouse_mask_tolerates_missing_button5(self):
-        with patch.object(curses, "BUTTON5_PRESSED", None), patch("letee.sidebar.curses.mousemask") as mousemask:
+        with patch.object(curses, "BUTTON5_PRESSED", None), patch("mux15.sidebar.curses.mousemask") as mousemask:
             _mouse_mask()
 
         self.assertFalse(mousemask.call_args.args[0] & 2097152)
@@ -6982,8 +6982,8 @@ class SidebarDrawTest(OperationTestCase):
         for ascii_mode, handle in ((False, "↕"), (True, "=")):
             for palette in ({"move": 123}, {}):
                 with self.subTest(ascii=ascii_mode, color=bool(palette)), patch(
-                    "letee.sidebar._ascii", return_value=ascii_mode
-                ), patch.dict("letee.sidebar._COLOR", palette, clear=True):
+                    "mux15.sidebar._ascii", return_value=ascii_mode
+                ), patch.dict("mux15.sidebar._COLOR", palette, clear=True):
                     screen = FakeScreen(size=(6, 30))
                     sidebar._draw_entries(screen, [entry], 0, 5, 30, set(), None)
 
@@ -7002,7 +7002,7 @@ class SidebarDrawTest(OperationTestCase):
         entry = Entry("work", "session", Target("local", "work"), tracked=True, shortcut_slot=1)
         palette = {"move": 1 << 8, "hints": 2 << 8, "create": 3 << 8, "slot": 4 << 8}
         for kwargs, pointed in (({}, True), ({"pane_active": False}, False), ({"selection_pointer_visible": False}, False)):
-            with self.subTest(**kwargs), patch.dict("letee.sidebar._COLOR", palette, clear=True):
+            with self.subTest(**kwargs), patch.dict("mux15.sidebar._COLOR", palette, clear=True):
                 screen = FakeScreen(size=(6, 30))
                 sidebar._draw_entries(screen, [entry], 0, 5, 30, set(), None, **kwargs)
             handle = next(call for call in screen.calls if call[0] == "addnstr" and "↕" in call[3])
@@ -7032,7 +7032,7 @@ class SidebarDrawTest(OperationTestCase):
 
         for ascii_mode in (False, True):
             with self.subTest(ascii=ascii_mode), patch(
-                "letee.sidebar._ascii", return_value=ascii_mode
+                "mux15.sidebar._ascii", return_value=ascii_mode
             ):
                 screen = FakeScreen(size=(8, 30))
                 sidebar._draw_entries(
@@ -7053,8 +7053,8 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(10, 30))
 
         with (
-            patch.dict("letee.sidebar._COLOR", {"move": 123}, clear=True),
-            patch("letee.sidebar._ascii", return_value=False),
+            patch.dict("mux15.sidebar._COLOR", {"move": 123}, clear=True),
+            patch("mux15.sidebar._ascii", return_value=False),
         ):
             sidebar._draw_entries(
                 screen, entries, 0, 9, 30, set(), None,
@@ -7081,7 +7081,7 @@ class SidebarDrawTest(OperationTestCase):
         entry = Entry("work", "session", Target("local", "work"), tracked=True)
         screen = FakeScreen(size=(6, 30))
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             sidebar._draw_entries(
                 screen, [entry], 0, 5, 30, set(), None, move_target_entry=0
             )
@@ -7165,7 +7165,7 @@ class SidebarDrawTest(OperationTestCase):
         for ascii_mode, enter in ((False, "↵"), (True, "Enter")):
             screen = FakeScreen(size=(10, 60))
             with self.subTest(ascii=ascii_mode), patch(
-                "letee.sidebar._ascii", return_value=ascii_mode
+                "mux15.sidebar._ascii", return_value=ascii_mode
             ):
                 _draw(screen, [entry], 0, "", "", agent_entries=[], move_source_entry=0)
 
@@ -7208,7 +7208,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_footer_draws_key_pair_slash_as_label_text(self):
         screen = FakeScreen(size=(5, 30))
-        with patch.dict("letee.sidebar._COLOR", {"footer": 7}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"footer": 7}, clear=True):
             sidebar._draw_footer(screen, 5, 30, [("[/]", "resize")], False)
         keys = [call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 4 and call[5] != 7]
         self.assertEqual(keys, ["[", "]"])
@@ -7216,7 +7216,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_hint_rows_carry_no_action_icon(self):
         for ascii_mode in (False, True):
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 line = _entry_lines(Entry("No available locations", "hint"), False, set(), None, 40)[0]
             self.assertEqual(line, "    No available locations")
 
@@ -7236,7 +7236,7 @@ class SidebarDrawTest(OperationTestCase):
             ):
                 kwargs = {"entries": [], **kwargs}
                 screen = FakeScreen(size=(10, 60))
-                with self.subTest(ascii=ascii_mode, row=name), patch("letee.sidebar._ascii", return_value=ascii_mode):
+                with self.subTest(ascii=ascii_mode, row=name), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                     _draw(screen, kwargs.pop("entries"), 0, "", "", agent_entries=agents, **kwargs)
                 self.assertEqual(row_text(screen, 9), expected)
 
@@ -7259,14 +7259,14 @@ class SidebarDrawTest(OperationTestCase):
     def test_name_input_footer_has_ascii_fallback(self):
         for ascii_mode, enter in ((False, "↵"), (True, "Enter")):
             screen = FakeScreen(size=(7, 60))
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 _draw(screen, [], 0, "ignored", "", name_input=True, adding=True)
             self.assertEqual(row_text(screen, 6), f"{enter} open/create  Esc back")
             self.assertEqual(row_text(screen, 5), "")
 
     def test_footer_keys_use_title_style_labels_use_footer_style_and_dim(self):
         screen = FakeScreen(size=(7, 60))
-        with patch.dict("letee.sidebar._COLOR", {"title": 123, "footer": 77}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"title": 123, "footer": 77}, clear=True):
             _draw(screen, [], 0, "", "", dimmed=True)
         footer = {call[3]: call[5] for call in screen.calls if call[0] == "addnstr" and call[1] == 6}
         self.assertEqual(footer["↵"], _fade(123))
@@ -7274,7 +7274,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_footer_monochrome_fallback_is_bold_reverse_video(self):
         screen = FakeScreen(size=(7, 60))
-        with patch.dict("letee.sidebar._COLOR", {}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {}, clear=True):
             _draw(screen, [], 0, "", "")
         footer = [call for call in screen.calls if call[0] == "addnstr" and call[1] >= 5]
         self.assertTrue(all(call[5] & curses.A_BOLD and call[5] & curses.A_REVERSE for call in footer))
@@ -7297,7 +7297,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_read_key_places_confirmation_below_filter_and_truncates_safely(self):
         screen = FakeScreen(size=(6, 12))
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             _read_key(screen, "kill session-with-a-long-name? y/N", name_input=True)
 
         prompt = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 2 and call[3].strip())
@@ -7333,7 +7333,7 @@ class SidebarDrawTest(OperationTestCase):
         target = Target("local", "work")
         entries = [Entry("work", "session", target, host="localhost", tracked=True, shortcut_slot=1)]
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             _draw(screen, entries, 0, "", "", add_button_selected=True)
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
@@ -7344,7 +7344,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_inactive_sidebar_hides_add_button_pointer(self):
         screen = FakeScreen(size=(7, 40))
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             _draw(screen, [], 0, "", "", add_button_selected=True, pane_active=False)
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
@@ -7354,16 +7354,16 @@ class SidebarDrawTest(OperationTestCase):
     def test_title_uses_font_independent_collapse_arrow_with_ascii_fallback(self):
         screen = FakeScreen(size=(5, 40))
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             _draw(screen, [], 0, "ok", "")
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertTrue(title[3].startswith(" « letee"))
+        self.assertTrue(title[3].startswith(" « mux15"))
 
         screen = FakeScreen(size=(5, 40))
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             _draw(screen, [], 0, "ok", "")
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertTrue(title[3].startswith(" << letee"))
+        self.assertTrue(title[3].startswith(" << mux15"))
 
     def test_draw_erases_without_forcing_full_repaint(self):
         screen = FakeScreen(size=(5, 40))
@@ -7394,7 +7394,7 @@ class SidebarDrawTest(OperationTestCase):
         _draw(screen, entries, 1, "ok", "")
 
         title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("letee", title_text)
+        self.assertIn("mux15", title_text)
         self.assertIn("＋ add", title_text)
         self.assertNotIn("2 sessions", title_text)
 
@@ -7404,14 +7404,14 @@ class SidebarDrawTest(OperationTestCase):
 
         _draw(screen, entries, 0, "ok", "")
         normal_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("letee", normal_text)
+        self.assertIn("mux15", normal_text)
         self.assertIn("＋ add", normal_text)
         self.assertNotIn("1 session", normal_text)
 
         screen = FakeScreen(size=(6, 40))
         _draw(screen, entries, 0, "filtering", "work", name_input=True, adding=True)
         add_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("letee", add_text)
+        self.assertIn("mux15", add_text)
         self.assertNotIn("1 match", add_text)
         self.assertEqual(row_text(screen, 1), "Name: work")
 
@@ -7473,7 +7473,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_title_uses_configured_style_and_dims_inactive_pane(self):
         screen = FakeScreen(size=(5, 20))
 
-        with patch.dict("letee.sidebar._COLOR", {"title": 123}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"title": 123}, clear=True):
             _draw(screen, [], 0, "ok", "", dimmed=True)
 
         title_calls = [call for call in screen.calls if call[0] == "addnstr" and call[1] == 0]
@@ -7484,7 +7484,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_title_monochrome_fallback_is_bold_reverse_video(self):
         screen = FakeScreen(size=(5, 20))
 
-        with patch.dict("letee.sidebar._COLOR", {}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {}, clear=True):
             _draw(screen, [], 0, "ok", "")
 
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
@@ -7506,7 +7506,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(8, 40))
         target = Target("ssh", "work", "dev")
 
-        with patch.dict("letee.sidebar._COLOR", {"danger": 5 << 8}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"danger": 5 << 8}, clear=True):
             _draw(screen, [Entry("work", "session", target)], 0, "", "", bell_targets={target})
 
         self.assertTrue(any(call[0] == "addnstr" and call[3].endswith("work !") for call in screen.calls))
@@ -7532,12 +7532,12 @@ class SidebarDrawTest(OperationTestCase):
             screen = FakeScreen(keys, size=(10, 40))
             with (
                 self.subTest(keys=keys),
-                patch("letee.sidebar.curses.curs_set"),
-                patch("letee.sidebar._init_colors"),
-                patch("letee.sidebar._entries", return_value=[]),
-                patch("letee.sidebar._bell_targets", return_value=set()),
-                patch("letee.cockpit.current_target", return_value=None),
-                patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+                patch("mux15.sidebar.curses.curs_set"),
+                patch("mux15.sidebar._init_colors"),
+                patch("mux15.sidebar._entries", return_value=[]),
+                patch("mux15.sidebar._bell_targets", return_value=set()),
+                patch("mux15.cockpit.current_target", return_value=None),
+                patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
             ):
                 run(screen)
 
@@ -7548,12 +7548,12 @@ class SidebarDrawTest(OperationTestCase):
             with self.subTest(key=chr(key)):
                 screen = FakeScreen([key, STOP], size=(10, 40))
                 with (
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar._entries", return_value=[]),
-                    patch("letee.sidebar._bell_targets", return_value=set()),
-                    patch("letee.cockpit.current_target", return_value=None),
-                    patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._entries", return_value=[]),
+                    patch("mux15.sidebar._bell_targets", return_value=set()),
+                    patch("mux15.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
                     patch.object(sidebar, "_transition", wraps=sidebar._transition) as transition,
                 ):
                     run(screen)
@@ -7567,12 +7567,12 @@ class SidebarDrawTest(OperationTestCase):
             with self.subTest(key=key):
                 screen = FakeScreen([curses.KEY_F7, key, STOP], size=(10, 40))
                 with (
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar._entries", return_value=[]),
-                    patch("letee.sidebar._bell_targets", return_value=set()),
-                    patch("letee.cockpit.current_target", return_value=None),
-                    patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._entries", return_value=[]),
+                    patch("mux15.sidebar._bell_targets", return_value=set()),
+                    patch("mux15.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
                 ):
                     run(screen)
 
@@ -7583,12 +7583,12 @@ class SidebarDrawTest(OperationTestCase):
             with self.subTest(key=key):
                 screen = FakeScreen([curses.KEY_F7, key, STOP], size=(10, 40))
                 with (
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar._entries", return_value=[]),
-                    patch("letee.sidebar._bell_targets", return_value=set()),
-                    patch("letee.cockpit.current_target", return_value=None),
-                    patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._entries", return_value=[]),
+                    patch("mux15.sidebar._bell_targets", return_value=set()),
+                    patch("mux15.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
                 ):
                     run(screen)
 
@@ -7598,12 +7598,12 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F11, STOP], size=(10, 40))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
 
@@ -7613,17 +7613,17 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F11, curses.KEY_UP, STOP])
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._available_locations", return_value=[("localhost", "")]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
             patch(
-                "letee.sidebar._search_entries",
+                "mux15.sidebar._search_entries",
                 return_value=[Entry("work", "session", Target("local", "work"))],
             ),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
 
@@ -7635,17 +7635,17 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F11, curses.KEY_ENTER, curses.KEY_UP, curses.KEY_DOWN, STOP])
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._available_locations", return_value=[("localhost", "")]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
             patch(
-                "letee.sidebar._search_entries",
+                "mux15.sidebar._search_entries",
                 return_value=[Entry("work", "session", Target("local", "work"))],
             ),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
 
@@ -7658,17 +7658,17 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F11, curses.KEY_UP, curses.KEY_ENTER, STOP])
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._available_locations", return_value=[("localhost", "")]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
             patch(
-                "letee.sidebar._search_entries",
+                "mux15.sidebar._search_entries",
                 return_value=[Entry("work", "session", Target("local", "work"))],
             ),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", return_value=(2, None)),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", return_value=(2, None)),
             patch.object(sidebar, "_add_back", wraps=sidebar._add_back) as add_back,
         ):
             run(screen)
@@ -7683,11 +7683,11 @@ class SidebarDrawTest(OperationTestCase):
         poller.tick.return_value = False
 
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.cockpit.current_target", return_value=None) as current_target,
-            patch("letee.sidebar._pane_active", return_value=True) as pane_active,
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.cockpit.current_target", return_value=None) as current_target,
+            patch("mux15.sidebar._pane_active", return_value=True) as pane_active,
         ):
             run(screen)
 
@@ -7705,21 +7705,21 @@ class SidebarDrawTest(OperationTestCase):
         )
         poller.tick.return_value = False
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[old]),
-            patch("letee.cockpit.current_target", return_value=old),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._mouse_mask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.sessions.rename", return_value=renamed) as rename,
-            patch("letee.sidebar.cockpit.rename_target"),
-            patch("letee.config.save_sessions"),
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[old]),
+            patch("mux15.cockpit.current_target", return_value=old),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._mouse_mask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.sessions.rename", return_value=renamed) as rename,
+            patch("mux15.sidebar.cockpit.rename_target"),
+            patch("mux15.config.save_sessions"),
         ):
             run(screen)
 
         rename.assert_called_once_with(old, "new")
-        self.assertTrue(any(call[0] == "addnstr" and "letee / Rename" in call[3] for call in screen.calls))
+        self.assertTrue(any(call[0] == "addnstr" and "mux15 / Rename" in call[3] for call in screen.calls))
         self.assertTrue(any(call[0] == "addnstr" and "new" in call[3] for call in screen.calls))
 
     def test_e_rejects_absent_local_and_remote_sessions_with_matching_prefix(self):
@@ -7737,16 +7737,16 @@ class SidebarDrawTest(OperationTestCase):
                 )
                 poller.tick.return_value = False
                 with (
-                    patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-                    patch("letee.sidebar.load_hosts", return_value=["dev"]),
-                    patch("letee.config.load_sessions", return_value=[target]),
-                    patch("letee.cockpit.current_target", return_value=None),
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar._mouse_mask"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar.sessions.rename") as rename,
-                    patch("letee.sidebar._start_rename", wraps=sidebar._start_rename) as start_rename,
-                    patch("letee.sidebar.cockpit.switch"),
+                    patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+                    patch("mux15.sidebar.load_hosts", return_value=["dev"]),
+                    patch("mux15.config.load_sessions", return_value=[target]),
+                    patch("mux15.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._mouse_mask"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar.sessions.rename") as rename,
+                    patch("mux15.sidebar._start_rename", wraps=sidebar._start_rename) as start_rename,
+                    patch("mux15.sidebar.cockpit.switch"),
                 ):
                     run(screen)
 
@@ -7760,10 +7760,10 @@ class SidebarDrawTest(OperationTestCase):
     def test_queued_input_is_handled_before_automatic_session_actions(self):
         screen = FakeScreen([STOP])
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._sync_active_session") as sync_active_session,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._sync_active_session") as sync_active_session,
         ):
             run(screen)
 
@@ -7789,16 +7789,16 @@ class SidebarDrawTest(OperationTestCase):
                 poller.tick.return_value = False
                 screen = FakeScreen([-1, STOP], size=(10, 40))
                 with (
-                    patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-                    patch("letee.sidebar.DiscoveryPoller"),
-                    patch("letee.sidebar.load_hosts", return_value=[]),
-                    patch("letee.config.load_sessions", return_value=[renamed]),
-                    patch("letee.cockpit.current_target", return_value=renamed),
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar._mouse_mask"),
-                    patch("letee.sidebar._draw", return_value=(2, None)),
-                    patch("letee.sidebar._sync_active_session") as sync_active_session,
+                    patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+                    patch("mux15.sidebar.DiscoveryPoller"),
+                    patch("mux15.sidebar.load_hosts", return_value=[]),
+                    patch("mux15.config.load_sessions", return_value=[renamed]),
+                    patch("mux15.cockpit.current_target", return_value=renamed),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._mouse_mask"),
+                    patch("mux15.sidebar._draw", return_value=(2, None)),
+                    patch("mux15.sidebar._sync_active_session") as sync_active_session,
                 ):
                     run(screen)
 
@@ -7809,11 +7809,11 @@ class SidebarDrawTest(OperationTestCase):
         calls = []
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", side_effect=lambda *args: calls.append(args) or [Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", side_effect=lambda *args: calls.append(args) or [Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             run(screen)
 
@@ -7830,15 +7830,15 @@ class SidebarDrawTest(OperationTestCase):
         poller.tick.return_value = False
         screen = FakeScreen([-1, -1, STOP], size=(10, 40))
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[pane.target]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.sidebar.cockpit.current_agent", return_value="id"),
-            patch("letee.sidebar.time.monotonic", side_effect=[100, 100.1]),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[pane.target]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.sidebar.cockpit.current_agent", return_value="id"),
+            patch("mux15.sidebar.time.monotonic", side_effect=[100, 100.1]),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
 
@@ -7852,12 +7852,12 @@ class SidebarDrawTest(OperationTestCase):
         poller.tick.return_value = False
         screen = FakeScreen([-1, -1, -1, -1, STOP], size=(10, 40))
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"), patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[pane.target]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.time.monotonic", side_effect=[0, 0.05, 0.1]),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"), patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[pane.target]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.time.monotonic", side_effect=[0, 0.05, 0.1]),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
         self.assertEqual(draw.call_count, 2)
@@ -7866,12 +7866,12 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([-1, -1, STOP])
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", return_value=(2, None)) as draw,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
         ):
             run(screen)
 
@@ -7884,12 +7884,12 @@ class SidebarDrawTest(OperationTestCase):
         poller.tick.return_value = False
 
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.time.monotonic", side_effect=[0, 0.1, 0.49, 0.5]),
-            patch("letee.sidebar.cockpit.bell_target", return_value=None) as bell_target,
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.time.monotonic", side_effect=[0, 0.1, 0.49, 0.5]),
+            patch("mux15.sidebar.cockpit.bell_target", return_value=None) as bell_target,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             run(screen)
 
@@ -7901,13 +7901,13 @@ class SidebarDrawTest(OperationTestCase):
         target = Target("local", "work")
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.beep") as beep,
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", target)]),
-            patch("letee.sidebar._bell_targets", return_value={target}),
-            patch("letee.cockpit.current_target", return_value=Target("local", "shell")),
-            patch("letee.sidebar.cockpit.show_unavailable"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.beep") as beep,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", target)]),
+            patch("mux15.sidebar._bell_targets", return_value={target}),
+            patch("mux15.cockpit.current_target", return_value=Target("local", "shell")),
+            patch("mux15.sidebar.cockpit.show_unavailable"),
         ):
             run(screen)
 
@@ -7919,13 +7919,13 @@ class SidebarDrawTest(OperationTestCase):
         current = Target("local", "b")
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.beep") as beep,
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("a", "session", ringing)]),
-            patch("letee.sidebar._bell_targets", return_value={ringing}),
-            patch("letee.cockpit.current_target", side_effect=[ringing, ringing, current]),
-            patch("letee.sidebar.cockpit.show_unavailable"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.beep") as beep,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("a", "session", ringing)]),
+            patch("mux15.sidebar._bell_targets", return_value={ringing}),
+            patch("mux15.cockpit.current_target", side_effect=[ringing, ringing, current]),
+            patch("mux15.sidebar.cockpit.show_unavailable"),
         ):
             run(screen)
 
@@ -7948,21 +7948,21 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(20, 30))
 
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 0, 9, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 9, 0, curses.BUTTON1_RELEASED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -7979,23 +7979,23 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 0, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 1, 2, 0, curses.REPORT_MOUSE_POSITION),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=[Entry("one", "session", target, tracked=True)]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=[Entry("one", "session", target, tracked=True)]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8013,16 +8013,16 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON1_PRESSED)),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON1_PRESSED)),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8050,12 +8050,12 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[first, second]),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[first, second]),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
         ):
             run(screen)
 
@@ -8087,12 +8087,12 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
         ):
             run(screen)
 
@@ -8142,13 +8142,13 @@ class SidebarDrawTest(OperationTestCase):
         runner.poll.side_effect = [None] * 5 + [result]
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.EffectRunner", return_value=runner),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.EffectRunner", return_value=runner),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
             patch(
-                "letee.sidebar._draw",
+                "mux15.sidebar._draw",
                 side_effect=lambda *args, **kwargs: active_agents.append(args[16]) or (2, None),
             ),
         ):
@@ -8161,11 +8161,11 @@ class SidebarDrawTest(OperationTestCase):
         first, second = Target("local", "one"), Target("local", "two")
         for key, expected in ((ord("r"), [second]), (ord("J"), [second, first])):
             with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
-                with patch.dict(os.environ, {"LETEE_CONFIG_DIR": directory}):
+                with patch.dict(os.environ, {"MUX15_CONFIG_DIR": directory}):
                     config.save_sessions([first, second])
                     holder = subprocess.Popen(
                         [os.sys.executable, "-c",
-                         "from letee import config; import sys\n"
+                         "from mux15 import config; import sys\n"
                          "with config.sessions_lock():\n"
                          " print('locked', flush=True)\n"
                          " sys.stdin.readline()\n"],
@@ -8260,15 +8260,15 @@ class SidebarDrawTest(OperationTestCase):
             with self.subTest(column=column):
                 screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(12, 30))
                 with (
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar.curses.getmouse", return_value=(0, column, 2, 0, curses.BUTTON1_PRESSED)),
-                    patch("letee.sidebar._mouse_mask") as mouse_mask,
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.config.load_sessions", return_value=[target]),
-                    patch("letee.sidebar._entries", return_value=[entry]),
-                    patch("letee.sidebar._agent_entries", return_value=[]),
-                    patch("letee.sidebar._bell_targets", return_value=set()),
-                    patch("letee.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar.curses.getmouse", return_value=(0, column, 2, 0, curses.BUTTON1_PRESSED)),
+                    patch("mux15.sidebar._mouse_mask") as mouse_mask,
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.config.load_sessions", return_value=[target]),
+                    patch("mux15.sidebar._entries", return_value=[entry]),
+                    patch("mux15.sidebar._agent_entries", return_value=[]),
+                    patch("mux15.sidebar._bell_targets", return_value=set()),
+                    patch("mux15.cockpit.current_target", return_value=None),
                 ):
                     run(screen)
 
@@ -8284,24 +8284,24 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 28, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 3, 0, curses.REPORT_MOUSE_POSITION),
                     (0, 0, 3, 0, curses.BUTTON1_PRESSED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[first, second]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.config.save_sessions") as save_sessions,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[first, second]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.config.save_sessions") as save_sessions,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8334,26 +8334,26 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 28, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 6, 0, curses.REPORT_MOUSE_POSITION),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[entry.target for entry in entries]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[entry.target for entry in entries]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
             # Include the initial local discovery sample's timestamp.
-            patch("letee.sidebar.time.monotonic", side_effect=[0, 0, 0.1, 1.0, 1.1]),
+            patch("mux15.sidebar.time.monotonic", side_effect=[0, 0, 0.1, 1.0, 1.1]),
         ):
             run(screen)
 
@@ -8372,22 +8372,22 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 28, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 5, 0, curses.BUTTON5_PRESSED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[entry.target for entry in entries]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[entry.target for entry in entries]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
         ):
             run(screen)
 
@@ -8403,18 +8403,18 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.getmouse", side_effect=[
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.getmouse", side_effect=[
                 (0, 28, 3, 0, curses.BUTTON1_PRESSED),
                 (0, 0, 2, 0, curses.BUTTON1_PRESSED),
             ]),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[first, second]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.config.save_sessions") as save_sessions,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[first, second]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.config.save_sessions") as save_sessions,
         ):
             run(screen)
 
@@ -8426,18 +8426,18 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.getmouse", side_effect=[
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.getmouse", side_effect=[
                 (0, 28, 2, 0, curses.BUTTON1_PRESSED),
                 (0, 0, 1, 0, curses.BUTTON1_PRESSED),
             ]),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=[entry]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.config.save_sessions") as save_sessions,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=[entry]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.config.save_sessions") as save_sessions,
         ):
             run(screen)
 
@@ -8449,19 +8449,19 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.getmouse", side_effect=[
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.getmouse", side_effect=[
                 (0, 28, 2, 0, curses.BUTTON1_PRESSED),
                 (0, 28, 2, 0, curses.BUTTON1_PRESSED),
             ]),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=[entry]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.config.save_sessions") as save_sessions,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=[entry]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.config.save_sessions") as save_sessions,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8474,16 +8474,16 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, 27, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 28, 2, 0, curses.BUTTON1_PRESSED)),
-            patch("letee.sidebar._mouse_mask") as mouse_mask,
-            patch("letee.sidebar._mouse_cleanup"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=[entry]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 28, 2, 0, curses.BUTTON1_PRESSED)),
+            patch("mux15.sidebar._mouse_mask") as mouse_mask,
+            patch("mux15.sidebar._mouse_cleanup"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=[entry]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             run(screen)
 
@@ -8495,29 +8495,29 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 0, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 2, 0, curses.BUTTON1_RELEASED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
         _assert_deferred_switch(self, switch, target)
         self.assertEqual(
             switch.call_args.args[1](),
-            "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s one",
+            "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s one",
         )
 
     def test_press_release_selects_and_switches_untracked_session(self):
@@ -8526,46 +8526,46 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 0, 2, 0, curses.BUTTON1_PRESSED),
                     (0, 0, 2, 0, curses.BUTTON1_RELEASED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
         _assert_deferred_switch(self, switch, target)
         self.assertEqual(
             switch.call_args.args[1](),
-            "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s one",
+            "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s one",
         )
 
     def test_press_release_opens_add_button(self):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 29, 0, 0, curses.BUTTON1_PRESSED),
                     (0, 29, 0, 0, curses.BUTTON1_RELEASED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._available_locations", return_value=[("localhost", "")]),
-            patch("letee.sidebar.curses.curs_set") as curs_set,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
+            patch("mux15.sidebar.curses.curs_set") as curs_set,
         ):
             run(screen)
 
@@ -8583,15 +8583,15 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 4, 0, curses.BUTTON1_CLICKED)),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 4, 0, curses.BUTTON1_CLICKED)),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8599,7 +8599,7 @@ class SidebarDrawTest(OperationTestCase):
         _assert_deferred_switch(self, switch, target)
         self.assertEqual(
             switch.call_args.args[1](),
-            "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s two",
+            "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s two",
         )
 
     def test_right_click_press_opens_menu_without_switching(self):
@@ -8612,21 +8612,21 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(12, 30))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask") as mousemask,
-            patch("letee.sidebar._mouse_cleanup") as mouse_cleanup,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask") as mousemask,
+            patch("mux15.sidebar._mouse_cleanup") as mouse_cleanup,
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 return_value=(0, 7, 3, 0, curses.REPORT_MOUSE_POSITION | curses.BUTTON3_PRESSED),
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[first, second]),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=first),
-            patch("letee.sidebar.cockpit.show_session_menu") as show_menu,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[first, second]),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=first),
+            patch("mux15.sidebar.cockpit.show_session_menu") as show_menu,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8662,21 +8662,21 @@ class SidebarDrawTest(OperationTestCase):
             return real_draw(*args, **kwargs)
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask") as mousemask,
-            patch("letee.sidebar._mouse_cleanup") as mouse_cleanup,
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask") as mousemask,
+            patch("mux15.sidebar._mouse_cleanup") as mouse_cleanup,
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 return_value=(0, 7, 10, 0, curses.REPORT_MOUSE_POSITION | curses.BUTTON3_PRESSED),
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.show_agent_menu") as show_menu,
-            patch("letee.sidebar.cockpit.switch") as switch,
-            patch("letee.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.show_agent_menu") as show_menu,
+            patch("mux15.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
         ):
             run(screen)
 
@@ -8709,23 +8709,23 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(24, 30))
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._mouse_cleanup"),
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._mouse_cleanup"),
             patch(
-                "letee.sidebar.curses.getmouse",
+                "mux15.sidebar.curses.getmouse",
                 side_effect=[
                     (0, 7, 14, 0, curses.BUTTON3_PRESSED),
                     (0, 7, 22, 0, curses.BUTTON3_PRESSED),
                 ],
             ),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.show_agent_menu") as show_menu,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.show_agent_menu") as show_menu,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8755,17 +8755,17 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(20, 30))
 
         with (
-            patch("letee.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._mouse_cleanup"),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, -1, 17, 0, curses.BUTTON3_PRESSED)),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar.cockpit.show_agent_menu") as show_menu,
-            patch("letee.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._mouse_cleanup"),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, -1, 17, 0, curses.BUTTON3_PRESSED)),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.cockpit.show_agent_menu") as show_menu,
+            patch("mux15.sidebar.cockpit.switch") as switch,
         ):
             run(screen)
 
@@ -8817,16 +8817,16 @@ class SidebarDrawTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 0, 0, curses.BUTTON4_PRESSED)),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.cockpit.switch") as switch,
-            patch("letee.sidebar.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 0, 0, curses.BUTTON4_PRESSED)),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.cockpit.switch") as switch,
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
         ):
             run(screen)
             # Selection stays at index 2 ("two") after wheel, Enter switches to "two".
@@ -8839,13 +8839,13 @@ class SidebarDrawTest(OperationTestCase):
     def test_malformed_mouse_event_is_ignored(self):
         screen = FakeScreen([curses.KEY_MOUSE, STOP])
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar.curses.getmouse", side_effect=[(0, 0, None, 0, None), curses.error()]),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar.curses.getmouse", side_effect=[(0, 0, None, 0, None), curses.error()]),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             run(screen)
 
@@ -8857,12 +8857,12 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([STOP])
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=active),
-            patch("letee.sidebar._draw", side_effect=lambda _, __, index, *args, **kwargs: selected.append(index) or (2, None)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=active),
+            patch("mux15.sidebar._draw", side_effect=lambda _, __, index, *args, **kwargs: selected.append(index) or (2, None)),
         ):
             run(screen)
 
@@ -8884,9 +8884,9 @@ class SidebarDrawTest(OperationTestCase):
 
 
     def test_section_divider_fills_width_and_has_ascii_fallback(self):
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             unicode_line = _entry_lines(Entry("✱ STARRED", "section"), False, set(), None, 20)[0]
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             ascii_line = _entry_lines(Entry("* STARRED", "section"), False, set(), None, 20)[0]
 
         self.assertEqual(unicode_line, "✱ STARRED " + "─" * 10)
@@ -8894,7 +8894,7 @@ class SidebarDrawTest(OperationTestCase):
         self.assertTrue(ascii_line.isascii())
 
     def test_section_divider_truncates_safely_at_narrow_width(self):
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(Entry("ALL SESSIONS", "section"), False, set(), None, 5), ["ALL …"])
 
     def test_sections_are_non_selectable_and_mouse_ignores_them(self):
@@ -8910,7 +8910,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_section_attr_uses_mint_bold_and_inactive_dim(self):
         entry = Entry("STARRED", "section")
-        with patch.dict("letee.sidebar._COLOR", {"section": 123 | curses.A_BOLD}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"section": 123 | curses.A_BOLD}, clear=True):
             active = _entry_attr(entry, False)
             inactive = _entry_attr(entry, False, True)
 
@@ -8918,7 +8918,7 @@ class SidebarDrawTest(OperationTestCase):
         self.assertEqual(inactive, active | curses.A_DIM)
 
     def test_section_attr_monochrome_fallback_is_bold(self):
-        with patch.dict("letee.sidebar._COLOR", {}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {}, clear=True):
             self.assertEqual(_entry_attr(Entry("STARRED", "section"), False), curses.A_BOLD)
 
 
@@ -8930,9 +8930,9 @@ class SidebarDrawTest(OperationTestCase):
     def test_add_titles_name_mode_and_filter_query(self):
         for query, name_input, adding, creation_host, expected in (
             ("", False, False, None, "＋ add"),
-            ("", False, True, None, "letee / Add session"),
-            ("work", True, True, None, "letee / Add session"),
-            ("work", True, True, "dev", "letee / Add session · dev"),
+            ("", False, True, None, "mux15 / Add session"),
+            ("work", True, True, None, "mux15 / Add session"),
+            ("work", True, True, "dev", "mux15 / Add session · dev"),
         ):
             screen = FakeScreen(size=(5, 50))
             _draw(
@@ -8951,7 +8951,7 @@ class SidebarDrawTest(OperationTestCase):
         _draw(screen, entries, 0, "ok", "")
 
         title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("letee", title_text)
+        self.assertIn("mux15", title_text)
 
     def test_numbered_tracked_has_no_slot_in_entry_lines_in_unicode_and_ascii(self):
         entry = Entry(
@@ -8960,7 +8960,7 @@ class SidebarDrawTest(OperationTestCase):
         )
 
         for ascii_mode, expected in ((False, "work"), (True, "work")):
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 line = _entry_lines(entry, False, set(), None, 30)[0]
             self.assertEqual(line, expected)
             self.assertNotIn("✱", line)
@@ -8972,7 +8972,7 @@ class SidebarDrawTest(OperationTestCase):
         other = Entry("other", "session", Target("local", "other"))
         screen = FakeScreen(size=(7, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"slot": 456, "local": 123}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"slot": 456, "local": 123}, clear=True):
             sidebar._draw_entries(
                 screen, [other, tracked], 0, 5, 30, set(), None, dimmed=False, top=1,
             )
@@ -8989,7 +8989,7 @@ class SidebarDrawTest(OperationTestCase):
         remote = Entry("auth", "session", Target("ssh", "auth", "dev"), host="dev", tracked=True)
 
         self.assertEqual(local.host, "localhost")
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             # Local sessions need no host tag; remote ones right-align it on the same row.
             self.assertEqual(_entry_lines(local, True, set(), None, 30), ["dashboard"])
             self.assertEqual(_entry_lines(remote, False, set(), None, 30), ["    auth" + " " * 18 + "@dev"])
@@ -9000,7 +9000,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_tracked_lines_truncate_session_and_metadata_and_keep_bell(self):
         entry = Entry("s" * 64, "session", Target("ssh", "s" * 64, "host"), host="h" * 64, tracked=True)
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             lines = _entry_lines(entry, False, {entry.target}, None, 20)
 
         # Too narrow for both: the name keeps the room and the host tag is dropped.
@@ -9016,7 +9016,7 @@ class SidebarDrawTest(OperationTestCase):
             entry = Entry("auth", "session", target, host="dev", tracked=True,
                           unavailable_favorite=unavailable, status="offline" if unavailable else None)
             screen = FakeScreen(size=(6, 30))
-            with self.subTest(unavailable=unavailable), patch.dict("letee.sidebar._COLOR", palette, clear=True):
+            with self.subTest(unavailable=unavailable), patch.dict("mux15.sidebar._COLOR", palette, clear=True):
                 sidebar._draw_entries(screen, [entry], 0, 5, 30, set(), None)
             tag_calls = [call for call in screen.calls if call[0] == "addnstr" and call[3] == "@dev"]
             self.assertEqual([call[5] for call in tag_calls], [palette["remote"]] if accented else [])
@@ -9026,7 +9026,7 @@ class SidebarDrawTest(OperationTestCase):
         unavailable = replace(available, unavailable_favorite=True, status="offline")
         self.assertEqual(sidebar._entry_height(available), 1)
         self.assertEqual(sidebar._entry_height(unavailable), 2)
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             self.assertEqual(_entry_lines(unavailable, False, set(), None, 30)[1], "  └─ offline")
 
     def test_ascii_tracked_metadata_and_ellipsis_are_ascii_only(self):
@@ -9035,7 +9035,7 @@ class SidebarDrawTest(OperationTestCase):
             host="long-host", tracked=True, unavailable_favorite=True, status="reconnecting…",
         )
 
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             lines = _entry_lines(entry, True, set(), None, 24)
 
         self.assertTrue(lines[0].isascii())
@@ -9052,7 +9052,7 @@ class SidebarDrawTest(OperationTestCase):
         ]
         screen = FakeScreen(size=(7, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"active": 123}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123}, clear=True):
             _draw(screen, entries, 0, "ok", "", current_target=target)
 
         rows = [call for call in screen.calls if call[0] == "addnstr" and call[3].strip().endswith("work")]
@@ -9064,7 +9064,7 @@ class SidebarDrawTest(OperationTestCase):
                       unavailable_favorite=True, status="offline")
         screen = FakeScreen(size=(6, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"active": 123}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123}, clear=True):
             _draw(screen, [entry], 0, "ok", "", current_target=target)
 
         rows = [call for call in screen.calls if call[0] == "addnstr" and call[1] in (2, 3)]
@@ -9087,7 +9087,7 @@ class SidebarDrawTest(OperationTestCase):
         entry = Entry("work", "session", target, host="laptop", tracked=True)
         for ascii_mode, pointer in ((False, "›   work"), (True, ">   work")):
             screen = FakeScreen(size=(7, 30))
-            with self.subTest(ascii=ascii_mode), patch("letee.sidebar._ascii", return_value=ascii_mode):
+            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 _draw(screen, [entry], 0, "ok", "")
             rendered = [call[3].rstrip() for call in screen.calls if call[0] == "addnstr"]
             self.assertIn(pointer, rendered)
@@ -9101,15 +9101,15 @@ class SidebarDrawTest(OperationTestCase):
         selections = []
 
         with (
-            patch("letee.config.load_sessions", return_value=[first, second]),
-            patch("letee.config.save_sessions") as save,
-            patch("letee.discovery.local_snapshot", return_value=source("local", ("first", "second"))),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=lambda _, entries, index, *args, **kwargs: selections.append(entries[index]) or (2, None)),
+            patch("mux15.config.load_sessions", return_value=[first, second]),
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.discovery.local_snapshot", return_value=source("local", ("first", "second"))),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=lambda _, entries, index, *args, **kwargs: selections.append(entries[index]) or (2, None)),
         ):
             run(screen)
 
@@ -9121,12 +9121,12 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_ENTER, ord("r"), ord("x"), STOP], size=(8, 60))
 
         with (
-            patch("letee.discovery.local_snapshot", return_value=source("local")),
-            patch("letee.config.load_sessions", return_value=[]),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.sessions.kill") as kill,
+            patch("mux15.discovery.local_snapshot", return_value=source("local")),
+            patch("mux15.config.load_sessions", return_value=[]),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.sessions.kill") as kill,
         ):
             run(screen)
 
@@ -9140,12 +9140,12 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F11, ord("x"), STOP], size=(8, 60))
 
         with (
-            patch("letee.discovery.local_snapshot", return_value=source("local")),
-            patch("letee.config.load_sessions", return_value=[]),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.sessions.kill") as kill,
+            patch("mux15.discovery.local_snapshot", return_value=source("local")),
+            patch("mux15.config.load_sessions", return_value=[]),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.sessions.kill") as kill,
         ):
             run(screen)
 
@@ -9158,14 +9158,14 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([ord("x"), STOP], size=(8, 60))
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar.load_sidebar_keybindings", return_value=custom),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", target, unavailable_favorite=True, tracked=True)]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar.load_sidebar_keybindings", return_value=custom),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", target, unavailable_favorite=True, tracked=True)]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             run(screen)
 
@@ -9179,14 +9179,14 @@ class SidebarDrawTest(OperationTestCase):
         target = Target("local", "work")
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar._entries", return_value=[Entry("work", "session", target, tracked=True)]),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=target),
-            patch("letee.sidebar.sessions.kill") as kill,
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", target, tracked=True)]),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=target),
+            patch("mux15.sidebar.sessions.kill") as kill,
         ):
             run(screen)
 
@@ -9208,16 +9208,16 @@ class SidebarDrawTest(OperationTestCase):
         with (
             patch.object(screen, "getch", side_effect=wait_for_kill),
             patch.object(sidebar, "EffectRunner", return_value=runner),
-            patch("letee.discovery.local_snapshot", return_value=source("local", ("work",))),
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=target),
-            patch("letee.sidebar.cockpit.set_expected_right_pane_death") as expected_death,
-            patch("letee.sidebar.cockpit.resolve_expected_right_pane_death"),
-            patch("letee.sidebar.sessions.kill", side_effect=SystemExit("kill local:work failed: denied")),
+            patch("mux15.discovery.local_snapshot", return_value=source("local", ("work",))),
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=target),
+            patch("mux15.sidebar.cockpit.set_expected_right_pane_death") as expected_death,
+            patch("mux15.sidebar.cockpit.resolve_expected_right_pane_death"),
+            patch("mux15.sidebar.sessions.kill", side_effect=SystemExit("kill local:work failed: denied")),
         ):
             run(screen)
 
@@ -9231,7 +9231,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_rendered_rows_include_icons(self):
         screen = FakeScreen(size=(9, 30))
 
-        with patch("letee.sidebar._ascii", return_value=False):
+        with patch("mux15.sidebar._ascii", return_value=False):
             _draw(screen, [Entry("work", "session", Target("local", "work")), Entry("chat", "session", Target("ssh", "chat", "dev"), host="dev")], 0, "ok", "")
 
         text = "\n".join(str(call) for call in screen.calls)
@@ -9244,7 +9244,7 @@ class SidebarDrawTest(OperationTestCase):
         entries = [Entry("active", "session", active), Entry("selected", "session", selected)]
         screen = FakeScreen(size=(7, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"active": 123, "local": 45}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": 123, "local": 45}, clear=True):
             _draw(screen, entries, 1, "ok", "", current_target=active)
 
         rows = {call[3].strip(): call for call in screen.calls if call[0] == "addnstr" and "session" not in call[3]}
@@ -9256,7 +9256,7 @@ class SidebarDrawTest(OperationTestCase):
         selected = Target("local", "selected")
         screen = FakeScreen(size=(7, 30))
 
-        with patch.dict("letee.sidebar._COLOR", {"active": curses.A_REVERSE, "local": 45}, clear=True):
+        with patch.dict("mux15.sidebar._COLOR", {"active": curses.A_REVERSE, "local": 45}, clear=True):
             _draw(
                 screen,
                 [Entry("active", "session", active), Entry("selected", "session", selected)],
@@ -9321,12 +9321,12 @@ class SidebarDrawTest(OperationTestCase):
         poller.tick.return_value = False
 
         with (
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar.load_hosts", return_value=[]),
-            patch("letee.sidebar.cockpit.bell_target", return_value=None),
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar.load_hosts", return_value=[]),
+            patch("mux15.sidebar.cockpit.bell_target", return_value=None),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.cockpit.current_target", return_value=None),
         ):
             with self.assertRaises(KeyboardInterrupt):
                 run(screen)
@@ -9776,15 +9776,15 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
                 screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(8, 30))
                 with (
-                    patch("letee.sidebar.curses.curs_set"),
-                    patch("letee.sidebar.curses.mousemask"),
-                    patch("letee.sidebar._init_colors"),
-                    patch("letee.sidebar._entries", return_value=entries),
-                    patch("letee.sidebar._agent_entries", return_value=[]),
-                    patch("letee.sidebar._bell_targets", return_value=set()),
-                    patch("letee.cockpit.current_target", return_value=None),
-                    patch("letee.sidebar._draw", side_effect=draw_spy),
-                    patch("letee.sidebar.curses.getmouse", return_value=(0, 0, row, 0, curses.BUTTON5_PRESSED)),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar.curses.mousemask"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._entries", return_value=entries),
+                    patch("mux15.sidebar._agent_entries", return_value=[]),
+                    patch("mux15.sidebar._bell_targets", return_value=set()),
+                    patch("mux15.cockpit.current_target", return_value=None),
+                    patch("mux15.sidebar._draw", side_effect=draw_spy),
+                    patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, row, 0, curses.BUTTON5_PRESSED)),
                 ):
                     run(screen)
 
@@ -9802,14 +9802,14 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
         ):
             run(screen)
 
@@ -9831,14 +9831,14 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON5_PRESSED)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON5_PRESSED)),
         ):
             run(screen)
 
@@ -9859,15 +9859,15 @@ class SidebarScrollOffsetTest(OperationTestCase):
             return (1, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", side_effect=mouse_events),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", side_effect=mouse_events),
         ):
             run(screen)
 
@@ -9886,16 +9886,16 @@ class SidebarScrollOffsetTest(OperationTestCase):
             return (1, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar.DiscoveryPoller", return_value=poller),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._agent_entries", return_value=[]),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON5_PRESSED)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._agent_entries", return_value=[]),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON5_PRESSED)),
         ):
             run(screen)
 
@@ -9916,14 +9916,14 @@ class SidebarScrollOffsetTest(OperationTestCase):
             return (2, None)
 
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None) as current_target,
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", side_effect=mouse_events),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None) as current_target,
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", side_effect=mouse_events),
         ):
             run(screen)
 
@@ -9946,14 +9946,14 @@ class SidebarScrollOffsetTest(OperationTestCase):
             STOP,
         ], size=(8, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
         ):
             run(screen)
 
@@ -9976,14 +9976,14 @@ class SidebarScrollOffsetTest(OperationTestCase):
             STOP,
         ], size=(8, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
         ):
             run(screen)
 
@@ -10005,16 +10005,16 @@ class SidebarScrollOffsetTest(OperationTestCase):
             STOP,
         ], size=(8, 30))
         with (
-            patch("letee.sidebar.curses.curs_set"),
-            patch("letee.sidebar.curses.mousemask"),
-            patch("letee.sidebar._init_colors"),
-            patch("letee.sidebar._entries", return_value=entries),
-            patch("letee.sidebar._bell_targets", return_value=set()),
-            patch("letee.cockpit.current_target", return_value=None),
-            patch("letee.sidebar._draw", side_effect=draw_spy),
-            patch("letee.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
-            patch("letee.sidebar.cockpit.switch"),
-            patch("letee.sidebar.sessions.attach_command", return_value="attach"),
+            patch("mux15.sidebar.curses.curs_set"),
+            patch("mux15.sidebar.curses.mousemask"),
+            patch("mux15.sidebar._init_colors"),
+            patch("mux15.sidebar._entries", return_value=entries),
+            patch("mux15.sidebar._bell_targets", return_value=set()),
+            patch("mux15.cockpit.current_target", return_value=None),
+            patch("mux15.sidebar._draw", side_effect=draw_spy),
+            patch("mux15.sidebar.curses.getmouse", return_value=(0, 0, 2, 0, curses.BUTTON4_PRESSED)),
+            patch("mux15.sidebar.cockpit.switch"),
+            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
         ):
             run(screen)
 
@@ -10445,7 +10445,7 @@ class AgentOrderingTest(OperationTestCase):
         _draw(screen, [], 0, "", "", agent_entries=[Entry("", "order"), agent], agent_ordering="priority")
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         self.assertTrue(any("⇅" in line and "Priority" in line and "Session" in line for line in text))
-        with patch("letee.sidebar._ascii", return_value=True):
+        with patch("mux15.sidebar._ascii", return_value=True):
             screen = FakeScreen(size=(10, 40))
             _draw(screen, [], 0, "", "", agent_entries=[Entry("", "order"), agent], agent_ordering="session")
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
@@ -10495,7 +10495,7 @@ class AgentOrderingTest(OperationTestCase):
         )
         before = [e.agent_id for e in _agent_entries(data, [target], "priority", state.agent_alerts, state.agent_transition_at)]
         self.assertEqual(before, ["b", "a"])
-        with patch("letee.sidebar.cockpit.switch"):
+        with patch("mux15.sidebar.cockpit.switch"):
             _execute(Effect("switch_pane", pane_b, message="b"), state, unittest.mock.Mock(), 5)
         self.assertIn((pane_b, "b"), state.agent_alerts)
         self.assertEqual(state.agent_transition_at, {(pane_a, "a"): 10, (pane_b, "b"): 20})
@@ -11367,13 +11367,13 @@ class SidebarDiagnosticsTest(OperationTestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.log_path = Path(self.tempdir.name) / "sidebar.jsonl"
-        self.env = patch.dict(os.environ, {"LETEE_DEBUG_LOG": str(self.log_path)})
+        self.env = patch.dict(os.environ, {"MUX15_DEBUG_LOG": str(self.log_path)})
         self.env.start()
 
     @staticmethod
     def _without_debug_log():
         # Drop only the debug log; clearing os.environ would also drop the test sandbox.
-        return patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "LETEE_DEBUG_LOG"}, clear=True)
+        return patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "MUX15_DEBUG_LOG"}, clear=True)
 
     def tearDown(self):
         sidebar.diagnostics.close()
@@ -11560,15 +11560,15 @@ class SidebarDiagnosticsTest(OperationTestCase):
 
     def test_fallback_handlers_capture_types_without_exception_text(self):
         cases = (
-            ("key_name", "letee.sidebar.curses.keyname", curses.error, lambda: sidebar._key_name(7)),
-            ("tmux_query", "letee.sidebar.cockpit.tmux.out", OSError, lambda: sidebar._tmux_query("show-options")),
-            ("mouse_capability", "letee.sidebar.curses.has_mouse", curses.error, sidebar._mouse_diagnostics),
-            ("terminal_capability", "letee.sidebar.curses.tigetstr", ValueError, sidebar._mouse_diagnostics),
-            ("init_colors", "letee.sidebar.curses.has_colors", curses.error, sidebar._init_colors),
-            ("validate_session_name", "letee.sidebar.validate_session_name", SystemExit, lambda: sidebar._valid_session_name("one")),
-            ("mouse_motion_mode", "letee.sidebar.os.write", OSError, sidebar._mouse_mask),
-            ("mouse_mask", "letee.sidebar.curses.mousemask", curses.error, sidebar._mouse_mask),
-            ("mouse_cleanup", "letee.sidebar.os.write", OSError, sidebar._mouse_cleanup),
+            ("key_name", "mux15.sidebar.curses.keyname", curses.error, lambda: sidebar._key_name(7)),
+            ("tmux_query", "mux15.sidebar.cockpit.tmux.out", OSError, lambda: sidebar._tmux_query("show-options")),
+            ("mouse_capability", "mux15.sidebar.curses.has_mouse", curses.error, sidebar._mouse_diagnostics),
+            ("terminal_capability", "mux15.sidebar.curses.tigetstr", ValueError, sidebar._mouse_diagnostics),
+            ("init_colors", "mux15.sidebar.curses.has_colors", curses.error, sidebar._init_colors),
+            ("validate_session_name", "mux15.sidebar.validate_session_name", SystemExit, lambda: sidebar._valid_session_name("one")),
+            ("mouse_motion_mode", "mux15.sidebar.os.write", OSError, sidebar._mouse_mask),
+            ("mouse_mask", "mux15.sidebar.curses.mousemask", curses.error, sidebar._mouse_mask),
+            ("mouse_cleanup", "mux15.sidebar.os.write", OSError, sidebar._mouse_cleanup),
         )
         for operation, target, error_type, invoke in cases:
             with self.subTest(operation=operation):
@@ -11705,7 +11705,7 @@ class SidebarDiagnosticsTest(OperationTestCase):
         self.assertTrue(all(r["entry_id"] == entries["entry_id"] for r in visible))
 
     def test_background_remote_recovery_reaches_screen_without_input_or_switching_active_local(self):
-        from letee.discovery import _source_result
+        from mux15.discovery import _source_result
 
         active = Target("local", "one")
         offline = _source_result(255, "", "PRIVATE connection failure", kind="ssh", host="dev", request_id="remote-offline")
@@ -12093,7 +12093,7 @@ class SidebarDiagnosticsTest(OperationTestCase):
         records = self.records()
         startup = next(record for record in records if record["event"] == "sidebar_startup")
         self.assertEqual(
-            (startup["letee_version"], startup["screen_height"], startup["screen_width"]),
+            (startup["mux15_version"], startup["screen_height"], startup["screen_width"]),
             (sidebar.__version__, 12, 30),
         )
         self.assertEqual(
@@ -12549,7 +12549,7 @@ class SidebarDiagnosticsTest(OperationTestCase):
 
 class SidebarKeybindingTest(OperationTestCase):
     def _run_with_keys(self, keys, bindings=None):
-        from letee.sidebar import run as sidebar_run
+        from mux15.sidebar import run as sidebar_run
         target_a = Target("local", "a")
         target_b = Target("local", "b")
         data = snapshot(local=("a", "b"))
@@ -12838,7 +12838,7 @@ class AsciiModeTest(OperationTestCase):
         ]
         for index, draw in enumerate(screens):
             screen = FakeScreen(size=(24, 40) if index != 7 else (24, 5))
-            with self.subTest(screen=index), patch("letee.sidebar._ascii", return_value=True):
+            with self.subTest(screen=index), patch("mux15.sidebar._ascii", return_value=True):
                 draw(screen)
                 text = "".join(call[3] for call in screen.calls if call[0] == "addnstr")
                 self.assertTrue(text.isascii(), sorted({char for char in text if not char.isascii()}))

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import unittest
 from unittest.mock import patch
 
-from letee import config, discovery as d
+from mux15 import config, discovery as d
 
 
 def report(state="working", app="codex", pane="%2"):
@@ -58,7 +58,7 @@ class NativeCodexTests(unittest.TestCase):
             self.assertEqual(len(snapshot.panes), 1)
             plugin = d.AgentEntry(snapshot.panes[0], "plugin", "Codex", "working")
             self.assertEqual(d._merge_agents(snapshot.agents, (plugin,)), (plugin,))
-        remote = d._source_result(0, report() + f'\n{d.REMOTE_SEPARATOR}\n{{"_letee_reader_exit":127}}\n', "python missing", kind="ssh", host="host")
+        remote = d._source_result(0, report() + f'\n{d.REMOTE_SEPARATOR}\n{{"_mux15_reader_exit":127}}\n', "python missing", kind="ssh", host="host")
         self.assertEqual(len(remote.agents), 1)
         self.assertEqual(remote.agents[0].pane_target.target.host, "host")
         with patch.object(d.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": report(), "stderr": ""})()), patch.object(d, "_read_local_agents", return_value=()):

@@ -26,7 +26,7 @@ CLEAR = "\033[H\033[2J"
 
 def animation_data(target: Target, title: str) -> tuple[str, list[tuple[int, str, str]]]:
     reset, cyan, dim = "\033[0m", "\033[38;5;81m", "\033[2m"
-    ascii_mode = os.environ.get("LETEE_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
+    ascii_mode = os.environ.get("MUX15_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
     if ascii_mode:
         banner = f"+-- {title} --+"
         underline = f"+{'-' * (len(banner) - 2)}+"
@@ -45,7 +45,7 @@ def animation_data(target: Target, title: str) -> tuple[str, list[tuple[int, str
 def command(target: Target, child_command: str) -> tuple[str, Path]:
     """Stage private SSH argv outside tmux's command-size limit; caller owns cleanup until launch."""
     argv = shlex.split(child_command)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="letee-attachment-", delete=False) as file:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="mux15-attachment-", delete=False) as file:
         path = Path(file.name)
         try:
             json.dump(argv, file)
@@ -53,7 +53,7 @@ def command(target: Target, child_command: str) -> tuple[str, Path]:
         except BaseException:
             path.unlink(missing_ok=True)
             raise
-    return shlex.join((sys.executable, "-m", "letee.attachment", target.format(), "--argv-file", str(path))), path
+    return shlex.join((sys.executable, "-m", "mux15.attachment", target.format(), "--argv-file", str(path))), path
 
 
 def _write(fd: int, data: bytes) -> None:
@@ -75,7 +75,7 @@ def run(target: Target, argv: list[str]) -> int:
     def child_exit(child, status):
         code = os.waitstatus_to_exitcode(status)
         diagnostics.log('attachment_child_exit', child_pid=child, returncode=code,
-                        launch_id=relay.launch if relay else os.environ.get('LETEE_LAUNCH_ID'))
+                        launch_id=relay.launch if relay else os.environ.get('MUX15_LAUNCH_ID'))
         return code if code >= 0 else 128 - code
 
     def cancelled(signum, _frame):
@@ -109,7 +109,7 @@ def run(target: Target, argv: list[str]) -> int:
         tty.setraw(0, termios.TCSANOW)
         resize(None, None)
         os.set_blocking(master, False)
-        if os.environ.get('LETEE_MASTER'):
+        if os.environ.get('MUX15_MASTER'):
             from .warm_relay import Relay
             relay = Relay(target)
         pending = b""
@@ -218,25 +218,25 @@ def main() -> int:
             argv = sys.argv[3:]
         with diagnostics.get_diagnostics().context(
             target=target.format(), pane=os.environ.get('TMUX_PANE'),
-            attachment_id=os.environ.get('LETEE_ATTACHMENT_ID'), launch_id=os.environ.get('LETEE_LAUNCH_ID'),
-            input_id=os.environ.get('LETEE_INPUT_ID'), switch_id=os.environ.get('LETEE_SWITCH_ID'),
+            attachment_id=os.environ.get('MUX15_ATTACHMENT_ID'), launch_id=os.environ.get('MUX15_LAUNCH_ID'),
+            input_id=os.environ.get('MUX15_INPUT_ID'), switch_id=os.environ.get('MUX15_SWITCH_ID'),
         ):
             diagnostics.log("attachment_start")
-            if os.environ.get('LETEE_MASTER'):
+            if os.environ.get('MUX15_MASTER'):
                 from . import sessions
                 try:
-                    argv = sessions.warm_argv(target, argv, os.environ['LETEE_ATTACHMENT_ID'])
+                    argv = sessions.warm_argv(target, argv, os.environ['MUX15_ATTACHMENT_ID'])
                 except ValueError:
                     # Unknown older command shape. No child has started yet.
                     diagnostics.log('attachment_helper_unavailable', reason='command')
-                    os.environ.pop('LETEE_MASTER', None)
+                    os.environ.pop('MUX15_MASTER', None)
                 else:
                     return run(target, argv)
             with clipboard.connection(target, argv) as argv:
                 return run(target, argv)
     except (OSError, ValueError, subprocess.SubprocessError):
         # SSH argv contains a per-connection secret. Never print exception arguments.
-        print("letee: image paste transport failed. Check the local daemon and remote letee installation.", file=sys.stderr)
+        print("mux15: image paste transport failed. Check the local daemon and remote mux15 installation.", file=sys.stderr)
         return 1
 
 

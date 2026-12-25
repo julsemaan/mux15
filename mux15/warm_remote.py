@@ -23,7 +23,7 @@ _ERRORS = (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError)
 
 
 def _root() -> Path:
-    return private_directory(Path(f'/tmp/letee-warm-{os.getuid()}'))
+    return private_directory(Path(f'/tmp/mux15-warm-{os.getuid()}'))
 
 
 def _tmux(base: list[str], *args: str) -> str:
@@ -51,7 +51,7 @@ def _early_paste(base: list[str], session: str, attachment: str) -> tuple[str, s
     key, identity = attachment, ''
     try:
         row = _tmux(base, 'display-message', '-p', '-t', '=' + session + ':',
-                    _SERVER + '\t#{@letee_paste_key}\t#{session_name}')
+                    _SERVER + '\t#{@mux15_paste_key}\t#{session_name}')
     except subprocess.CalledProcessError:
         row = ''
     if row:
@@ -330,7 +330,7 @@ def _handle(msg: dict) -> dict:
         sid = client.identity[-1]
         if term.visit is not visit:
             return {'ok': False}
-        _tmux(client.base, 'set-option', '-t', sid, '@letee_paste_key', f'{stamp}:{client.key}',
+        _tmux(client.base, 'set-option', '-t', sid, '@mux15_paste_key', f'{stamp}:{client.key}',
               ';', 'set-environment', '-t', sid, 'PI_PASTE_DIR', str(directory))
         with _lock:
             if term.visit is visit and visit.socket in (None, socket):

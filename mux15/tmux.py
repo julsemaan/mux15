@@ -14,7 +14,7 @@ from .names import DEFAULT_SERVER, normalize_server, server_socket
 _DEFAULT_TIMEOUT = object()
 SERVER = DEFAULT_SERVER
 SOCKET = server_socket(SERVER)
-SESSION = "letee"
+SESSION = "mux15"
 WINDOW = "cockpit"
 VENDOR_ROOT = Path(__file__).resolve().parent / "_vendor" / "tmux"
 _ARCHITECTURES = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}

@@ -15,19 +15,19 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from letee import tui
+from mux15 import tui
 from tests import disable_session_restore, use_bare_inner_tmux
-import letee.sessions as sessions
-from letee.config import Timing
-from letee.errors import TransientError
-from letee.names import INNER_SERVER_SOCKET, PaneTarget, Target, WindowTarget
-from letee.sessions import attach_command, create, kill, kill_agent, pane_attach_command, rename, ssh_command
+import mux15.sessions as sessions
+from mux15.config import Timing
+from mux15.errors import TransientError
+from mux15.names import INNER_SERVER_SOCKET, PaneTarget, Target, WindowTarget
+from mux15.sessions import attach_command, create, kill, kill_agent, pane_attach_command, rename, ssh_command
 
 
 def setUpModule():
     use_bare_inner_tmux()
     disable_session_restore()
-    timing_patch = patch("letee.sessions.load_timing", return_value=Timing())
+    timing_patch = patch("mux15.sessions.load_timing", return_value=Timing())
     timing_patch.start()
     unittest.addModuleCleanup(timing_patch.stop)
 
@@ -66,7 +66,7 @@ class SSHResetTest(unittest.TestCase):
         with (
             patch.object(sessions.subprocess, "run", return_value=Mock(
                 returncode=255,
-                stderr="Control socket connect(/home/me/.ssh/letee-hash): No such file or directory\n",
+                stderr="Control socket connect(/home/me/.ssh/mux15-hash): No such file or directory\n",
             )),
             patch.object(sessions.diagnostics, "error") as error,
             redirect_stderr(io.StringIO()) as output,
@@ -115,9 +115,9 @@ class SessionOperationsTest(unittest.TestCase):
             ssh_connect_timeout=4, ssh_keepalive_interval=7, ssh_keepalive_count_max=2,
         )
         with (
-            patch("letee.sessions.load_timing", return_value=timing),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False),
-            patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0)) as run,
+            patch("mux15.sessions.load_timing", return_value=timing),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
+            patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0)) as run,
         ):
             kill(Target("local", "work"))
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
@@ -136,8 +136,8 @@ class SessionOperationsTest(unittest.TestCase):
 
     def test_local_utilities_and_overlay_use_configured_deadline(self):
         with (
-            patch("letee.sessions.load_timing", return_value=Timing(local_command_timeout=0.25)),
-            patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run,
+            patch("mux15.sessions.load_timing", return_value=Timing(local_command_timeout=0.25)),
+            patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run,
         ):
             sessions._agent_reachable("/tmp/agent")
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
@@ -151,8 +151,8 @@ class SessionOperationsTest(unittest.TestCase):
         for timing in (Timing(), Timing(local_command_timeout=8, remote_command_timeout=1)):
             with (
                 self.subTest(timing=timing),
-                patch("letee.sessions.load_timing", return_value=timing),
-                patch("letee.sessions.subprocess.run") as run,
+                patch("mux15.sessions.load_timing", return_value=timing),
+                patch("mux15.sessions.subprocess.run") as run,
             ):
                 kill_agent(pane)
                 self.assertEqual(
@@ -165,16 +165,16 @@ class SessionOperationsTest(unittest.TestCase):
 
     def test_remote_helper_uses_supplied_local_deadline_for_both_subprocesses(self):
         with (
-            patch.object(sys, "argv", ["-c", "--", "/opt/letee/tmux", "/tmp/tmux", "%7", "0.25"]),
+            patch.object(sys, "argv", ["-c", "--", "/opt/mux15/tmux", "/tmp/tmux", "%7", "0.25"]),
             patch("subprocess.run", side_effect=[Mock(stdout="123\t/dev/null"), Mock(stdout="456")]) as run,
             patch("os.getpgid", return_value=123),
             patch("os.killpg") as killpg,
             redirect_stdout(io.StringIO()) as metadata,
         ):
             exec(sessions._KILL_AGENT_HELPER, {})
-        self.assertEqual(metadata.getvalue(), "LETEE_DIAG kill_agent done success 2 1\n")
+        self.assertEqual(metadata.getvalue(), "MUX15_DIAG kill_agent done success 2 1\n")
         self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [0.25, 0.25])
-        self.assertEqual(run.call_args_list[0].args[0][:3], ("/opt/letee/tmux", "-S", "/tmp/tmux"))
+        self.assertEqual(run.call_args_list[0].args[0][:3], ("/opt/mux15/tmux", "-S", "/tmp/tmux"))
         killpg.assert_called_once_with(456, signal.SIGTERM)
 
     def test_ssh_command_always_adds_keepalive_and_agent_option_and_optionally_adds_persistence(self):
@@ -186,7 +186,7 @@ class SessionOperationsTest(unittest.TestCase):
             ssh_command("-t", "dev", "remote command", persistent_ssh=True),
             (
                 "ssh", *shared,
-                "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/letee-%C",
+                "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mux15-%C",
                 "-o", "ControlPersist=10m", "-t", "dev", "remote command",
             ),
         )
@@ -205,7 +205,7 @@ class SessionOperationsTest(unittest.TestCase):
             command,
             (
                 "ssh", *shared,
-                "-o", "ControlMaster=no", "-o", "ControlPath=~/.ssh/letee-%C",
+                "-o", "ControlMaster=no", "-o", "ControlPath=~/.ssh/mux15-%C",
                 "-t", "dev", "remote command",
             ),
         )
@@ -231,21 +231,21 @@ class SessionOperationsTest(unittest.TestCase):
             ssh_command("dev", "remote command", persistent_ssh=True),
             (
                 "ssh", *shared,
-                "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/letee-%C",
+                "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mux15-%C",
                 "-o", "ControlPersist=10m", "dev", "remote command",
             ),
         )
 
     def test_attach_commands_quote_local_and_remote_targets(self):
-        with patch("letee.sessions.load_tmux_config_overlay", return_value=False):
+        with patch("mux15.sessions.load_tmux_config_overlay", return_value=False):
             self.assertEqual(
                 attach_command(Target("local", "work")),
-                "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s work",
+                "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work",
             )
-            with patch("letee.sessions.load_persistent_ssh", return_value=True):
+            with patch("mux15.sessions.load_persistent_ssh", return_value=True):
                 self.assertEqual(
                     attach_command(Target("ssh", "work", "dev")),
-                    "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/letee-%C' -t dev 'tmux -L letee.inner -T clipboard new-session -A -s work'",
+                    "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/mux15-%C' -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s work'",
                 )
 
     def test_warm_argv_execs_only_final_client_and_preserves_guards_and_socket(self):
@@ -262,7 +262,7 @@ class SessionOperationsTest(unittest.TestCase):
                     (sessions.existing_pane_attach_command(pane, overlay=True), ["-S", pane.socket_path]),
                 ):
                     argv = shlex.split(cold)
-                    with patch.object(sessions, "remote_letee_command", return_value="wrapped") as wrap:
+                    with patch.object(sessions, "remote_mux15_command", return_value="wrapped") as wrap:
                         self.assertEqual(sessions.warm_argv(target, argv, "id"), [*argv[:-1], "wrapped"])
                     name, identity, session, base, command, enabled = wrap.call_args.args
                     self.assertEqual((name, identity, session, enabled), ("warm-attach", "id", "work", str(int(paste))))
@@ -287,7 +287,7 @@ class SessionOperationsTest(unittest.TestCase):
                   patch.object(sessions.resurrect, "remote_command", return_value="false"),
                   patch.object(sessions, "load_session_restore", return_value=True)):
                 argv = shlex.split(attach_command(target, overlay=False, require_ready=True))
-            with patch.object(sessions, "remote_letee_command", return_value="wrapped") as wrap:
+            with patch.object(sessions, "remote_mux15_command", return_value="wrapped") as wrap:
                 sessions.warm_argv(target, argv, "id")
             command = wrap.call_args.args[4]
             with subprocess.Popen(["/bin/sh", "-c", command], stdout=subprocess.PIPE, text=True) as proc:
@@ -311,29 +311,29 @@ class SessionOperationsTest(unittest.TestCase):
     def test_pane_attach_commands_select_exact_local_and_remote_pane(self):
         local = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")
         remote = PaneTarget(Target("ssh", "work", "dev"), "@3", "%7", "/tmp/tmux socket")
-        with patch("letee.sessions.load_tmux_config_overlay", return_value=False):
+        with patch("mux15.sessions.load_tmux_config_overlay", return_value=False):
             self.assertEqual(
                 pane_attach_command(local),
                 "env -u TMUX tmux -S '/tmp/tmux socket' -T clipboard select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work",
             )
-            with patch("letee.sessions.load_persistent_ssh", return_value=True):
+            with patch("mux15.sessions.load_persistent_ssh", return_value=True):
                 self.assertEqual(
                     pane_attach_command(remote),
-                    "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/letee-%C' -t dev 'tmux -S '\"'\"'/tmp/tmux socket'\"'\"' -T clipboard select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work'",
+                    "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/mux15-%C' -t dev 'tmux -S '\"'\"'/tmp/tmux socket'\"'\"' -T clipboard select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work'",
                 )
 
     def test_kill_agent_local_signals_foreground_group_not_pane_shell(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")
         with (
-            patch.dict("letee.sessions.os.environ", {"TMUX": "/tmp/outer", "PATH": "x"}, clear=True),
+            patch.dict("mux15.sessions.os.environ", {"TMUX": "/tmp/outer", "PATH": "x"}, clear=True),
             patch(
-                "letee.sessions.subprocess.run",
+                "mux15.sessions.subprocess.run",
                 side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="456\n")],
             ) as run,
-            patch("letee.sessions.os.open") as open_tty,
-            patch("letee.sessions.os.tcgetpgrp") as tcgetpgrp,
-            patch("letee.sessions.os.getpgid", return_value=123) as getpgid,
-            patch("letee.sessions.os.killpg") as killpg,
+            patch("mux15.sessions.os.open") as open_tty,
+            patch("mux15.sessions.os.tcgetpgrp") as tcgetpgrp,
+            patch("mux15.sessions.os.getpgid", return_value=123) as getpgid,
+            patch("mux15.sessions.os.killpg") as killpg,
         ):
             kill_agent(pane)
 
@@ -353,11 +353,11 @@ class SessionOperationsTest(unittest.TestCase):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
         with (
             patch(
-                "letee.sessions.subprocess.run",
+                "mux15.sessions.subprocess.run",
                 side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="123\n")],
             ),
-            patch("letee.sessions.os.getpgid", return_value=123),
-            patch("letee.sessions.os.killpg") as killpg,
+            patch("mux15.sessions.os.getpgid", return_value=123),
+            patch("mux15.sessions.os.killpg") as killpg,
         ):
             with self.assertRaisesRegex(SystemExit, "no foreground process"):
                 kill_agent(pane)
@@ -401,8 +401,8 @@ class SessionOperationsTest(unittest.TestCase):
     def test_kill_agent_remote_uses_persistent_ssh_and_quotes_helper_arguments(self):
         pane = PaneTarget(Target("ssh", "work", "dev"), "@3", "%7", "/tmp/tmux socket; echo unsafe")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             kill_agent(pane)
 
@@ -422,14 +422,14 @@ class SessionOperationsTest(unittest.TestCase):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
         error = subprocess.CalledProcessError(1, ["tmux"], stderr="pane disappeared\n")
 
-        with patch("letee.sessions.subprocess.run", side_effect=error):
+        with patch("mux15.sessions.subprocess.run", side_effect=error):
             with self.assertRaisesRegex(SystemExit, r"^kill agent local:work failed: pane disappeared$"):
                 kill_agent(pane)
 
     def test_kill_agent_rejects_invalid_lookup_output(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
 
-        with patch("letee.sessions.subprocess.run", return_value=Mock(stdout="not pane data")):
+        with patch("mux15.sessions.subprocess.run", return_value=Mock(stdout="not pane data")):
             with self.assertRaisesRegex(SystemExit, r"^kill agent local:work failed: invalid pane information$"):
                 kill_agent(pane)
 
@@ -437,19 +437,19 @@ class SessionOperationsTest(unittest.TestCase):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
         with (
             patch(
-                "letee.sessions.subprocess.run",
+                "mux15.sessions.subprocess.run",
                 side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="456\n")],
             ),
-            patch("letee.sessions.os.getpgid", return_value=123),
-            patch("letee.sessions.os.killpg", side_effect=PermissionError(1, "not permitted")),
+            patch("mux15.sessions.os.getpgid", return_value=123),
+            patch("mux15.sessions.os.killpg", side_effect=PermissionError(1, "not permitted")),
         ):
             with self.assertRaisesRegex(SystemExit, r"^kill agent local:work failed: not permitted$"):
                 kill_agent(pane)
 
     def test_kill_local_session_uses_inner_server(self):
         with (
-            patch.dict("letee.sessions.os.environ", {"TMUX": "/tmp/letee,1,0", "PATH": "x"}, clear=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch.dict("mux15.sessions.os.environ", {"TMUX": "/tmp/mux15,1,0", "PATH": "x"}, clear=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             kill(Target("local", "work"))
 
@@ -465,9 +465,9 @@ class SessionOperationsTest(unittest.TestCase):
     def test_create_mutates_without_cockpit_dependency(self):
         target = Target("local", "work")
         with (
-            patch.dict("letee.sessions.os.environ", {"TMUX": "/tmp/letee,1,0", "PATH": "x"}, clear=True),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False),
-            patch("letee.sessions.subprocess.run") as run,
+            patch.dict("mux15.sessions.os.environ", {"TMUX": "/tmp/mux15,1,0", "PATH": "x"}, clear=True),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             create(target)
 
@@ -483,9 +483,9 @@ class SessionOperationsTest(unittest.TestCase):
     def test_remote_create_and_kill_use_configured_persistence(self):
         target = Target("ssh", "work-one", "dev")
         with (
-            patch("letee.sessions.load_persistent_ssh", side_effect=[True, False]),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", side_effect=[True, False]),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             create(target)
             kill(target)
@@ -496,12 +496,12 @@ class SessionOperationsTest(unittest.TestCase):
                 (
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                     "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
-                    "-o", "ControlPath=~/.ssh/letee-%C", "-o", "ControlPersist=10m",
-                    "dev", "tmux -L letee.inner new-session -d -s work-one",
+                    "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
+                    "dev", "tmux -L mux15.inner new-session -d -s work-one",
                 ),
                 (
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
-                    "-o", "AddKeysToAgent=yes", "dev", "tmux -L letee.inner kill-session -t work-one",
+                    "-o", "AddKeysToAgent=yes", "dev", "tmux -L mux15.inner kill-session -t work-one",
                 ),
             ],
         )
@@ -509,8 +509,8 @@ class SessionOperationsTest(unittest.TestCase):
     def test_rename_local_session_accepts_option_like_new_name(self):
         old = Target("local", "work")
         with (
-            patch.dict("letee.sessions.os.environ", {"TMUX": "/tmp/letee,1,0", "PATH": "x"}, clear=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch.dict("mux15.sessions.os.environ", {"TMUX": "/tmp/mux15,1,0", "PATH": "x"}, clear=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             self.assertEqual(rename(old, "-V"), Target("local", "-V"))
 
@@ -526,8 +526,8 @@ class SessionOperationsTest(unittest.TestCase):
     def test_rename_remote_session_uses_configured_persistence(self):
         old = Target("ssh", "work", "dev")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             self.assertEqual(rename(old, "renamed"), Target("ssh", "renamed", "dev"))
 
@@ -536,20 +536,20 @@ class SessionOperationsTest(unittest.TestCase):
             (
                 "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                 "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
-                "-o", "ControlPath=~/.ssh/letee-%C", "-o", "ControlPersist=10m",
-                "dev", "tmux -L letee.inner rename-session -t work -- renamed",
+                "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
+                "dev", "tmux -L mux15.inner rename-session -t work -- renamed",
             ),
         )
 
     def test_rename_failures_include_old_target(self):
         error = subprocess.CalledProcessError(1, ["tmux"], stderr="permission denied\n")
-        with patch("letee.sessions.subprocess.run", side_effect=error):
+        with patch("mux15.sessions.subprocess.run", side_effect=error):
             with self.assertRaisesRegex(SystemExit, r"^rename local:work failed: permission denied$"):
                 rename(Target("local", "work"), "renamed")
 
     def test_rename_timeout_includes_old_target(self):
         with patch(
-            "letee.sessions.subprocess.run",
+            "mux15.sessions.subprocess.run",
             side_effect=subprocess.TimeoutExpired(["tmux"], 10),
         ):
             with self.assertRaisesRegex(SystemExit, r"^rename ssh:dev:work timed out$"):
@@ -564,7 +564,7 @@ class SessionOperationsTest(unittest.TestCase):
         )
         for target, error, transient in cases:
             with self.subTest(target=target, error=error), \
-                    patch("letee.sessions.subprocess.run", side_effect=error):
+                    patch("mux15.sessions.subprocess.run", side_effect=error):
                 with self.assertRaises(SystemExit) as raised:
                     sessions._run("probe", target, ("tmux",), timeout=1)
                 self.assertIs(isinstance(raised.exception, TransientError), transient)
@@ -599,7 +599,7 @@ class SessionOperationsTest(unittest.TestCase):
                     self.assertEqual(rename(target, name), target)
 
     def test_rename_validates_new_name_before_running_command(self):
-        with patch("letee.sessions.subprocess.run") as run:
+        with patch("mux15.sessions.subprocess.run") as run:
             with self.assertRaisesRegex(SystemExit, "Invalid session"):
                 rename(Target("local", "work"), "bad name")
 
@@ -613,17 +613,17 @@ class SessionOperationsTest(unittest.TestCase):
         ):
             with (
                 self.subTest(operation=operation),
-                patch("letee.sessions.load_tmux_config_overlay", return_value=False),
-                patch("letee.sessions.subprocess.run", side_effect=error),
+                patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
+                patch("mux15.sessions.subprocess.run", side_effect=error),
             ):
                 with self.assertRaisesRegex(SystemExit, rf"^{operation} .* failed: permission denied$"):
                     action()
 
     def test_command_timeout_includes_operation_and_target(self):
         with (
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
             patch(
-                "letee.sessions.subprocess.run",
+                "mux15.sessions.subprocess.run",
                 side_effect=subprocess.TimeoutExpired(["ssh"], 10),
             ),
         ):
@@ -770,7 +770,7 @@ class SessionDiagnosticsTest(unittest.TestCase):
                 try:
                     with (
                         self.subTest(error=type(failure).__name__),
-                        patch("letee.diagnostics.get_diagnostics", return_value=logger),
+                        patch("mux15.diagnostics.get_diagnostics", return_value=logger),
                         patch.object(sessions, "ssh_command", return_value=("ssh",)),
                         patch.object(sessions, "OVERLAY_FILE", Mock(read_text=Mock(side_effect=failure))),
                         patch.object(sessions.subprocess, "run") as run,
@@ -794,8 +794,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
             logger = sessions.diagnostics.Diagnostics(Path(directory) / "debug.jsonl")
             try:
                 with (
-                    patch("letee.diagnostics.get_diagnostics", return_value=logger),
-                    patch("letee.sessions.subprocess.run", side_effect=subprocess.CalledProcessError(
+                    patch("mux15.diagnostics.get_diagnostics", return_value=logger),
+                    patch("mux15.sessions.subprocess.run", side_effect=subprocess.CalledProcessError(
                         7, ["SECRET_COMMAND"], output="SECRET_OUTPUT", stderr="SECRET_STDERR",
                     )),
                     self.assertRaises(SystemExit),
@@ -816,8 +816,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
             logger = sessions.diagnostics.Diagnostics(Path(directory) / "debug.jsonl")
             try:
                 with (
-                    patch("letee.diagnostics.get_diagnostics", return_value=logger),
-                    patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0)),
+                    patch("mux15.diagnostics.get_diagnostics", return_value=logger),
+                    patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0)),
                     logger.context(action_id="test-action"),
                 ):
                     self.assertEqual(sessions.probe_hosts(["dev", "prod"]), [True, True])
@@ -840,8 +840,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
             logger = sessions.diagnostics.Diagnostics(Path(directory) / "debug.jsonl")
             try:
                 with (
-                    patch("letee.diagnostics.get_diagnostics", return_value=logger),
-                    patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")),
+                    patch("mux15.diagnostics.get_diagnostics", return_value=logger),
+                    patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")),
                 ):
                     target = Target("ssh", "work", "dev")
                     pane = PaneTarget(target, "@3", "%7", "/SECRET_SOCKET")
@@ -869,20 +869,20 @@ class SessionDiagnosticsTest(unittest.TestCase):
 
     def test_remote_metadata_is_allowlisted_bounded_and_read_from_both_streams(self):
         target = Target("ssh", "work", "dev")
-        valid = "LETEE_DIAG kill_agent signal OSError 2 1"
-        with patch("letee.sessions.diagnostics.log") as log:
+        valid = "MUX15_DIAG kill_agent signal OSError 2 1"
+        with patch("mux15.sessions.diagnostics.log") as log:
             sessions._remote_metadata("kill agent", target, Mock(
                 stdout="SECRET\n" + valid, stderr=valid + "\nSECRET", returncode=1))
         log.assert_called_once_with("sessions.kill_agent.remote", stage="signal", category="OSError",
                                     query_count=2, signal_count=1)
         for invalid in (
-            "LETEE_DIAG kill_agent SECRET OSError 2 1",
-            "LETEE_DIAG kill_agent signal SECRET 2 1",
-            "LETEE_DIAG kill_agent signal OSError 999999 1",
+            "MUX15_DIAG kill_agent SECRET OSError 2 1",
+            "MUX15_DIAG kill_agent signal SECRET 2 1",
+            "MUX15_DIAG kill_agent signal OSError 999999 1",
             valid + "x" * 4096,
             valid + "\nSECRET" * 17,
         ):
-            with self.subTest(invalid=invalid[:60]), patch("letee.sessions.diagnostics.log") as log:
+            with self.subTest(invalid=invalid[:60]), patch("mux15.sessions.diagnostics.log") as log:
                 sessions._remote_metadata("kill agent", target, Mock(stdout=invalid, stderr="", returncode=1))
                 log.assert_called_once_with("sessions.kill_agent.remote", category="metadata_unavailable")
 
@@ -913,7 +913,7 @@ class SessionDiagnosticsTest(unittest.TestCase):
             ):
                 exec(sessions._KILL_AGENT_HELPER, {})
             self.assertEqual(raised.exception.code, 1)
-            self.assertEqual(stdout.getvalue(), f"LETEE_DIAG kill_agent {stage} {category} {queries} {signals}\n")
+            self.assertEqual(stdout.getvalue(), f"MUX15_DIAG kill_agent {stage} {category} {queries} {signals}\n")
             self.assertNotIn("Traceback", stderr.getvalue())
             if category in ("CalledProcessError", "OSError"):
                 self.assertEqual(stderr.getvalue(), "SECRET\n")
@@ -923,11 +923,11 @@ class SessionDiagnosticsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             logger = sessions.diagnostics.Diagnostics(Path(directory) / "debug.jsonl")
             try:
-                for code, output in ((127, ""), (1, "LETEE_DIAG kill_agent pane_lookup CalledProcessError 1 0\n")):
+                for code, output in ((127, ""), (1, "MUX15_DIAG kill_agent pane_lookup CalledProcessError 1 0\n")):
                     failure = subprocess.CalledProcessError(code, ["SECRET_COMMAND"], output=output, stderr="SECRET_STDERR")
                     with (
-                        patch("letee.diagnostics.get_diagnostics", return_value=logger),
-                        patch("letee.sessions.subprocess.run", side_effect=failure),
+                        patch("mux15.diagnostics.get_diagnostics", return_value=logger),
+                        patch("mux15.sessions.subprocess.run", side_effect=failure),
                         self.assertRaisesRegex(SystemExit, "SECRET_STDERR"),
                     ):
                         kill_agent(pane)
@@ -960,8 +960,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
                         env={**os.environ, "PATH": directory, "CREATE_STATUS": str(create_status)},
                     )
                     self.assertEqual(result.returncode, create_status)
-                    self.assertEqual(result.stdout, "LETEE_DIAG overlay 9\n" if create_status == 0 else "")
-                    with patch("letee.sessions.diagnostics.log") as log:
+                    self.assertEqual(result.stdout, "MUX15_DIAG overlay 9\n" if create_status == 0 else "")
+                    with patch("mux15.sessions.diagnostics.log") as log:
                         sessions._remote_metadata("create", target, result)
                     if create_status == 0:
                         log.assert_called_once_with("sessions.overlay_source.remote", returncode=9, outcome="ignored")
@@ -978,8 +978,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
             with (
                 self.subTest(decision=decision, error=type(failure).__name__),
                 patch.object(sessions, "_is_unix_socket", return_value=True),
-                patch("letee.sessions.socket.socket") as socket,
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.socket.socket") as socket,
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 socket.return_value.connect.side_effect = failure
                 self.assertEqual(sessions._is_stale_unix_socket(Path("/SECRET")), stale)
@@ -994,9 +994,9 @@ class SessionDiagnosticsTest(unittest.TestCase):
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", Path(directory) / "agent.sock"),
                 patch.object(sessions, "_agent_reachable", return_value=False),
                 patch.object(sessions, "_is_stale_unix_socket", return_value=True),
-                patch("letee.sessions.os.path.lexists", return_value=True),
+                patch("mux15.sessions.os.path.lexists", return_value=True),
                 patch.object(Path, "unlink", side_effect=failure),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 self.assertIsNone(sessions.ensure_ssh_agent())
         capture.assert_called_once_with(failure, handling="fallback", stage="agent_socket_remove")
@@ -1011,9 +1011,9 @@ class SessionDiagnosticsTest(unittest.TestCase):
                 self.subTest(reason=reason),
                 patch.object(sessions, "_AGENT_START_ATTEMPTS", 1),
                 patch.object(sessions, "_agent_reachable", return_value=reachable),
-                patch("letee.sessions.os.path.lexists", return_value=exists),
+                patch("mux15.sessions.os.path.lexists", return_value=exists),
                 patch.object(sessions, "_is_unix_socket", return_value=is_socket),
-                patch("letee.sessions.diagnostics.log") as log,
+                patch("mux15.sessions.diagnostics.log") as log,
             ):
                 self.assertFalse(sessions._wait_for_agent(Path("/SECRET")))
             stopped = [call for call in log.call_args_list if call.args[0] == "sessions.agent_wait.stopped"]
@@ -1027,9 +1027,9 @@ class SessionDiagnosticsTest(unittest.TestCase):
             failure = OSError("SECRET")
             try:
                 with (
-                    patch("letee.diagnostics.get_diagnostics", return_value=logger),
+                    patch("mux15.diagnostics.get_diagnostics", return_value=logger),
                     patch.object(Path, "open", return_value=lock),
-                    patch("letee.sessions.fcntl.flock", side_effect=[None, failure]),
+                    patch("mux15.sessions.fcntl.flock", side_effect=[None, failure]),
                     self.assertRaises(OSError) as raised,
                 ):
                     with sessions._fallback_agent_lock(Path("/SECRET")):
@@ -1050,20 +1050,20 @@ class SessionDiagnosticsTest(unittest.TestCase):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/SECRET_SOCKET")
         cases = (
             ("agent_socket_stat", lambda: sessions._is_unix_socket(Path("/SECRET")),
-             patch("letee.sessions.os.lstat", side_effect=failure)),
+             patch("mux15.sessions.os.lstat", side_effect=failure)),
             ("pane_process_group", lambda: sessions._kill_agent_local(pane),
-             patch("letee.sessions.os.getpgid", side_effect=failure)),
+             patch("mux15.sessions.os.getpgid", side_effect=failure)),
             ("agent_signal", lambda: sessions._kill_agent_local(pane),
-             patch("letee.sessions.os.killpg", side_effect=failure)),
+             patch("mux15.sessions.os.killpg", side_effect=failure)),
         )
         for stage, action, failure_patch in cases:
             with (
                 self.subTest(stage=stage), failure_patch,
                 patch.object(sessions, "_pane_process_info", return_value=(123, "/SECRET")),
                 patch.object(sessions, "_foreground_pgid", return_value=456),
-                patch("letee.sessions.os.getpgid", return_value=123) if stage != "pane_process_group" else patch(
-                    "letee.sessions.os.killpg"),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.os.getpgid", return_value=123) if stage != "pane_process_group" else patch(
+                    "mux15.sessions.os.killpg"),
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 if stage == "agent_socket_stat":
                     self.assertFalse(action())
@@ -1080,8 +1080,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
         ):
             with (
                 self.subTest(stage=stage),
-                patch("letee.sessions.subprocess.run", return_value=Mock(stdout=output)),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.subprocess.run", return_value=Mock(stdout=output)),
+                patch("mux15.sessions.diagnostics.error") as capture,
                 self.assertRaises(SystemExit),
             ):
                 action()
@@ -1093,13 +1093,13 @@ class SessionDiagnosticsTest(unittest.TestCase):
         with (
             patch.dict(sessions.os.environ, {}, clear=True),
             patch.object(Path, "mkdir", side_effect=failure),
-            patch("letee.sessions.diagnostics.error") as capture,
+            patch("mux15.sessions.diagnostics.error") as capture,
         ):
             self.assertIsNone(sessions.ensure_ssh_agent())
         capture.assert_called_once_with(failure, handling="fallback", stage="agent_directory")
         with (
             patch.object(Path, "open", side_effect=failure),
-            patch("letee.sessions.diagnostics.error") as capture,
+            patch("mux15.sessions.diagnostics.error") as capture,
         ):
             with sessions._fallback_agent_lock(Path("/private/socket")):
                 pass
@@ -1128,9 +1128,9 @@ class SessionDiagnosticsTest(unittest.TestCase):
                 patch.dict(sessions.os.environ, {}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", Path(directory) / "agent.sock"),
                 patch.object(sessions, "_agent_reachable", return_value=False),
-                patch("letee.sessions.subprocess.run", side_effect=failure),
+                patch("mux15.sessions.subprocess.run", side_effect=failure),
                 patch.object(sessions, "_wait_for_agent", return_value=True) as wait,
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 self.assertIsNotNone(sessions.ensure_ssh_agent())
         wait.assert_called_once()
@@ -1146,8 +1146,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
         ):
             with (
                 self.subTest(error=type(failure).__name__),
-                patch("letee.sessions.subprocess.run", side_effect=failure),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.subprocess.run", side_effect=failure),
+                patch("mux15.sessions.diagnostics.error") as capture,
                 self.assertRaises(SystemExit),
             ):
                 kill(Target("local", "work"))
@@ -1160,8 +1160,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
                         OSError("private-output")):
             with (
                 self.subTest(error=type(failure).__name__),
-                patch("letee.sessions.subprocess.run", side_effect=[Mock(stdout=""), failure]),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.subprocess.run", side_effect=[Mock(stdout=""), failure]),
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 create(Target("local", "work"), overlay=True)
             capture.assert_any_call(failure, handling="ignore", stage="overlay_source", target_kind="local")
@@ -1175,8 +1175,8 @@ class SessionDiagnosticsTest(unittest.TestCase):
         ):
             with (
                 self.subTest(stage=stage),
-                patch("letee.sessions.subprocess.run", side_effect=failure),
-                patch("letee.sessions.diagnostics.error") as capture,
+                patch("mux15.sessions.subprocess.run", side_effect=failure),
+                patch("mux15.sessions.diagnostics.error") as capture,
             ):
                 self.assertFalse(action())
                 capture.assert_any_call(failure, handling="fallback", stage=stage)
@@ -1185,7 +1185,7 @@ class SessionDiagnosticsTest(unittest.TestCase):
 class SSHAgentTest(unittest.TestCase):
     def test_reuses_inherited_agent_with_loaded_keys(self):
         with (
-            patch.dict("letee.sessions.os.environ", {"SSH_AUTH_SOCK": "/tmp/inherited"}, clear=True),
+            patch.dict("mux15.sessions.os.environ", {"SSH_AUTH_SOCK": "/tmp/inherited"}, clear=True),
             patch.object(sessions, "_agent_reachable", return_value=True) as reachable,
             patch.object(sessions, "FALLBACK_AGENT_SOCKET", Path("/tmp/fallback")),
         ):
@@ -1195,7 +1195,7 @@ class SSHAgentTest(unittest.TestCase):
 
     def test_reuses_inherited_empty_agent(self):
         with (
-            patch.dict("letee.sessions.os.environ", {"SSH_AUTH_SOCK": "/tmp/inherited"}, clear=True),
+            patch.dict("mux15.sessions.os.environ", {"SSH_AUTH_SOCK": "/tmp/inherited"}, clear=True),
             patch.object(sessions, "_agent_reachable", return_value=True),
             patch.object(sessions, "FALLBACK_AGENT_SOCKET", Path("/tmp/fallback")),
         ):
@@ -1207,9 +1207,9 @@ class SSHAgentTest(unittest.TestCase):
             stale = unix_socket.socket(unix_socket.AF_UNIX)
             stale.bind(str(inherited))
             stale.close()
-            fallback = Path(directory) / "letee-agent.sock"
+            fallback = Path(directory) / "mux15-agent.sock"
             with (
-                patch.dict("letee.sessions.os.environ", {"SSH_AUTH_SOCK": str(inherited)}, clear=True),
+                patch.dict("mux15.sessions.os.environ", {"SSH_AUTH_SOCK": str(inherited)}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", fallback),
                 patch.object(sessions, "_agent_reachable", side_effect=[False, True]),
             ):
@@ -1219,12 +1219,12 @@ class SSHAgentTest(unittest.TestCase):
 
     def test_reuses_live_fallback_agent(self):
         with tempfile.TemporaryDirectory() as directory:
-            socket_path = Path(directory) / "letee-agent.sock"
+            socket_path = Path(directory) / "mux15-agent.sock"
             with (
-                patch.dict("letee.sessions.os.environ", {}, clear=True),
+                patch.dict("mux15.sessions.os.environ", {}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", socket_path),
                 patch.object(sessions, "_agent_reachable", return_value=True),
-                patch("letee.sessions.subprocess.run") as run,
+                patch("mux15.sessions.subprocess.run") as run,
             ):
                 self.assertEqual(sessions.ensure_ssh_agent(), str(socket_path))
 
@@ -1232,17 +1232,17 @@ class SSHAgentTest(unittest.TestCase):
 
     def test_removes_confirmed_stale_unix_socket_only(self):
         with tempfile.TemporaryDirectory() as directory:
-            socket_path = Path(directory) / "letee-agent.sock"
+            socket_path = Path(directory) / "mux15-agent.sock"
             stale = unix_socket.socket(unix_socket.AF_UNIX)
             stale.bind(str(socket_path))
             stale.close()
             reachable = iter((False, False, True))
             with (
-                patch.dict("letee.sessions.os.environ", {}, clear=True),
+                patch.dict("mux15.sessions.os.environ", {}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", socket_path),
                 patch.object(sessions, "_agent_reachable", side_effect=lambda path: next(reachable)),
-                patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0)) as run,
-                patch("letee.sessions.time.sleep"),
+                patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0)) as run,
+                patch("mux15.sessions.time.sleep"),
             ):
                 self.assertEqual(sessions.ensure_ssh_agent(), str(socket_path))
 
@@ -1251,13 +1251,13 @@ class SSHAgentTest(unittest.TestCase):
 
     def test_preserves_arbitrary_non_socket_fallback_file(self):
         with tempfile.TemporaryDirectory() as directory:
-            socket_path = Path(directory) / "letee-agent.sock"
+            socket_path = Path(directory) / "mux15-agent.sock"
             socket_path.write_text("keep me")
             with (
-                patch.dict("letee.sessions.os.environ", {}, clear=True),
+                patch.dict("mux15.sessions.os.environ", {}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", socket_path),
                 patch.object(sessions, "_agent_reachable", return_value=False),
-                patch("letee.sessions.subprocess.run") as run,
+                patch("mux15.sessions.subprocess.run") as run,
             ):
                 self.assertIsNone(sessions.ensure_ssh_agent())
 
@@ -1266,14 +1266,14 @@ class SSHAgentTest(unittest.TestCase):
 
     def test_reprobes_fallback_after_concurrent_startup_race(self):
         with tempfile.TemporaryDirectory() as directory:
-            socket_path = Path(directory) / "letee-agent.sock"
+            socket_path = Path(directory) / "mux15-agent.sock"
             reachable = iter((False, False, True))
             with (
-                patch.dict("letee.sessions.os.environ", {}, clear=True),
+                patch.dict("mux15.sessions.os.environ", {}, clear=True),
                 patch.object(sessions, "FALLBACK_AGENT_SOCKET", socket_path),
                 patch.object(sessions, "_agent_reachable", side_effect=lambda path: next(reachable)),
-                patch("letee.sessions.subprocess.run", return_value=Mock(returncode=1)) as run,
-                patch("letee.sessions.time.sleep"),
+                patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=1)) as run,
+                patch("mux15.sessions.time.sleep"),
             ):
                 self.assertEqual(sessions.ensure_ssh_agent(), str(socket_path))
                 self.assertEqual(os.environ["SSH_AUTH_SOCK"], str(socket_path))
@@ -1281,7 +1281,7 @@ class SSHAgentTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], ("ssh-agent", "-s", "-a", str(socket_path)))
 
     def test_agent_probe_handles_loaded_empty_and_unreachable_statuses(self):
-        with patch("letee.sessions.subprocess.run", side_effect=[Mock(returncode=0), Mock(returncode=1), Mock(returncode=2)]) as run:
+        with patch("mux15.sessions.subprocess.run", side_effect=[Mock(returncode=0), Mock(returncode=1), Mock(returncode=2)]) as run:
             self.assertTrue(sessions._agent_reachable("/tmp/agent"))
             self.assertTrue(sessions._agent_reachable("/tmp/agent"))
             self.assertFalse(sessions._agent_reachable("/tmp/agent"))
@@ -1309,7 +1309,7 @@ class SSHGroupingTest(unittest.TestCase):
         def run(command, **kwargs):
             return Mock(returncode=0, stdout=configs[command[-1]], stderr="")
 
-        with patch("letee.sessions.subprocess.run", side_effect=run):
+        with patch("mux15.sessions.subprocess.run", side_effect=run):
             self.assertEqual(
                 sessions.group_hosts(["dev", "prod", "staging"]),
                 [["dev", "prod"], ["staging"]],
@@ -1325,7 +1325,7 @@ class SSHGroupingTest(unittest.TestCase):
         def run(command, **kwargs):
             return Mock(returncode=0, stdout=configs[command[-1]], stderr="")
 
-        with patch.dict(sessions.os.environ, {}, clear=True), patch("letee.sessions.subprocess.run", side_effect=run):
+        with patch.dict(sessions.os.environ, {}, clear=True), patch("mux15.sessions.subprocess.run", side_effect=run):
             self.assertEqual(
                 sessions.group_hosts(["dev", "prod", "staging"]),
                 [["dev", "prod"], ["staging"]],
@@ -1342,7 +1342,7 @@ class SSHGroupingTest(unittest.TestCase):
 
         with (
             patch.dict(sessions.os.environ, {"SSH_AUTH_SOCK": "/tmp/default-agent"}, clear=True),
-            patch("letee.sessions.subprocess.run", side_effect=run),
+            patch("mux15.sessions.subprocess.run", side_effect=run),
         ):
             self.assertEqual(sessions.group_hosts(["dev", "prod"]), [["dev", "prod"]])
 
@@ -1350,14 +1350,14 @@ class SSHGroupingTest(unittest.TestCase):
         def run(command, **kwargs):
             return Mock(returncode=255, stdout="", stderr="bad config")
 
-        with patch("letee.sessions.subprocess.run", side_effect=run):
+        with patch("mux15.sessions.subprocess.run", side_effect=run):
             self.assertEqual(
                 sessions.group_hosts(["dev", "prod"]),
                 [["dev"], ["prod"]],
             )
 
     def test_config_lookup_exception_keeps_host_in_own_group(self):
-        with patch("letee.sessions.subprocess.run", side_effect=OSError("ssh missing")):
+        with patch("mux15.sessions.subprocess.run", side_effect=OSError("ssh missing")):
             self.assertEqual(
                 sessions.group_hosts(["dev", "prod"]),
                 [["dev"], ["prod"]],
@@ -1374,14 +1374,14 @@ class SSHGroupingTest(unittest.TestCase):
 
         with (
             patch.dict(sessions.os.environ, {"SSH_AUTH_SOCK": "/tmp/default-agent"}, clear=True),
-            patch("letee.sessions.subprocess.run", side_effect=run),
+            patch("mux15.sessions.subprocess.run", side_effect=run),
         ):
             self.assertEqual(sessions.group_hosts(["dev", "prod"]), [["dev", "prod"]])
 
 
 class SSHPreparationTest(unittest.TestCase):
     def test_prepares_host_with_managed_master_and_keeps_prompt_streams(self):
-        with patch("letee.sessions.subprocess.run", return_value=Mock(returncode=0)) as run:
+        with patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0)) as run:
             self.assertTrue(sessions.prepare_host("dev"))
 
         command = run.call_args.args[0]
@@ -1390,7 +1390,7 @@ class SSHPreparationTest(unittest.TestCase):
         self.assertIn(("-o", "ConnectTimeout=2"), list(zip(command, command[1:])))
         self.assertEqual(command.count("ConnectTimeout=2"), 1)
         self.assertIn("ControlMaster=auto", command)
-        self.assertIn("ControlPath=~/.ssh/letee-%C", command)
+        self.assertIn("ControlPath=~/.ssh/mux15-%C", command)
         self.assertIn("ControlPersist=10m", command)
         self.assertEqual(run.call_args.kwargs, {"check": False, "timeout": 60})
 
@@ -1402,12 +1402,12 @@ class SSHPreparationTest(unittest.TestCase):
             self.assertNotIn("ControlMaster=auto", run.call_args.args[0])
 
     def test_preparation_returns_failure_for_ssh_failure(self):
-        with patch("letee.sessions.subprocess.run", return_value=Mock(returncode=255)):
+        with patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=255)):
             self.assertFalse(sessions.prepare_host("prod"))
 
     def test_preparation_returns_failure_on_timeout(self):
         with patch(
-            "letee.sessions.subprocess.run",
+            "mux15.sessions.subprocess.run",
             side_effect=subprocess.TimeoutExpired(["ssh"], 10),
         ) as run:
             self.assertFalse(sessions.prepare_host("prod"))
@@ -1423,7 +1423,7 @@ class SSHPreparationTest(unittest.TestCase):
 
         with (
             patch.dict(sessions.os.environ, {"SSH_AUTH_SOCK": "/tmp/agent"}, clear=True),
-            patch("letee.sessions.subprocess.run", side_effect=run) as run_mock,
+            patch("mux15.sessions.subprocess.run", side_effect=run) as run_mock,
         ):
             self.assertEqual(sessions.probe_hosts(["dev", "prod"]), [True, False])
             self.assertNotIn("SSH_ASKPASS_REQUIRE", sessions.os.environ)
@@ -1445,16 +1445,16 @@ class SSHPreparationTest(unittest.TestCase):
 class TmuxOverlayTest(unittest.TestCase):
     def test_overlay_enabled_sources_packaged_file_for_local_commands(self):
         source = shlex.quote(str(sessions.OVERLAY_FILE))
-        with patch("letee.sessions.load_tmux_config_overlay", return_value=True):
+        with patch("mux15.sessions.load_tmux_config_overlay", return_value=True):
             self.assertEqual(
                 attach_command(Target("local", "work")),
-                f"env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s work \\; source-file {source}",
+                f"env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work \\; source-file {source}",
             )
             self.assertEqual(
                 pane_attach_command(PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")),
                 f"env -u TMUX tmux -S '/tmp/tmux socket' -T clipboard source-file {source} \\; select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work",
             )
-            with patch("letee.sessions.subprocess.run") as run:
+            with patch("mux15.sessions.subprocess.run") as run:
                 create(Target("local", "work"))
 
         self.assertEqual(
@@ -1470,14 +1470,14 @@ class TmuxOverlayTest(unittest.TestCase):
         local = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")
         remote = PaneTarget(Target("ssh", "work", "dev"), "@3", "%7", "/tmp/tmux socket")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
-            self.assertEqual(attach_command(Target("local", "work")), "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s work")
+            self.assertEqual(attach_command(Target("local", "work")), "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work")
             self.assertEqual(
                 attach_command(Target("ssh", "work", "dev")),
-                "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/letee-%C' -t dev 'tmux -L letee.inner -T clipboard new-session -A -s work'",
+                "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/mux15-%C' -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s work'",
             )
             self.assertEqual(
                 pane_attach_command(local),
@@ -1485,7 +1485,7 @@ class TmuxOverlayTest(unittest.TestCase):
             )
             self.assertEqual(
                 pane_attach_command(remote),
-                "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/letee-%C' -t dev 'tmux -S '\"'\"'/tmp/tmux socket'\"'\"' -T clipboard select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work'",
+                "ssh -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o AddKeysToAgent=yes -o ControlMaster=no -o 'ControlPath=~/.ssh/mux15-%C' -t dev 'tmux -S '\"'\"'/tmp/tmux socket'\"'\"' -T clipboard select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work'",
             )
             create(Target("local", "work"))
             create(Target("ssh", "work", "dev"))
@@ -1497,8 +1497,8 @@ class TmuxOverlayTest(unittest.TestCase):
                 (
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                     "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
-                    "-o", "ControlPath=~/.ssh/letee-%C", "-o", "ControlPersist=10m",
-                    "dev", "tmux -L letee.inner new-session -d -s work",
+                    "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
+                    "dev", "tmux -L mux15.inner new-session -d -s work",
                 ),
             ],
         )
@@ -1506,9 +1506,9 @@ class TmuxOverlayTest(unittest.TestCase):
     def test_overlay_enabled_installs_and_sources_on_remote(self):
         target = Target("ssh", "work", "dev")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             attach = attach_command(target)
             pane = pane_attach_command(PaneTarget(target, "@3", "%7", "/tmp/tmux socket"))
@@ -1521,19 +1521,19 @@ class TmuxOverlayTest(unittest.TestCase):
             (
                 "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                 "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
-                "-o", "ControlPath=~/.ssh/letee-%C", "-o", "ControlPersist=10m",
+                "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
                 "dev", sessions._SSH_INSTALL_OVERLAY,
             ),
         )
         self.assertEqual(install.kwargs["input"], sessions._remote_overlay_contents())
-        self.assertIn('python3 "$HOME/.config/letee/open_file.py"', install.kwargs["input"])
-        self.assertTrue(create_call.args[0][-1].startswith("tmux -L letee.inner new-session -d -s work && { tmux -L letee.inner source-file ~/.config/letee/tmux-overlay.conf; "))
-        self.assertTrue(create_call.args[0][-1].endswith("letee_overlay_rc=$?; printf 'LETEE_DIAG overlay %s\\n' \"$letee_overlay_rc\"; true; }"))
+        self.assertIn('python3 "$HOME/.config/mux15/open_file.py"', install.kwargs["input"])
+        self.assertTrue(create_call.args[0][-1].startswith("tmux -L mux15.inner new-session -d -s work && { tmux -L mux15.inner source-file ~/.config/mux15/tmux-overlay.conf; "))
+        self.assertTrue(create_call.args[0][-1].endswith("mux15_overlay_rc=$?; printf 'MUX15_DIAG overlay %s\\n' \"$mux15_overlay_rc\"; true; }"))
         self.assertTrue(shlex.split(attach)[-1].endswith(
-            " && tmux -L letee.inner -T clipboard new-session -A -s work \\; source-file ~/.config/letee/tmux-overlay.conf"
+            " && tmux -L mux15.inner -T clipboard new-session -A -s work \\; source-file ~/.config/mux15/tmux-overlay.conf"
         ))
-        self.assertIn("source-file ~/.config/letee/tmux-overlay.conf \\; select-window -t work:@3", pane)
-        self.assertLess(pane.index("source-file ~/.config/letee/tmux-overlay.conf"), pane.index("select-window -t work:@3"))
+        self.assertIn("source-file ~/.config/mux15/tmux-overlay.conf \\; select-window -t work:@3", pane)
+        self.assertLess(pane.index("source-file ~/.config/mux15/tmux-overlay.conf"), pane.index("select-window -t work:@3"))
         self.assertIn("/tmp/tmux socket", pane)
 
     def test_remote_attachment_preparation_defers_overlay_install(self):
@@ -1595,15 +1595,15 @@ class TmuxOverlayTest(unittest.TestCase):
                 cwd=directory,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            installed = root / ".config/letee/tmux-overlay.conf"
+            installed = root / ".config/mux15/tmux-overlay.conf"
             self.assertEqual(installed.read_text(), overlay)
             opener = installed.with_name("open_file.py")
             self.assertEqual(opener.read_text(), sessions.OPEN_FILE_FILE.read_text())
             self.assertEqual(opener.stat().st_mode & 0o777, 0o600)
             self.assertEqual(list(installed.parent.glob(".open_file.py.*")), [])
-            # Runs without importing letee or relying on a remotely installed version.
+            # Runs without importing mux15 or relying on a remotely installed version.
             result = subprocess.run(
-                [sys.executable, "-I", str(opener), "--socket", "relative", "--pane", "%1", "letee-open:///tmp/a"],
+                [sys.executable, "-I", str(opener), "--socket", "relative", "--pane", "%1", "mux15-open:///tmp/a"],
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 1)
@@ -1633,23 +1633,23 @@ class TmuxOverlayTest(unittest.TestCase):
     def test_remote_overlay_install_is_atomic_and_private(self):
         command = sessions._SSH_INSTALL_OVERLAY
         self.assertIn("umask 077", command)
-        self.assertIn("mkdir -p ~/.config/letee", command)
-        self.assertIn("chmod 700 ~/.config/letee", command)
-        self.assertIn("mktemp ~/.config/letee/.tmux-overlay.conf.XXXXXX", command)
-        self.assertIn('mv "$tmp" ~/.config/letee/tmux-overlay.conf', command)
+        self.assertIn("mkdir -p ~/.config/mux15", command)
+        self.assertIn("chmod 700 ~/.config/mux15", command)
+        self.assertIn("mktemp ~/.config/mux15/.tmux-overlay.conf.XXXXXX", command)
+        self.assertIn('mv "$tmp" ~/.config/mux15/tmux-overlay.conf', command)
         cleanup_trap = "trap 'rm -f \"$tmp\"' 0 HUP INT TERM"
         clear_trap = "trap - 0 HUP INT TERM"
         self.assertLess(command.index(cleanup_trap), command.index('cat > "$tmp"'))
         self.assertGreater(
             command.index(clear_trap),
-            command.index('mv "$tmp" ~/.config/letee/tmux-overlay.conf'),
+            command.index('mv "$tmp" ~/.config/mux15/tmux-overlay.conf'),
         )
 
     def test_overlay_install_timeout_retains_cause_and_message(self):
         timeout = subprocess.TimeoutExpired(["ssh"], 3)
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.subprocess.run", side_effect=timeout),
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.subprocess.run", side_effect=timeout),
             self.assertRaisesRegex(SystemExit, r"^overlay ssh:dev:work timed out$") as raised,
         ):
             create(Target("ssh", "work", "dev"), overlay=True)
@@ -1659,9 +1659,9 @@ class TmuxOverlayTest(unittest.TestCase):
     def test_overlay_install_failure_exits_clearly(self):
         error = subprocess.CalledProcessError(1, ["ssh"], stderr="connection refused\n")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.load_tmux_config_overlay", return_value=True),
-            patch("letee.sessions.subprocess.run", side_effect=error),
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=True),
+            patch("mux15.sessions.subprocess.run", side_effect=error),
         ):
             with self.assertRaisesRegex(SystemExit, r"^overlay ssh:dev:work failed: connection refused$"):
                 create(Target("ssh", "work", "dev"))
@@ -1670,11 +1670,11 @@ class TmuxOverlayTest(unittest.TestCase):
         local = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")
         remote = PaneTarget(Target("ssh", "work", "dev"), "@3", "%7", "/tmp/tmux socket")
         with (
-            patch("letee.sessions.load_persistent_ssh", return_value=True),
-            patch("letee.sessions.subprocess.run") as run,
+            patch("mux15.sessions.load_persistent_ssh", return_value=True),
+            patch("mux15.sessions.subprocess.run") as run,
         ):
             for overlay in (True, False):
-                with patch("letee.sessions.load_tmux_config_overlay", return_value=overlay):
+                with patch("mux15.sessions.load_tmux_config_overlay", return_value=overlay):
                     commands = [
                         attach_command(Target("local", "work")),
                         attach_command(Target("ssh", "work", "dev")),
@@ -1709,13 +1709,13 @@ class TmuxOverlayFileTest(unittest.TestCase):
             self.overlay,
             r"(?m)^\s*set(?:-option)?\s+(-\S+\s+)*window-status(?:-current)?-format(?:\s|$)",
         )
-        for marker in ("window_end_flag", "@letee_window_status_format", "@letee_window_status_current_format"):
+        for marker in ("window_end_flag", "@mux15_window_status_format", "@mux15_window_status_current_format"):
             self.assertNotIn(marker, self.overlay)
 
     def test_new_window_button_is_prefixed_to_status_right_and_retains_existing_content(self):
         expected = (
             "set -gF status-right "
-            "'#[fg=#1c1c1c,bg=#5fd7af,bold,range=user|letee-new] + window "
+            "'#[fg=#1c1c1c,bg=#5fd7af,bold,range=user|mux15-new] + window "
             "#[default,range=right] #{status-right}'"
         )
         self.assertIn(expected, self.overlay)
@@ -1723,7 +1723,7 @@ class TmuxOverlayFileTest(unittest.TestCase):
     def test_new_window_button_has_exact_clickable_range_and_restores_right_range(self):
         line = next(line for line in self.commands if line.strip().startswith("set -gF status-right '#["))
         self.assertIn("fg=#1c1c1c,bg=#5fd7af,bold", line)
-        self.assertIn("range=user|letee-new] + window #[default,range=right]", line)
+        self.assertIn("range=user|mux15-new] + window #[default,range=right]", line)
 
     def test_new_window_button_extends_status_right_length_and_preserves_unlimited(self):
         expected = (
@@ -1735,25 +1735,25 @@ class TmuxOverlayFileTest(unittest.TestCase):
 
     def test_repeated_overlay_sourcing_does_not_duplicate_buttons(self):
         self.assertEqual(self.overlay.count("set -gF status-right '#["), 1)
-        self.assertIn("if-shell -F '#{!=:#{m:*#\\[*range=user\\|letee-new]*,#{status-right}},1}' {", self.overlay)
+        self.assertIn("if-shell -F '#{!=:#{m:*#\\[*range=user\\|mux15-new]*,#{status-right}},1}' {", self.overlay)
 
     def test_status_right_length_guard_tracks_its_last_value(self):
         self.assertIn(
-            "if-shell -F '#{!=:#{status-right-length},#{@letee_status_right_length}}' {",
+            "if-shell -F '#{!=:#{status-right-length},#{@mux15_status_right_length}}' {",
             self.overlay,
         )
         self.assertIn(
-            "set -gF @letee_status_right_length '#{status-right-length}'",
+            "set -gF @mux15_status_right_length '#{status-right-length}'",
             self.overlay,
         )
 
     def test_previous_add_button_is_migrated_before_install_guards(self):
-        migration = self.overlay.index("if-shell -F '#{m/r:^[^ ]*letee-new] ＋ add ,#{status-right}}' {")
-        self.assertIn("set -gF status-right '#{s/^[^ ]*letee-new] ＋ add [^ ]* //:status-right}'", self.overlay)
+        migration = self.overlay.index("if-shell -F '#{m/r:^[^ ]*mux15-new] ＋ add ,#{status-right}}' {")
+        self.assertIn("set -gF status-right '#{s/^[^ ]*mux15-new] ＋ add [^ ]* //:status-right}'", self.overlay)
         self.assertIn("#{e|-:#{status-right-length},9}", self.overlay)
-        self.assertIn("set -g @letee_status_right_length ''", self.overlay)
-        self.assertLess(migration, self.overlay.index("#{!=:#{status-right-length},#{@letee_status_right_length}}"))
-        self.assertLess(migration, self.overlay.index("#{m:*#\\[*range=user\\|letee-new]*"))
+        self.assertIn("set -g @mux15_status_right_length ''", self.overlay)
+        self.assertLess(migration, self.overlay.index("#{!=:#{status-right-length},#{@mux15_status_right_length}}"))
+        self.assertLess(migration, self.overlay.index("#{m:*#\\[*range=user\\|mux15-new]*"))
 
     def test_duplicate_guard_matches_range_marker_after_style_attributes(self):
         guard = next(
@@ -1761,12 +1761,12 @@ class TmuxOverlayFileTest(unittest.TestCase):
             if line.startswith("if-shell -F ") and "#{m:" in line
         )
         pattern = re.search(r"#\{m:(.*),#\{status-right\}\}", guard).group(1)
-        self.assertEqual(pattern, r"*#\[*range=user\|letee-new]*")
+        self.assertEqual(pattern, r"*#\[*range=user\|mux15-new]*")
 
     def test_new_window_mouse_range_creates_a_window_in_the_active_directory(self):
         binding = next(line for line in self.commands if line.startswith("bind -n MouseDown1Status "))
         self.assertIn(
-            "#{==:#{mouse_status_range},letee-new}",
+            "#{==:#{mouse_status_range},mux15-new}",
             binding,
         )
         self.assertIn(
@@ -1789,7 +1789,7 @@ class TmuxOverlayFileTest(unittest.TestCase):
 
     def test_new_window_button_label_is_ascii_and_length_matches_label(self):
         line = next(line for line in self.commands if line.strip().startswith("set -gF status-right '#["))
-        label = re.search(r"range=user\|letee-new\](.*?)#\[default", line).group(1)
+        label = re.search(r"range=user\|mux15-new\](.*?)#\[default", line).group(1)
         self.assertTrue(label.isascii(), label)
         # The button plus the space separating it from the user's status-right.
         self.assertIn(f"#{{e|+:#{{status-right-length}},{len(label) + 1}}}", self.overlay)
@@ -1838,21 +1838,21 @@ class TmuxOverlayFileTest(unittest.TestCase):
 
     def test_file_clicks_are_inner_only_quoted_and_other_events_are_forwarded(self):
         feature = self.overlay.split('# File links belong to the inner server,', 1)[1]
-        self.assertIn('#{&&:#{>=:#{version},3.4},#{m:*/letee.inner,#{socket_path}}}', feature)
+        self.assertIn('#{&&:#{>=:#{version},3.4},#{m:*/mux15.inner,#{socket_path}}}', feature)
         self.assertIn("bind -n C-MouseDown1Pane", feature)
-        self.assertIn("#{m:letee-open:///*,#{mouse_hyperlink}}", feature)
+        self.assertIn("#{m:mux15-open:///*,#{mouse_hyperlink}}", feature)
         for field in ("socket_path", "mouse_pane", "mouse_hyperlink"):
             self.assertIn("#{q:" + field + "}", feature)
         self.assertEqual(feature.count("} { send-keys -M }"), 3)
-        self.assertIn("set -s -t = '@letee_open_file_click_#{client_pid}' 1", feature)
+        self.assertIn("set -s -t = '@mux15_open_file_click_#{client_pid}' 1", feature)
         for key in ("C-MouseUp1Pane", "MouseUp1Pane"):
-            self.assertIn(f"bind -n {key} if-shell -F -t = '#{{E:##{{@letee_open_file_click_#{{client_pid}}#}}}}'", feature)
-        self.assertEqual(feature.count("set -su -t = '@letee_open_file_click_#{client_pid}'"), 2)
+            self.assertIn(f"bind -n {key} if-shell -F -t = '#{{E:##{{@mux15_open_file_click_#{{client_pid}}#}}}}'", feature)
+        self.assertEqual(feature.count("set -su -t = '@mux15_open_file_click_#{client_pid}'"), 2)
 
     def test_package_ships_the_overlay_file(self):
         pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
         package_data = tomllib.loads(pyproject.read_text())["tool"]["setuptools"]["package-data"]
-        self.assertIn("tmux-overlay.conf", package_data["letee"])
+        self.assertIn("tmux-overlay.conf", package_data["mux15"])
         self.assertTrue(sessions.OVERLAY_FILE.exists())
         self.assertEqual(sessions.OVERLAY_FILE.name, "tmux-overlay.conf")
 

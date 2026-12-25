@@ -9,7 +9,7 @@ RUN set -eux; \
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
-COPY letee/ letee/
+COPY mux15/ mux15/
 RUN pip install --no-cache-dir .
 
 CMD ["sleep", "infinity"]

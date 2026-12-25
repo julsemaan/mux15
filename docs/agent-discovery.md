@@ -1,10 +1,10 @@
 # Agent discovery
 
-Letee finds coding agents through JSON status files written by the `agent-status` plugin. Native Codex discovery is enabled by default where supported and does not need the plugin. Install the plugin for other agents and unsupported servers, local or remote.
+mux15 finds coding agents through JSON status files written by the `agent-status` plugin. Native Codex discovery is enabled by default where supported and does not need the plugin. Install the plugin for other agents and unsupported servers, local or remote.
 
 ## Experimental native Codex
 
-Native OSC 7501 discovery is enabled by default. Opt out with this letee config:
+Native OSC 7501 discovery is enabled by default. Opt out with this mux15 config:
 
 ```toml
 experimental_native_codex = false
@@ -35,19 +35,19 @@ background service changes are involved.
 
 ## Install the plugin
 
-Run this on each machine where letee is installed:
+Run this on each machine where mux15 is installed:
 
 ```sh
-letee agents install
+mux15 agents install
 ```
 
 It installs the plugin into each supported agent on PATH (Claude Code, Codex, Pi, and OpenCode), prints one line per agent, and is safe to re-run. Then restart your agents. In Codex, open `/hooks` and trust the agent-status hooks.
 
-The Claude Code and Codex hooks run on the Python behind the `agent-status` command, which the letee install script provides. Without that command on PATH, they need `python3` 3.10 or newer instead.
+The Claude Code and Codex hooks run on the Python behind the `agent-status` command, which the mux15 install script provides. Without that command on PATH, they need `python3` 3.10 or newer instead.
 
 ### Manual install
 
-Use these commands if letee isn't installed on the machine.
+Use these commands if mux15 isn't installed on the machine.
 
 #### Claude Code
 
@@ -90,7 +90,7 @@ Add this to `~/.config/opencode/opencode.json`, then restart OpenCode:
 
 ## How discovery works
 
-Letee reads status files from these locations, in order:
+mux15 reads status files from these locations, in order:
 
 1. `$AGENT_STATUS_DIR`
 2. `$XDG_STATE_HOME/agent-status`
@@ -98,6 +98,6 @@ Letee reads status files from these locations, in order:
 
 It accepts running agents updated within 60 seconds and matches each record to its exact tmux socket and pane ID. Only agents inside tracked sessions appear. Press `C-s a` to open the Agents view.
 
-When several agents report the same pane, such as subagents running inside a parent agent, letee shows the one that started first. This needs agent-status plugins 0.1.38 or later, so update the plugins you already have installed.
+When several agents report the same pane, such as subagents running inside a parent agent, mux15 shows the one that started first. This needs agent-status plugins 0.1.38 or later, so update the plugins you already have installed.
 
-For agent states, ordering, alerts, exact-pane navigation, and termination, see the [agent reference](https://github.com/julsemaan/letee/blob/main/docs/agents.md).
+For agent states, ordering, alerts, exact-pane navigation, and termination, see the [agent reference](https://github.com/julsemaan/mux15/blob/main/docs/agents.md).

@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from typing import Any, TextIO
 
 
-_CONTEXT: ContextVar[dict[str, Any]] = ContextVar("letee_diagnostic_context", default={})
+_CONTEXT: ContextVar[dict[str, Any]] = ContextVar("mux15_diagnostic_context", default={})
 _DEFAULT_LOCK = threading.Lock()
 _DEFAULT: Diagnostics | None = None
 _DRAIN_TIMEOUT = 1.0
@@ -29,9 +29,9 @@ _QUEUE_LIMIT = 4096
 def _server_name() -> str:
     # Configuration validation can itself log. Do not import or validate it here.
     # Relay processes do not run the CLI's named-server initialization.
-    if os.environ.get("LETEE_ATTACHMENT_ID") and os.environ.get("LETEE_COCKPIT"):
-        return os.environ["LETEE_COCKPIT"]
-    config = sys.modules.get("letee.config")
+    if os.environ.get("MUX15_ATTACHMENT_ID") and os.environ.get("MUX15_COCKPIT"):
+        return os.environ["MUX15_COCKPIT"]
+    config = sys.modules.get("mux15.config")
     return getattr(config, "_CURRENT_SERVER", "default")
 
 
@@ -42,7 +42,7 @@ class Diagnostics:
         *,
         server: str | None = None,
     ) -> None:
-        configured = os.environ.get("LETEE_DEBUG_LOG") if path is None else path
+        configured = os.environ.get("MUX15_DEBUG_LOG") if path is None else path
         self.configured = configured or None
         self.path: Path | None = None
         self.server = server or _server_name()
@@ -74,7 +74,7 @@ class Diagnostics:
             return
         self._warned = True
         try:
-            sys.stderr.write(f"letee: diagnostic log {stage} failed; records may be lost\n")
+            sys.stderr.write(f"mux15: diagnostic log {stage} failed; records may be lost\n")
         except Exception:
             pass
 
@@ -101,7 +101,7 @@ class Diagnostics:
         try:
             self._writer = threading.Thread(
                 target=self._write_loop,
-                name="letee-diagnostics",
+                name="mux15-diagnostics",
                 daemon=True,
             )
             self._writer.start()
@@ -266,7 +266,7 @@ class Diagnostics:
 
 
 def _configured_path() -> str:
-    return os.environ.get("LETEE_DEBUG_LOG", "")
+    return os.environ.get("MUX15_DEBUG_LOG", "")
 
 
 def get_diagnostics(server: str | None = None) -> Diagnostics:

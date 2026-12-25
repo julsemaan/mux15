@@ -57,7 +57,7 @@ def _bind_key(key_value: str, *command: str) -> None:
         tmux.tmux("bind-key", "-n", eff, *command)
 
 def help_command(prefix: str, keybindings: dict[str, str] | None = None, sidebar_keybindings: dict[str, str] | None = None) -> str:
-    ascii_mode = os.environ.get("LETEE_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
+    ascii_mode = os.environ.get("MUX15_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
     move_handle = "=" if ascii_mode else "↕"
     if keybindings is None:
         try:
@@ -69,7 +69,7 @@ def help_command(prefix: str, keybindings: dict[str, str] | None = None, sidebar
         sidebar_keybindings = load_sidebar_keybindings()
     kb = DEFAULT_KEYBINDINGS | keybindings
     skb = sidebar_keybindings
-    text = f"""letee
+    text = f"""mux15
 
 Navigation
   {_display_key(prefix, kb["focus_agents"])}  focus/open Agents
@@ -124,39 +124,39 @@ Recovery
     return f"printf %s {shlex.quote(text)}; exec tail -f /dev/null"
 
 
-SIDEBAR = f"{shlex.quote(sys.executable)} -m letee sidebar"
-FOCUS_SIDEBAR = f"{shlex.quote(sys.executable)} -m letee focus-sidebar"
+SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 sidebar"
+FOCUS_SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 focus-sidebar"
 SIDEBAR_ACTION_KEYS = {"add": "F11", "remove": "F8", "kill": "F9", "alert": "F10", "previous_agent": "F12", "next_agent": "F5", "previous_session": "F3", "next_session": "F4"}
 TARGET = f"{tmux.SESSION}:{tmux.WINDOW}"
-COCKPIT_OPTION = "@letee_cockpit"
-SIDEBAR_PANE_OPTION = "@letee_sidebar_pane"
-SIDEBAR_WIDTH_OPTION = "@letee_sidebar_width"
-SIDEBAR_COMPACT_OPTION = "@letee_sidebar_compact"
-RIGHT_PANE_OPTION = "@letee_right_pane"
-CURRENT_TARGET_OPTION = "@letee_current_target"
-RENAMED_TARGET_OPTION = "@letee_renamed_target"
-STARTUP_OPTION = "@letee_startup"
-STARTUP_LAUNCH_OPTION = "@letee_startup_launch"
-ATTACHMENT_FAILURE_OPTION = "@letee_attachment_failure"
-EXPECTED_RIGHT_PANE_DEATH_OPTION = "@letee_expected_right_pane_death"
-EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION = "@letee_expected_right_pane_death_target"
-EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION = "@letee_expected_right_pane_death_generation"
+COCKPIT_OPTION = "@mux15_cockpit"
+SIDEBAR_PANE_OPTION = "@mux15_sidebar_pane"
+SIDEBAR_WIDTH_OPTION = "@mux15_sidebar_width"
+SIDEBAR_COMPACT_OPTION = "@mux15_sidebar_compact"
+RIGHT_PANE_OPTION = "@mux15_right_pane"
+CURRENT_TARGET_OPTION = "@mux15_current_target"
+RENAMED_TARGET_OPTION = "@mux15_renamed_target"
+STARTUP_OPTION = "@mux15_startup"
+STARTUP_LAUNCH_OPTION = "@mux15_startup_launch"
+ATTACHMENT_FAILURE_OPTION = "@mux15_attachment_failure"
+EXPECTED_RIGHT_PANE_DEATH_OPTION = "@mux15_expected_right_pane_death"
+EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION = "@mux15_expected_right_pane_death_target"
+EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION = "@mux15_expected_right_pane_death_generation"
 _EXPECTED_RIGHT_PANE_DEATH_PENDING = "1"
 _EXPECTED_RIGHT_PANE_DEATH_CONSUMED = "consumed"
 _EXPECTED_RIGHT_PANE_DEATH_SUCCEEDED = "succeeded"
-CURRENT_AGENT_OPTION = "@letee_current_agent"
-BELL_TARGET_OPTION = "@letee_bell_target"
-ROOT_KEYS_OPTION = "@letee_root_keys"
-ATTACHMENT_LAUNCH_GENERATION_OPTION = "@letee_attachment_launch_generation"
-ATTACHMENT_FAILURE_TARGET_OPTION = "@letee_attachment_failure_target"
-ATTACHMENT_FAILURE_GENERATION_OPTION = "@letee_attachment_failure_generation"
-ATTACHMENT_ID_OPTION = "@letee_attachment_id"
-ATTACHMENT_GENERATION_OPTION = "@letee_attachment_generation"
-ATTACHMENT_TARGET_OPTION = "@letee_attachment_target"
-ATTACHMENT_AGENT_OPTION = "@letee_attachment_agent"
-ATTACHMENT_SWITCH_OPTION = "@letee_attachment_switch"
-ATTACHMENT_RUN_OPTION = "@letee_attachment_run"
-NO_COCKPIT = "No valid letee. Run: letee"
+CURRENT_AGENT_OPTION = "@mux15_current_agent"
+BELL_TARGET_OPTION = "@mux15_bell_target"
+ROOT_KEYS_OPTION = "@mux15_root_keys"
+ATTACHMENT_LAUNCH_GENERATION_OPTION = "@mux15_attachment_launch_generation"
+ATTACHMENT_FAILURE_TARGET_OPTION = "@mux15_attachment_failure_target"
+ATTACHMENT_FAILURE_GENERATION_OPTION = "@mux15_attachment_failure_generation"
+ATTACHMENT_ID_OPTION = "@mux15_attachment_id"
+ATTACHMENT_GENERATION_OPTION = "@mux15_attachment_generation"
+ATTACHMENT_TARGET_OPTION = "@mux15_attachment_target"
+ATTACHMENT_AGENT_OPTION = "@mux15_attachment_agent"
+ATTACHMENT_SWITCH_OPTION = "@mux15_attachment_switch"
+ATTACHMENT_RUN_OPTION = "@mux15_attachment_run"
+NO_COCKPIT = "No valid mux15. Run: mux15"
 # Find popup styling. Passed per popup because tmux next-3.9 removed the global popup options.
 FIND_POPUP_STYLE = (
     "-b", "rounded",
@@ -176,19 +176,19 @@ class StatusSnapshot:
     parked_bells: frozenset[Target] = frozenset()
 
 
-def _letee_command(*args: str) -> str:
-    command = [sys.executable, "-m", "letee"]
+def _mux15_command(*args: str) -> str:
+    command = [sys.executable, "-m", "mux15"]
     if tmux.SERVER != DEFAULT_SERVER:
         command.extend(("-L", tmux.SERVER))
     return shlex.join((*command, *args))
 
 
 def _sidebar_command() -> str:
-    return _letee_command("sidebar")
+    return _mux15_command("sidebar")
 
 
 def _focus_sidebar_command(region: str) -> str:
-    return _letee_command("focus-sidebar", region)
+    return _mux15_command("focus-sidebar", region)
 
 
 def _option(name: str) -> str:
@@ -242,7 +242,7 @@ def _ensure_client_size() -> bool | tuple[str, os.terminal_size]:
         if len(parts) != 5:
             continue
         pid_s, tty, w_s, h_s, session = parts
-        # Only consider clients attached to the letee session if tmux reports it.
+        # Only consider clients attached to the mux15 session if tmux reports it.
         # When filtering by -t SESSION tmux already limits to that session,
         # but guard against unexpected output: if session is present and not ours, skip.
         # Detached clients have no session association; they appear only when -t is omitted,
@@ -361,9 +361,9 @@ def repair_layout(left: str) -> None:
 
 def _install_layout_hooks(left: str, sidebar_width: int) -> None:
     for event, op in (("client-detached", "detach"), ("client-attached", "attach")):
-        callback = f"{shlex.quote(sys.executable)} -m letee.parking #{{q:@letee_relay}} {op}"
+        callback = f"{shlex.quote(sys.executable)} -m mux15.parking #{{q:@mux15_relay}} {op}"
         # attach -d can report the old client's detach after the new attach.
-        guard = "#{?@letee_relay,1,0}"
+        guard = "#{?@mux15_relay,1,0}"
         if op == "detach":
             guard = f"#{{&&:{guard},#{{==:#{{session_attached}},0}}}}"
         tmux.tmux("set-hook", "-t", tmux.SESSION, event,
@@ -399,8 +399,8 @@ def _install_bindings(
     )
     tmux.tmux("bind-key", prefix, "send-prefix")
     _bind_key(keybindings["detach"], "detach-client")
-    _bind_key(keybindings["toggle_sidebar"], "run-shell", _letee_command("toggle-sidebar"))
-    _bind_key(keybindings["find_work"], "run-shell", "-b", _letee_command("find-work"))
+    _bind_key(keybindings["toggle_sidebar"], "run-shell", _mux15_command("toggle-sidebar"))
+    _bind_key(keybindings["find_work"], "run-shell", "-b", _mux15_command("find-work"))
     _bind_key(keybindings["quit"], "kill-session", "-t", tmux.SESSION)
     _bind_key(keybindings["focus_agents"], "run-shell", _focus_sidebar_command("agents"))
     _bind_key(keybindings["focus_sessions"], "run-shell", _focus_sidebar_command("sessions"))
@@ -416,7 +416,7 @@ def _install_bindings(
     _bind_key(keybindings["focus_right"], "select-pane", "-t", right_pane)
     _bind_key(keybindings["help"], "respawn-pane", "-k", "-t", right_pane, help_cmd)
     for slot in range(1, 10):
-        tmux.tmux("bind-key", str(slot), "run-shell", _letee_command("switch-session", str(slot)))
+        tmux.tmux("bind-key", str(slot), "run-shell", _mux15_command("switch-session", str(slot)))
     new_root_keys = [_split_prefix_value(v)[1] for v in keybindings.values() if not _split_prefix_value(v)[0]]
     if new_root_keys:
         tmux.tmux("set-option", "-t", tmux.SESSION, ROOT_KEYS_OPTION, shlex.join(new_root_keys))
@@ -443,12 +443,12 @@ def _install_bell_hook() -> None:
     tmux.tmux("set-window-option", "-t", TARGET, "monitor-bell", "on")
     tmux.tmux("set-option", "-t", tmux.SESSION, "bell-action", "any")
     # alert-bell runs in the selected window, not necessarily the one that rang.
-    source = "#{W:#{?#{==:#{window_id},#{hook_window}},#{@letee_attachment_id},}}"
+    source = "#{W:#{?#{==:#{window_id},#{hook_window}},#{@mux15_attachment_id},}}"
     tmux.tmux("set-hook", "-t", tmux.SESSION, "alert-bell",
               "if-shell -F '#{W:#{?#{==:#{window_id},#{hook_window}},#{==:#{window_name},cockpit},}}' "
-              "{ set-option -F -t letee @letee_bell_target '#{@letee_current_target}' } "
-              f"{{ if-shell -F '#{{==:#{{m:*:{source}:*,#{{@letee_park_bells}}}},0}}' "
-              f"{{ set-option -aF -t letee @letee_park_bells ':{source}:' }} }}")
+              "{ set-option -F -t mux15 @mux15_bell_target '#{@mux15_current_target}' } "
+              f"{{ if-shell -F '#{{==:#{{m:*:{source}:*,#{{@mux15_park_bells}}}},0}}' "
+              f"{{ set-option -aF -t mux15 @mux15_park_bells ':{source}:' }} }}")
 
 
 def _unavailable_command(target: Target | None = None) -> str:
@@ -500,7 +500,7 @@ def _right_pane_death_action(
     target: Target | None = None,
     record_failure: bool = True,
 ) -> str:
-    cleanup = "set-option -u -t letee @letee_current_agent ; set-option -u -t letee @letee_bell_target"
+    cleanup = "set-option -u -t mux15 @mux15_current_agent ; set-option -u -t mux15 @mux15_bell_target"
     marker_cleanup = _clear_expected_right_pane_death()
     if succeeded:
         return (
@@ -535,8 +535,8 @@ def _reconnecting_command(target: Target, status: str = "") -> str:
             "You can switch to another session while this finishes.")
         return command.replace("while :", "started=$(date +%s); while :").replace(
             '"$dots"; sleep', '"$dots $(($(date +%s)-started))s"; sleep')
-    if status == sessions.LETEE_MISSING:
-        return _letee_command("install-remote", "--", target.host, target.session)
+    if status == sessions.MUX15_MISSING:
+        return _mux15_command("install-remote", "--", target.host, target.session)
     return _animated_command(target, "Connection interrupted", "Reconnecting")
 
 
@@ -595,8 +595,8 @@ def _install_right_pane_reset(left: str, right: str, prefix: str) -> None:
             "pane_dead_signal", EXPECTED_RIGHT_PANE_DEATH_OPTION,
         )
         callback = (
-            (f"env LETEE_DEBUG_LOG={shlex.quote(str(debug.path.resolve()))} "
-             + _letee_command("attachment-exited")).replace("#", "##")
+            (f"env MUX15_DEBUG_LOG={shlex.quote(str(debug.path.resolve()))} "
+             + _mux15_command("attachment-exited")).replace("#", "##")
             + f" --parent-run-id #{{q:{ATTACHMENT_RUN_OPTION}}}'' -- "
             + " ".join(f"#{{q:{field}}}''" for field in fields)
         )
@@ -626,7 +626,7 @@ def _install_right_pane_reset(left: str, right: str, prefix: str) -> None:
         )
     slot = _option_equals(RIGHT_PANE_OPTION, "#{hook_pane}")
     dead = "#{&&:#{==:#{window_name},cockpit},#{pane_dead}}"
-    visit = "#{||:#{==:#{@letee_cache},},#{==:#{@letee_visit},#{@letee_startup_launch}}}"
+    visit = "#{||:#{==:#{@mux15_cache},},#{==:#{@mux15_visit},#{@mux15_startup_launch}}}"
     command = (
         f"if-shell -F '#{{&&:{slot},#{{&&:{dead},{visit}}}}}' "
         f"{{ {callback_action}{expected_death} }}"
@@ -742,7 +742,7 @@ def _prepare_remote_hosts(hosts: list[str]) -> None:
     interactive = sys.stdin.isatty()
     diagnostics.log("ssh_preparation", outcome="started", interactive=interactive, host_count=len(hosts))
     if interactive:
-        print("Preparing SSH access before opening letee.", flush=True)
+        print("Preparing SSH access before opening mux15.", flush=True)
         print("Enter key passphrase if OpenSSH asks. If an SSH agent is available, successfully used keys will be saved in it.", flush=True)
         print("Press Ctrl-C to cancel.", flush=True)
     agent_ready = sessions.ensure_ssh_agent()
@@ -787,12 +787,12 @@ def _prepare_remote_hosts(hosts: list[str]) -> None:
                 results[host] = sessions.prepare_host(host)
 
     # Fills the tmux-path cache that startup just cleared, so discovery skips this round trip.
-    missing = set(sessions.missing_letee([host for host in hosts if results.get(host, False)]))
+    missing = set(sessions.missing_mux15([host for host in hosts if results.get(host, False)]))
     ready = 0
     failed: list[str] = []
     for index, host in enumerate(hosts, 1):
         if host in missing:
-            outcome = sessions.LETEE_MISSING
+            outcome = sessions.MUX15_MISSING
         elif results.get(host, False):
             outcome = "ready"
             ready += 1
@@ -801,15 +801,15 @@ def _prepare_remote_hosts(hosts: list[str]) -> None:
             failed.append(host)
         diagnostics.log("ssh_preparation_host", host=host, outcome=outcome)
         print(f"[{index}/{len(hosts)}] {host} — {outcome}", flush=True)
-    diagnostics.log("ssh_preparation", outcome="completed", ready_count=ready, failed_count=len(failed), letee_missing_count=len(missing))
+    diagnostics.log("ssh_preparation", outcome="completed", ready_count=ready, failed_count=len(failed), mux15_missing_count=len(missing))
     summary = f"SSH check complete: {ready} ready, {len(failed)} failed"
-    print(f"{summary}, {len(missing)} letee missing." if missing else f"{summary}.", flush=True)
+    print(f"{summary}, {len(missing)} mux15 missing." if missing else f"{summary}.", flush=True)
     for host in hosts:
         if host in missing:
-            print(f"Install letee on {host}: {sessions.INSTALL_COMMAND}", flush=True)
+            print(f"Install mux15 on {host}: {sessions.INSTALL_COMMAND}", flush=True)
     if failed:
         print(f"Failed hosts remain unavailable. Run `ssh {failed[0]}` to diagnose.", flush=True)
-    print("Starting letee...", flush=True)
+    print("Starting mux15...", flush=True)
 
 
 def cockpit() -> int:
@@ -818,7 +818,7 @@ def cockpit() -> int:
         width = shutil.get_terminal_size((80, 24)).columns
         if width < 90:
             operation.outcome = "rejected"
-            print("Terminal too narrow for letee: need at least 90 columns.", file=sys.stderr)
+            print("Terminal too narrow for mux15: need at least 90 columns.", file=sys.stderr)
             return 2
         if _valid():
             ensure_cockpit()
@@ -873,7 +873,7 @@ def find_work() -> int:
     ).split()
     status = tmux.tmux(
         "display-popup", "-E", "-T", " Find ", *FIND_POPUP_STYLE, "-w", width, "-h", height, "-x", "C", "-y", "C",
-        _letee_command("finder"), check=False, timeout=None,
+        _mux15_command("finder"), check=False, timeout=None,
     ).returncode
     if status == 0:
         # Modal popups block pane selection; cache promotion may replace the pane.
@@ -1002,7 +1002,7 @@ def _install_attachment_identity(pane: str, generation: str, fields: dict[str, s
         diagnostics.error(error, handling="ignored", operation="attachment_identity")
 
 
-_RESPAWN_SUCCEEDED = "letee-respawn-succeeded"
+_RESPAWN_SUCCEEDED = "mux15-respawn-succeeded"
 
 
 def _respawn_attachment(pane: str, command: str, target: Target | None = None, *,
@@ -1016,11 +1016,11 @@ def _respawn_attachment(pane: str, command: str, target: Target | None = None, *
     )
     if cache:
         metadata += (
-            "set-option", "-p", "-F", "-t", pane, "@letee_visit", "#{@letee_startup_launch}", ";",
-            "set-option", "-p", "-t", pane, "@letee_cache", cache, ";",
+            "set-option", "-p", "-F", "-t", pane, "@mux15_visit", "#{@mux15_startup_launch}", ";",
+            "set-option", "-p", "-t", pane, "@mux15_cache", cache, ";",
             "set-option", "-p", "-t", pane, ATTACHMENT_ID_OPTION, attachment_id, ";",
             "set-option", "-p", "-F", "-t", pane, ATTACHMENT_GENERATION_OPTION, "#{pane_pid}", ";",
-            "set-option", "-t", tmux.SESSION, "@letee_relay", attachment_id, ";",
+            "set-option", "-t", tmux.SESSION, "@mux15_relay", attachment_id, ";",
         )
     try:
         result = tmux.tmux(
@@ -1126,20 +1126,20 @@ def switch(
     def markers(slot: str, *, warm: bool = True) -> str:
         startup = f"{target.format()}\t{deadline}"
         commands = [
-            f"set-option -t letee {STARTUP_OPTION} {shlex.quote(startup)}",
-            f"set-option -t letee {STARTUP_LAUNCH_OPTION} {shlex.quote(launch)}",
-            f"set-option -u -t letee {RENAMED_TARGET_OPTION}",
-            f"set-option -u -t letee {ATTACHMENT_FAILURE_TARGET_OPTION}",
-            f"set-option -u -t letee {ATTACHMENT_FAILURE_GENERATION_OPTION}",
-            f"set-option -t letee {CURRENT_TARGET_OPTION} {target.format()}",
-            f"set-option -t letee {CURRENT_AGENT_OPTION} {shlex.quote(agent_id)}" if agent_id else
-            f"set-option -u -t letee {CURRENT_AGENT_OPTION}",
-            f"set-option -u -t letee {BELL_TARGET_OPTION}",
+            f"set-option -t mux15 {STARTUP_OPTION} {shlex.quote(startup)}",
+            f"set-option -t mux15 {STARTUP_LAUNCH_OPTION} {shlex.quote(launch)}",
+            f"set-option -u -t mux15 {RENAMED_TARGET_OPTION}",
+            f"set-option -u -t mux15 {ATTACHMENT_FAILURE_TARGET_OPTION}",
+            f"set-option -u -t mux15 {ATTACHMENT_FAILURE_GENERATION_OPTION}",
+            f"set-option -t mux15 {CURRENT_TARGET_OPTION} {target.format()}",
+            f"set-option -t mux15 {CURRENT_AGENT_OPTION} {shlex.quote(agent_id)}" if agent_id else
+            f"set-option -u -t mux15 {CURRENT_AGENT_OPTION}",
+            f"set-option -u -t mux15 {BELL_TARGET_OPTION}",
         ]
         if warm:
             commands.extend([
-                f"set-option -p -t {slot} @letee_visit {launch}",
-                f"set-option -F -t {slot} @letee_relay '#{{{ATTACHMENT_ID_OPTION}}}'",
+                f"set-option -p -t {slot} @mux15_visit {launch}",
+                f"set-option -F -t {slot} @mux15_relay '#{{{ATTACHMENT_ID_OPTION}}}'",
                 f"set-option -p -t {slot} {ATTACHMENT_RUN_OPTION} {shlex.quote(debug.run_id or '')}",
                 f"set-option -p -t {slot} {ATTACHMENT_SWITCH_OPTION} {shlex.quote(switch_id or '')}",
                 f"set-option -p -t {slot} {ATTACHMENT_AGENT_OPTION} {shlex.quote(agent_id or '')}",
@@ -1147,8 +1147,8 @@ def switch(
         else:
             commands.extend([
                 f"set-option -p -t {slot} {ATTACHMENT_LAUNCH_GENERATION_OPTION} ''",
-                f"set-option -pu -t {slot} @letee_cache",
-                "set-option -u -t letee @letee_relay",
+                f"set-option -pu -t {slot} @mux15_cache",
+                "set-option -u -t mux15 @mux15_relay",
             ])
         return " ; ".join(commands)
 
@@ -1224,7 +1224,7 @@ def switch(
                     parking.reconcile(parking.key(master))
             values = dict(ATTACHMENT_ID=attachment_id, LAUNCH_ID=launch, SCOPE=tmux.SOCKET, COCKPIT=tmux.SERVER,
                           MASTER=master, INPUT_ID=input_id or "", SWITCH_ID=switch_id or "")
-            env = tuple(arg for name, value in values.items() for arg in ("-e", f"LETEE_{name}={value}"))
+            env = tuple(arg for name, value in values.items() for arg in ("-e", f"MUX15_{name}={value}"))
         if attachment_id:
             diagnostics.log(
                 "attachment_requested", attachment_id=attachment_id, launch_id=launch,
@@ -1541,7 +1541,7 @@ def _parse_status_snapshot(text: str) -> StatusSnapshot | None:
 
 
 def status_snapshot() -> StatusSnapshot | None:
-    bells = "#{W:#{?#{m:*:#{@letee_attachment_id}:*,#{@letee_park_bells}},#,#{@letee_attachment_target},}}"
+    bells = "#{W:#{?#{m:*:#{@mux15_attachment_id}:*,#{@mux15_park_bells}},#,#{@mux15_attachment_target},}}"
     text = tmux.out(
         "display-message", "-p", "-t", TARGET,
         f"#{{pane_id}}\t#{{{SIDEBAR_PANE_OPTION}}}\t#{{{CURRENT_TARGET_OPTION}}}\t#{{{BELL_TARGET_OPTION}}}{bells}\t#{{{CURRENT_AGENT_OPTION}}}\t#{{{ATTACHMENT_FAILURE_TARGET_OPTION}}}\t#{{{ATTACHMENT_FAILURE_GENERATION_OPTION}}}\t.",
@@ -1557,8 +1557,8 @@ def current_target(*, repair: bool = False) -> Target | None:
     if not pane:
         return target
     command = tmux.out("display-message", "-p", "-t", pane,
-                       "#{?#{&&:#{@letee_cache},#{==:#{@letee_attachment_generation},#{pane_pid}}},"
-                       "warm=#{@letee_attachment_target},#{pane_start_command}}", check=False)
+                       "#{?#{&&:#{@mux15_cache},#{==:#{@mux15_attachment_generation},#{pane_pid}}},"
+                       "warm=#{@mux15_attachment_target},#{pane_start_command}}", check=False)
     if command.startswith("warm="):
         # Navigation intent only. The relay, not this marker, authorizes input.
         return _parse_target_option(command.removeprefix("warm="))
@@ -1572,7 +1572,7 @@ def current_target(*, repair: bool = False) -> Target | None:
         parts = shlex.split(command)
         parsed_command = command
         parsed_target = None
-        if (len(parts) >= 6 and parts[:3] == [sys.executable, "-m", "letee.attachment"]
+        if (len(parts) >= 6 and parts[:3] == [sys.executable, "-m", "mux15.attachment"]
                 and (parts[4] == "--argv-file" or parts[4:6] == ["--", "ssh"])):
             parsed_target = parse_target(parts[3])
             parsed_command = ""

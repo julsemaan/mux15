@@ -2,7 +2,7 @@ import curses
 import unittest
 from unittest.mock import patch
 
-from letee import tui
+from mux15 import tui
 
 
 class TuiTest(unittest.TestCase):
@@ -10,7 +10,7 @@ class TuiTest(unittest.TestCase):
         for encoding, override, expected in (("UTF-8", "", False), ("UTF-8", "1", True), ("ASCII", "", True)):
             with self.subTest(encoding=encoding, override=override), patch.object(
                 tui.locale, "getpreferredencoding", return_value=encoding
-            ), patch.dict(tui.os.environ, {"LETEE_ASCII": override}):
+            ), patch.dict(tui.os.environ, {"MUX15_ASCII": override}):
                 self.assertEqual(tui.ascii_mode(), expected)
 
     def test_icons_spinner_and_status_fallback(self):

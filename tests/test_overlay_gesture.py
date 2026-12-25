@@ -9,8 +9,8 @@ import tempfile
 import time
 import unittest
 
-from letee import tmux as tmux_module
-from letee.sessions import OVERLAY_FILE
+from mux15 import tmux as tmux_module
+from mux15.sessions import OVERLAY_FILE
 
 
 TMUX_TEST_BIN = os.environ.get("TMUX_TEST_BIN") or tmux_module.bundled_tmux_path()
@@ -55,7 +55,7 @@ class ControlClient:
         # if-shell branches produce extra control responses. A queued marker
         # waits for those branches instead of mistaking one for our next query.
         self.sequence += 1
-        marker = f"__letee_done_{self.sequence}__"
+        marker = f"__mux15_done_{self.sequence}__"
         command = command.replace("\n", " ") + f" ; display-message -p -t scratch {marker}\n"
         self.process.stdin.write(command.encode())
         self.process.stdin.flush()
@@ -79,7 +79,7 @@ class OverlayGestureTest(unittest.TestCase):
         live = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
         before = set(live.iterdir()) if live.exists() else set()
         overlay = OVERLAY_FILE.read_text()
-        press = re.search(r"^\s*(set .+@letee_open_file_click[^\n]*)$", overlay, re.M).group(1)
+        press = re.search(r"^\s*(set .+@mux15_open_file_click[^\n]*)$", overlay, re.M).group(1)
 
         region_keys = [prefix + "MouseUp1" + region
                        for region in ("Status", "StatusLeft", "StatusRight", "Border")
@@ -93,10 +93,10 @@ class OverlayGestureTest(unittest.TestCase):
             binding = re.search(
                 rf"bind -n {key} (if-shell [^\n]+ \{{\n[^\n]+\n\}}) \{{ send-keys -M \}}", overlay,
             ).group(1)
-            return binding.replace("-t =", f"-t {pane}") + " { set -s '@letee_test_forwarded_#{client_pid}' 1 }"
+            return binding.replace("-t =", f"-t {pane}") + " { set -s '@mux15_test_forwarded_#{client_pid}' 1 }"
 
         with tempfile.TemporaryDirectory() as directory:
-            argv = [str(TMUX_TEST_BIN), "-S", str(Path(directory) / "letee.inner")]
+            argv = [str(TMUX_TEST_BIN), "-S", str(Path(directory) / "mux15.inner")]
             env = {**os.environ, "TMUX_TMPDIR": directory}
             env.pop("TMUX", None)
 
@@ -127,39 +127,39 @@ class OverlayGestureTest(unittest.TestCase):
                     return client.command(shlex.join(["display-message", "-p", "-t", pane_b, "#{" + key + "}"]))
 
                 first.command(press.replace("-t =", f"-t {pane_a}"))
-                self.assertEqual(option(first, "@letee_open_file_click_" + ids[0]), "1")
+                self.assertEqual(option(first, "@mux15_open_file_click_" + ids[0]), "1")
                 # Another client's ordinary release must still reach its app.
                 second.command(release("MouseUp1Pane", pane_b))
-                self.assertEqual(option(second, "@letee_test_forwarded_" + ids[1]), "1")
-                self.assertEqual(option(first, "@letee_open_file_click_" + ids[0]), "1")
+                self.assertEqual(option(second, "@mux15_test_forwarded_" + ids[1]), "1")
+                self.assertEqual(option(first, "@mux15_open_file_click_" + ids[0]), "1")
                 second.command(press.replace("-t =", f"-t {pane_b}"))
                 # Release over B clears A's client's gesture, not B's client's.
                 first.command(release("C-MouseUp1Pane", pane_b))
-                self.assertEqual(option(first, "@letee_open_file_click_" + ids[0]), "")
-                self.assertEqual(option(first, "@letee_test_forwarded_" + ids[0]), "")
-                self.assertEqual(option(second, "@letee_open_file_click_" + ids[1]), "1")
+                self.assertEqual(option(first, "@mux15_open_file_click_" + ids[0]), "")
+                self.assertEqual(option(first, "@mux15_test_forwarded_" + ids[0]), "")
+                self.assertEqual(option(second, "@mux15_open_file_click_" + ids[1]), "1")
                 # No stale flag may eat the original pane's next ordinary release.
                 first.command(release("MouseUp1Pane", pane_a))
-                self.assertEqual(option(first, "@letee_test_forwarded_" + ids[0]), "1")
-                second.command("set -su '@letee_test_forwarded_#{client_pid}'")
+                self.assertEqual(option(first, "@mux15_test_forwarded_" + ids[0]), "1")
+                second.command("set -su '@mux15_test_forwarded_#{client_pid}'")
                 second.command(release("MouseUp1Pane", pane_a))
-                self.assertEqual(option(second, "@letee_open_file_click_" + ids[1]), "")
-                self.assertEqual(option(second, "@letee_test_forwarded_" + ids[1]), "")
+                self.assertEqual(option(second, "@mux15_open_file_click_" + ids[1]), "")
+                self.assertEqual(option(second, "@mux15_test_forwarded_" + ids[1]), "")
                 second.command(press.replace("-t =", f"-t {pane_b}"))
                 for key in region_keys:
                     with self.subTest(release=key):
                         # No pending gesture remains a no-op, matching the
                         # default unbound release in each non-pane region.
-                        first.command("set -su '@letee_test_forwarded_#{client_pid}'")
+                        first.command("set -su '@mux15_test_forwarded_#{client_pid}'")
                         first.command(release(key, pane_b))
-                        self.assertEqual(option(first, "@letee_test_forwarded_" + ids[0]), "")
+                        self.assertEqual(option(first, "@mux15_test_forwarded_" + ids[0]), "")
                         first.command(press.replace("-t =", f"-t {pane_a}"))
                         first.command(release(key, pane_b))
-                        self.assertEqual(option(first, "@letee_open_file_click_" + ids[0]), "")
-                        self.assertEqual(option(second, "@letee_open_file_click_" + ids[1]), "1")
+                        self.assertEqual(option(first, "@mux15_open_file_click_" + ids[0]), "")
+                        self.assertEqual(option(second, "@mux15_open_file_click_" + ids[1]), "1")
                         # A later ordinary pane release must not be swallowed.
                         first.command(release("MouseUp1Pane", pane_a))
-                        self.assertEqual(option(first, "@letee_test_forwarded_" + ids[0]), "1")
+                        self.assertEqual(option(first, "@mux15_test_forwarded_" + ids[0]), "1")
                 second.command(release("MouseUp1Pane", pane_a))
             finally:
                 for client in clients:
@@ -171,7 +171,7 @@ class OverlayGestureTest(unittest.TestCase):
         live = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
         before = set(live.iterdir()) if live.exists() else set()
         with tempfile.TemporaryDirectory() as directory:
-            argv = [str(TMUX_TEST_BIN), "-S", str(Path(directory) / "letee.inner")]
+            argv = [str(TMUX_TEST_BIN), "-S", str(Path(directory) / "mux15.inner")]
             # run-shell must call the same tmux binary as the server under test.
             path = os.pathsep.join([os.path.dirname(TMUX_TEST_BIN), os.environ.get("PATH", "")])
             env = {**os.environ, "TMUX_TMPDIR": directory, "PATH": path}

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "letee"
+name = "mux15"
 version = "0.4.4"
 description = "Outer tmux cockpit for local and SSH tmux sessions"
 readme = "README.md"
@@ -25,12 +25,12 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/julsemaan/letee"
-Repository = "https://github.com/julsemaan/letee"
-Issues = "https://github.com/julsemaan/letee/issues"
+Homepage = "https://github.com/julsemaan/mux15"
+Repository = "https://github.com/julsemaan/mux15"
+Issues = "https://github.com/julsemaan/mux15/issues"
 
 [project.scripts]
-letee = "letee.entrypoint:run_cli"
+mux15 = "mux15.entrypoint:run_cli"
 
 [dependency-groups]
 dev = [
@@ -39,8 +39,11 @@ dev = [
     "twine",
 ]
 
+[tool.setuptools.packages.find]
+include = ["mux15*"]
+
 [tool.setuptools.package-data]
-letee = [
+mux15 = [
     "tmux-overlay.conf",
     "_vendor/tmux/*/tmux",
     "_vendor/tmux/licenses/*",
@@ -54,7 +57,7 @@ letee = [
 
 [tool.coverage.run]
 branch = true
-source = ["letee"]
+source = ["mux15"]
 
 [tool.coverage.report]
 fail_under = 85

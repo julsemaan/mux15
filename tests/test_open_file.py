@@ -13,26 +13,26 @@ from contextlib import redirect_stderr
 from unittest.mock import patch
 from urllib.parse import quote
 
-from letee import open_file, tmux
-from letee.__main__ import main
+from mux15 import open_file, tmux
+from mux15.__main__ import main
 
 
 class ParseUriTest(unittest.TestCase):
     def test_decodes_once_and_accepts_optional_positive_line(self):
         path = "/tmp/space ' | $(touch nope) # %20 雪\nfile"
-        uri = "letee-open://" + quote(path, safe="/")
+        uri = "mux15-open://" + quote(path, safe="/")
         self.assertEqual(open_file.parse_uri(uri), (path, None))
         self.assertEqual(open_file.parse_uri(uri + "?line=23"), (path, 23))
 
     def test_rejects_invalid_or_ambiguous_links(self):
         for uri in (
-            "https:///tmp/a", "file:///tmp/a", "letee-open://host/tmp/a",
-            "letee-open:relative", "letee-open:/tmp/a", "letee-open:///tmp/a#x",
-            "letee-open:///tmp/a?line=0", "letee-open:///tmp/a?line=-1",
-            "letee-open:///tmp/a?line=1&line=2", "letee-open:///tmp/a?pane=%251",
-            "letee-open:///tmp/a?line=", "letee-open:///tmp/a?line=1.5",
-            "letee-open:///tmp/%00", "letee-open:///tmp/%ZZ", "letee-open:///tmp/%FF",
-            "letee-open:///tmp/a?", "letee-open:///tmp/a#",
+            "https:///tmp/a", "file:///tmp/a", "mux15-open://host/tmp/a",
+            "mux15-open:relative", "mux15-open:/tmp/a", "mux15-open:///tmp/a#x",
+            "mux15-open:///tmp/a?line=0", "mux15-open:///tmp/a?line=-1",
+            "mux15-open:///tmp/a?line=1&line=2", "mux15-open:///tmp/a?pane=%251",
+            "mux15-open:///tmp/a?line=", "mux15-open:///tmp/a?line=1.5",
+            "mux15-open:///tmp/%00", "mux15-open:///tmp/%ZZ", "mux15-open:///tmp/%FF",
+            "mux15-open:///tmp/a?", "mux15-open:///tmp/a#",
         ):
             with self.subTest(uri=uri), self.assertRaises(ValueError):
                 open_file.parse_uri(uri)
@@ -75,14 +75,14 @@ class RealNvimTest(unittest.TestCase):
                         if process.poll() is not None or time.monotonic() > deadline:
                             self.fail("scratch Neovim did not start")
                         time.sleep(0.01)
-                    command("set-option", "-p", "-t", pane, "@letee_nvim_socket", server)
-                    command("set-option", "-p", "-t", pane, "@letee_nvim_executable", str(Path(binary).resolve()))
+                    command("set-option", "-p", "-t", pane, "@mux15_nvim_socket", server)
+                    command("set-option", "-p", "-t", pane, "@mux15_nvim_executable", str(Path(binary).resolve()))
                 server_a, server_b = servers
                 command("select-window", "-t", window_a)
                 command("select-pane", "-t", source)
                 path = Path(directory) / "target.txt"
                 path.write_text("one\ntwo\nthree\n")
-                uri = "letee-open://" + quote(str(path)) + "?line=2"
+                uri = "mux15-open://" + quote(str(path)) + "?line=2"
                 with patch.dict(os.environ, {"PATH": ""}):
                     open_file.open_uri(socket, source, uri, tmux=tmux_binary)
                 self.assertEqual(json.loads(expr(server_a, "json_encode(expand('%:p'))")), str(path))
@@ -97,9 +97,9 @@ class RealNvimTest(unittest.TestCase):
                 for registration in (None, str(Path(directory) / "stale.sock")):
                     with self.subTest(registration=registration):
                         if registration is None:
-                            command("set-option", "-p", "-u", "-t", editor_a, "@letee_nvim_socket")
+                            command("set-option", "-p", "-u", "-t", editor_a, "@mux15_nvim_socket")
                         else:
-                            command("set-option", "-p", "-t", editor_a, "@letee_nvim_socket", registration)
+                            command("set-option", "-p", "-t", editor_a, "@mux15_nvim_socket", registration)
                         with patch.dict(os.environ, {"PATH": ""}), \
                                 self.assertRaisesRegex(ValueError, "exactly one.*found 0"):
                             open_file.open_uri(socket, source, uri, tmux=tmux_binary)
@@ -160,7 +160,7 @@ class RealNvimTest(unittest.TestCase):
                     return subprocess.CompletedProcess(argv, 0, output, "")
 
                 with patch.object(open_file.subprocess, "run", side_effect=run):
-                    open_file.open_uri("/tmp/inner socket", "%9", "letee-open://" + quote(str(path)) + "?line=42")
+                    open_file.open_uri("/tmp/inner socket", "%9", "mux15-open://" + quote(str(path)) + "?line=42")
                 self.assertEqual(json.loads(expr("json_encode(expand('%:p'))")), str(path))
                 tabs = json.loads(expr("json_encode(nvim_list_tabpages())"))
                 target_tab = expr("nvim_get_current_tabpage()")
@@ -177,7 +177,7 @@ class RealNvimTest(unittest.TestCase):
                 expr("execute('tabprevious')")
                 self.assertEqual(expr("nvim_get_current_tabpage()"), original_tab)
                 with patch.object(open_file.subprocess, "run", side_effect=run):
-                    open_file.open_uri("/tmp/inner socket", "%9", "letee-open://" + quote(str(path)))
+                    open_file.open_uri("/tmp/inner socket", "%9", "mux15-open://" + quote(str(path)))
                 self.assertEqual(expr("nvim_get_current_win()"), target_win)
                 self.assertEqual(json.loads(expr("json_encode(nvim_list_tabpages())")), tabs)
                 self.assertEqual(expr("line('.')"), "3")
@@ -189,7 +189,7 @@ class RealNvimTest(unittest.TestCase):
                 self.assertEqual(expr(f"bufloaded({target})"), "1")
                 self.assertEqual(expr(f"empty(win_findbuf({target}))"), "1")
                 with patch.object(open_file.subprocess, "run", side_effect=run):
-                    open_file.open_uri("/tmp/inner socket", "%9", "letee-open://" + quote(str(path)))
+                    open_file.open_uri("/tmp/inner socket", "%9", "mux15-open://" + quote(str(path)))
                 self.assertEqual(expr("tabpagenr('$')"), "2")
                 self.assertEqual(expr("bufnr('%')"), target)
                 self.assertEqual(expr("&modified"), "1")
@@ -199,7 +199,7 @@ class RealNvimTest(unittest.TestCase):
                 expr("setbufvar(bufnr('%'), '&bufhidden', 'wipe')")
                 other = Path(directory) / "other.txt"
                 with patch.object(open_file.subprocess, "run", side_effect=run):
-                    open_file.open_uri("/tmp/inner socket", "%9", "letee-open://" + quote(str(other)))
+                    open_file.open_uri("/tmp/inner socket", "%9", "mux15-open://" + quote(str(other)))
                 self.assertEqual(json.loads(expr("json_encode(expand('%:p'))")), str(other))
                 self.assertEqual(expr("tabpagenr('$')"), "3")
                 self.assertEqual(expr(f"len(win_findbuf({target}))"), "1")
@@ -242,7 +242,7 @@ class OpenFileTest(unittest.TestCase):
         calls, run = self.run_fake()
         path = "/tmp/a' | execute('evil')\n雪"
         with patch.object(open_file.subprocess, "run", side_effect=run):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open://" + quote(path) + "?line=42")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open://" + quote(path) + "?line=42")
         self.assertEqual([c[2] for c in calls if c[0] == "nvim" and c[-1] == "1"], ["/stale", "/live"])
         expression = calls[-2][-1]
         self.assertIn("json_decode('", expression)
@@ -254,7 +254,7 @@ class OpenFileTest(unittest.TestCase):
     def test_probe_and_open_clients_are_headless(self):
         calls, run = self.run_fake()
         with patch.object(open_file.subprocess, "run", side_effect=run):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         clients = [call for call in calls if "--remote-expr" in call]
         self.assertEqual(len(clients), 3)
         for client in clients:
@@ -264,7 +264,7 @@ class OpenFileTest(unittest.TestCase):
         executable = "/opt/editor with spaces/bin/nvim"
         calls, run = self.run_fake(panes=f"%2\t/live\t{executable}\n", executable=executable)
         with patch.object(open_file.subprocess, "run", side_effect=run):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         self.assertEqual([c[0] for c in calls if "--remote-expr" in c], [executable, executable])
         self.assertIn("select-pane", calls[-1])
 
@@ -277,32 +277,32 @@ class OpenFileTest(unittest.TestCase):
             return run(argv, **kwargs)
 
         with patch.object(open_file.subprocess, "run", side_effect=missing):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         self.assertIn("select-pane", calls[-1])
 
     def test_no_focus_when_none_or_multiple_are_live(self):
         for live in ((), ("/stale", "/live")):
             calls, run = self.run_fake(live=live)
             with patch.object(open_file.subprocess, "run", side_effect=run), self.assertRaisesRegex(ValueError, "exactly one"):
-                open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+                open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
             self.assertFalse(any("select-pane" in c for c in calls))
 
     def test_missing_window_fails_before_discovery(self):
         with patch.object(open_file.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run, \
                 self.assertRaisesRegex(ValueError, "window no longer exists"):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         self.assertEqual(run.call_count, 1)
 
     def test_open_failure_never_focuses(self):
         calls, run = self.run_fake(fail_open=True)
         with patch.object(open_file.subprocess, "run", side_effect=run), self.assertRaises(subprocess.CalledProcessError):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         self.assertFalse(any("select-pane" in c for c in calls))
 
     def test_invalid_targets_fail_before_any_command(self):
         for socket, pane in (("relative", "%1"), ("/tmp/sock", "1"), ("/tmp/sock", "%1;kill-server")):
             with patch.object(open_file.subprocess, "run") as run, self.assertRaises(ValueError):
-                open_file.open_uri(socket, pane, "letee-open:///tmp/a")
+                open_file.open_uri(socket, pane, "mux15-open:///tmp/a")
             run.assert_not_called()
 
     def test_timeout_is_stale_and_bad_rpc_result_does_not_focus(self):
@@ -316,17 +316,17 @@ class OpenFileTest(unittest.TestCase):
                 result.stdout = "0"
             return result
         with patch.object(open_file.subprocess, "run", side_effect=timeout), self.assertRaisesRegex(ValueError, "RPC"):
-            open_file.open_uri("/tmp/inner socket", "%9", "letee-open:///tmp/a")
+            open_file.open_uri("/tmp/inner socket", "%9", "mux15-open:///tmp/a")
         self.assertFalse(any("select-pane" in c for c in calls))
 
     def test_cli_dispatch_does_not_configure_or_launch_cockpit(self):
-        with patch("letee.open_file.open_uri") as opener, patch("letee.__main__._configure_server") as configure, \
-                patch("letee.tmux.tmux_executable", return_value="tmux"):
-            self.assertEqual(main(["open-file", "--socket", "/tmp/sock", "--pane", "%9", "letee-open:///tmp/a"]), 0)
-        opener.assert_called_once_with("/tmp/sock", "%9", "letee-open:///tmp/a", tmux="tmux")
+        with patch("mux15.open_file.open_uri") as opener, patch("mux15.__main__._configure_server") as configure, \
+                patch("mux15.tmux.tmux_executable", return_value="tmux"):
+            self.assertEqual(main(["open-file", "--socket", "/tmp/sock", "--pane", "%9", "mux15-open:///tmp/a"]), 0)
+        opener.assert_called_once_with("/tmp/sock", "%9", "mux15-open:///tmp/a", tmux="tmux")
         configure.assert_not_called()
 
     def test_standalone_errors_are_clear(self):
         with redirect_stderr(io.StringIO()) as stderr:
-            self.assertEqual(open_file.main(["--socket", "relative", "--pane", "%9", "letee-open:///tmp/a"]), 1)
+            self.assertEqual(open_file.main(["--socket", "relative", "--pane", "%9", "mux15-open:///tmp/a"]), 1)
         self.assertIn("absolute", stderr.getvalue())

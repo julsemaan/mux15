@@ -3,8 +3,8 @@ import shlex
 import unittest
 from unittest.mock import patch
 
-from letee import clipboard, sessions
-from letee.names import PaneTarget, Target, WindowTarget
+from mux15 import clipboard, sessions
+from mux15.names import PaneTarget, Target, WindowTarget
 
 
 class ClipboardSessionTests(unittest.TestCase):
@@ -12,7 +12,7 @@ class ClipboardSessionTests(unittest.TestCase):
         target = Target("ssh", "work", "dev")
         pane = PaneTarget(target, "@1", "%2", "/tmp/private socket", session_id="$3")
         for prepare, expected in (
-            (lambda: sessions.attach_command(target, overlay=False), ["tmux", "-L", "letee.inner"]),
+            (lambda: sessions.attach_command(target, overlay=False), ["tmux", "-L", "mux15.inner"]),
             (lambda: sessions.pane_attach_command(pane, overlay=False), ["tmux", "-S", pane.socket_path]),
             (lambda: sessions.existing_pane_attach_command(pane, overlay=False), ["tmux", "-S", pane.socket_path]),
             (lambda: sessions.existing_attach_command(target, "$3", pane.socket_path, overlay=False), ["tmux", "-S", pane.socket_path]),
@@ -26,13 +26,13 @@ class ClipboardSessionTests(unittest.TestCase):
                 patch.object(sessions, "_attach_features", return_value="clipboard"),
                 patch.object(sessions, "remote_tmux", return_value="tmux"),
                 patch.object(sessions, "_run_inner", return_value="$3\t@1\t%2\n"),
-                patch.object(sessions, "remote_letee_command", return_value="wrapped-paste") as wrap,
+                patch.object(sessions, "remote_mux15_command", return_value="wrapped-paste") as wrap,
             ):
                 command = prepare()
                 remote = shlex.split(shlex.split(command)[-1])
                 self.assertEqual(remote[0], "env")
                 self.assertEqual(len(remote), 4)
-                self.assertEqual(sessions.json.loads(remote[1].removeprefix("LETEE_PASTE_TMUX_BASE=")), expected)
+                self.assertEqual(sessions.json.loads(remote[1].removeprefix("MUX15_PASTE_TMUX_BASE=")), expected)
                 self.assertNotIn("PI_PASTE_DIR", remote[2])
                 if "new-session" in remote[3]:
                     self.assertIn('-e "PI_PASTE_DIR=$PI_PASTE_DIR"', remote[3])
@@ -80,7 +80,7 @@ class ClipboardSessionTests(unittest.TestCase):
                 patch.object(sessions, "_attach_features", return_value="clipboard"),
                 patch.object(sessions, "remote_tmux", return_value="tmux"),
                 patch.object(sessions.tmux, "tmux_executable", return_value="tmux"),
-                patch.object(sessions, "remote_letee_command") as wrap,
+                patch.object(sessions, "remote_mux15_command") as wrap,
             ):
                 command = sessions.attach_command(Target(kind, "work", "dev" if kind == "ssh" else None), overlay=False)
                 self.assertNotIn("PI_PASTE_DIR", command)

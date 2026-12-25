@@ -16,8 +16,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from letee import attachment, clipboard
-from letee.names import Target
+from mux15 import attachment, clipboard
+from mux15.names import Target
 
 
 class AttachmentTests(unittest.TestCase):
@@ -39,8 +39,8 @@ class AttachmentTests(unittest.TestCase):
         process = subprocess.Popen(
             [sys.executable, "-c", runner_script] if runner_script else shlex.split(command),
             stdin=slave, stdout=slave, stderr=slave,
-            env={**os.environ, "LETEE_ASCII": "1" if ascii_mode else "0", "LETEE_CONFIG_DIR": self.config_dir,
-                 "LETEE_DEBUG_LOG": str(debug_log)},
+            env={**os.environ, "MUX15_ASCII": "1" if ascii_mode else "0", "MUX15_CONFIG_DIR": self.config_dir,
+                 "MUX15_DEBUG_LOG": str(debug_log)},
         )
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
@@ -79,7 +79,7 @@ class AttachmentTests(unittest.TestCase):
         self.assertLess(len(command.encode()), 1024)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(path.read_text()), argv)
-        self.assertEqual(shlex.split(command), [sys.executable, '-m', 'letee.attachment', target.format(), '--argv-file', str(path)])
+        self.assertEqual(shlex.split(command), [sys.executable, '-m', 'mux15.attachment', target.format(), '--argv-file', str(path)])
         for warm in (False, True):
             if warm:
                 command, path = attachment.command(target, shlex.join(argv))
@@ -89,9 +89,9 @@ class AttachmentTests(unittest.TestCase):
                 self.assertEqual(actual_argv, argv)
                 return 7
             with (self.subTest(warm=warm),
-                  patch.dict(os.environ, LETEE_MASTER='/master' if warm else '', LETEE_ATTACHMENT_ID='f' * 32),
+                  patch.dict(os.environ, MUX15_MASTER='/master' if warm else '', MUX15_ATTACHMENT_ID='f' * 32),
                   patch.object(attachment.sys, 'argv', shlex.split(command)[2:]),
-                  patch('letee.sessions.warm_argv', side_effect=lambda target, args, identity: args) as warm_argv,
+                  patch('mux15.sessions.warm_argv', side_effect=lambda target, args, identity: args) as warm_argv,
                   patch.object(clipboard.config, 'load_ssh_image_paste', return_value=False),
                   patch.object(clipboard, 'connection', wraps=clipboard.connection) as connection,
                   patch.object(attachment, 'run', side_effect=relay)):
@@ -108,7 +108,7 @@ class AttachmentTests(unittest.TestCase):
               patch.object(attachment.json, 'dump', side_effect=OSError('SECRET payload')),
               self.assertRaises(OSError)):
             attachment.command(target, 'ssh dev private')
-        self.assertEqual(list(Path(self.config_dir).glob('letee-attachment-*')), [])
+        self.assertEqual(list(Path(self.config_dir).glob('mux15-attachment-*')), [])
         for contents in ('SECRET invalid json', '{"secret": "SECRET"}', '[1]'):
             path = Path(self.config_dir) / 'argv.json'
             path.write_text(contents)
@@ -124,7 +124,7 @@ class AttachmentTests(unittest.TestCase):
     def test_optional_setup_fallback_runs_attachment_once_and_preserves_exit(self):
         import json
         import shlex
-        envelope = shlex.join(["env", "LETEE_PASTE_TMUX_BASE=" + json.dumps(["tmux", "-L", "letee.inner"]),
+        envelope = shlex.join(["env", "MUX15_PASTE_TMUX_BASE=" + json.dumps(["tmux", "-L", "mux15.inner"]),
                                "ordinary attachment", "paste attachment"])
         target = Target("ssh", "work", "dev")
         for outcome in (0, 1, SystemExit(143)):
@@ -255,8 +255,8 @@ class AttachmentTests(unittest.TestCase):
             runner = f"""
 import os, pty, signal, time
 from pathlib import Path
-from letee import attachment
-from letee.names import Target
+from mux15 import attachment
+from mux15.names import Target
 original = pty.fork
 def fork():
     pid, master = original()
@@ -281,10 +281,10 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
             self.assertEqual(termios.tcgetattr(slave), original)
 
     def test_connection_failure_is_visible_and_nonzero(self):
-        from letee import attachment
+        from mux15 import attachment
         command, path = attachment.command(Target('ssh', 'work', 'dev'), "ssh -t dev true")
         self.addCleanup(path.unlink, missing_ok=True)
-        self.assertIn("letee.attachment", command)
+        self.assertIn("mux15.attachment", command)
         process, master, _, _ = self.start("raise SystemExit('connection refused')")
         self.read_until(master, b"connection refused")
         self.assertEqual(process.wait(timeout=5), 1)
@@ -320,9 +320,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
         self.assertEqual(process.wait(timeout=5), 0)
 
     def test_warm_attach_bypasses_one_shot_paste_and_never_retries_child(self):
-        from letee import sessions
+        from mux15 import sessions
         target = Target('ssh', 'work', 'dev')
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_MASTER='/master')
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_MASTER='/master')
         with (patch.dict(os.environ, env),
               patch.object(attachment.sys, 'argv', ['attachment', target.format(), '--', 'ssh', 'dev', 'plain']),
               patch.object(sessions, 'warm_argv', return_value=['ssh', 'dev', 'wrapped']) as warm,
@@ -334,7 +334,7 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
             connection.assert_not_called()
 
     def test_parked_output_suppresses_split_osc52_without_losing_bells_or_screen(self):
-        from letee.warm_relay import Relay
+        from mux15.warm_relay import Relay
         relay = Relay.__new__(Relay)
         relay.output_tail = b''
         relay.output_hidden = False
@@ -354,9 +354,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
         self.assertEqual(relay.output(b';c;eA==\a'), b'\033]9999;c;eA==\a')
 
     def test_master_slots_shared_across_cockpits_without_starting_another_helper(self):
-        from letee import broker, warm_relay
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_LAUNCH_ID='a' * 32,
-                   LETEE_SCOPE='second', LETEE_MASTER='/master')
+        from mux15 import broker, warm_relay
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_LAUNCH_ID='a' * 32,
+                   MUX15_SCOPE='second', MUX15_MASTER='/master')
         with (patch.dict(os.environ, env), patch.object(warm_relay, '_root', return_value=Path(self.config_dir)),
               patch.object(warm_relay.config, 'load_remote_session_cache_size_per_host', return_value=1),
               patch.object(broker, 'lease') as lease):
@@ -373,9 +373,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
                 pass
 
     def test_one_shot_survives_client_hooks_but_verified_relay_fails_closed(self):
-        from letee import broker, warm_relay
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_LAUNCH_ID='a' * 32,
-                   LETEE_SCOPE='test', LETEE_MASTER='/master')
+        from mux15 import broker, warm_relay
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_LAUNCH_ID='a' * 32,
+                   MUX15_SCOPE='test', MUX15_MASTER='/master')
         with (patch.dict(os.environ, env), patch.object(warm_relay, '_root', return_value=Path(self.config_dir)),
               patch.object(clipboard, 'attached', return_value=True),
               patch.object(warm_relay.config, 'load_ssh_image_paste', return_value=False),
@@ -405,9 +405,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
 
     def test_detach_before_verification_cannot_publish_and_reattach_reverifies(self):
         import threading
-        from letee import broker, warm_relay
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_LAUNCH_ID='a' * 32,
-                   LETEE_SCOPE='test', LETEE_MASTER='/master')
+        from mux15 import broker, warm_relay
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_LAUNCH_ID='a' * 32,
+                   MUX15_SCOPE='test', MUX15_MASTER='/master')
         released = threading.Event()
 
         def reply(scope, host, master, message, timeout):
@@ -446,9 +446,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
                 relay.close()
 
     def test_detached_start_and_interrupted_exact_selection_survive_until_attach(self):
-        from letee import broker, warm_relay
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_LAUNCH_ID='a' * 32,
-                   LETEE_SCOPE='test', LETEE_MASTER='/master')
+        from mux15 import broker, warm_relay
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_LAUNCH_ID='a' * 32,
+                   MUX15_SCOPE='test', MUX15_MASTER='/master')
         with (patch.dict(os.environ, env), patch.object(warm_relay, '_root', return_value=Path(self.config_dir)),
               patch.object(clipboard, 'attached', return_value=False),
               patch.object(warm_relay.config, 'load_ssh_image_paste', return_value=True),
@@ -474,9 +474,9 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
                 relay.close()
 
     def test_resume_races_with_client_hooks(self):
-        from letee import broker, warm_relay
-        env = dict(LETEE_ATTACHMENT_ID='f' * 32, LETEE_LAUNCH_ID='a' * 32,
-                   LETEE_SCOPE='test', LETEE_MASTER='/master')
+        from mux15 import broker, warm_relay
+        env = dict(MUX15_ATTACHMENT_ID='f' * 32, MUX15_LAUNCH_ID='a' * 32,
+                   MUX15_SCOPE='test', MUX15_MASTER='/master')
         fields = dict(session_id='$2', pane_id='%9', socket_path='/sock', window_id='@4')
         with (patch.dict(os.environ, env), patch.object(warm_relay, '_root', return_value=Path(self.config_dir)),
               patch.object(clipboard, 'attached', return_value=True) as attached,
@@ -513,18 +513,18 @@ raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), ['unused']))
                 relay.close()
 
     def test_warm_relay_buffers_only_current_launch_and_drops_failed_input(self):
-        from letee import warm_relay
+        from mux15 import warm_relay
         import uuid
         identity = uuid.uuid4().hex
         root = Path(self.config_dir)
         runner = f"""
 import contextlib, os, sys, time
 from pathlib import Path
-from letee import attachment, broker
-from letee.names import Target
+from mux15 import attachment, broker
+from mux15.names import Target
 root = Path({self.config_dir!r})
-os.environ.update(LETEE_ATTACHMENT_ID={identity!r}, LETEE_LAUNCH_ID='a'*32,
-                  LETEE_MASTER='/tmp/fake-master', LETEE_SCOPE='test')
+os.environ.update(MUX15_ATTACHMENT_ID={identity!r}, MUX15_LAUNCH_ID='a'*32,
+                  MUX15_MASTER='/tmp/fake-master', MUX15_SCOPE='test')
 broker.lease = lambda *args: contextlib.nullcontext()
 def request(scope, host, master, message, **kwargs):
     launch = message['launch'][0]

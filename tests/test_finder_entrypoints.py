@@ -5,9 +5,9 @@ import types
 import unittest
 from unittest.mock import call, patch
 
-from letee import cockpit, config, tmux
-from letee.__main__ import main
-from letee.names import server_socket
+from mux15 import cockpit, config, tmux
+from mux15.__main__ import main
+from mux15.names import server_socket
 
 
 class FinderEntrypointsTest(unittest.TestCase):
@@ -38,7 +38,7 @@ class FinderEntrypointsTest(unittest.TestCase):
             patch.object(cockpit, "ensure_config") as ensure_config,
             patch.object(tmux, "out", return_value="100 30") as dimensions,
             patch.object(cockpit, "right_pane", side_effect=current_right_pane) as lookup,
-            patch("letee.tmux.subprocess.run", side_effect=run_command) as run,
+            patch("mux15.tmux.subprocess.run", side_effect=run_command) as run,
         ):
             self.assertEqual(cockpit.find_work(), 0)
 
@@ -52,7 +52,7 @@ class FinderEntrypointsTest(unittest.TestCase):
             ["tmux", "-L", server_socket("work"), "display-popup", "-E", "-T", " Find ",
              "-b", "rounded", "-s", "fg=default,bg=default", "-S", "fg=colour30",
              "-w", "100", "-h", "30", "-x", "C", "-y", "C",
-             shlex.join([sys.executable, "-m", "letee", "-L", "work", "finder"])],
+             shlex.join([sys.executable, "-m", "mux15", "-L", "work", "finder"])],
             text=True, capture_output=False, check=False, timeout=None, env=None,
         ))
         lookup.assert_called_once_with()
@@ -89,7 +89,7 @@ class FinderEntrypointsTest(unittest.TestCase):
 
     def test_find_work_dispatches_in_named_context(self):
         with (
-            patch("letee.__main__._configure_server") as configure,
+            patch("mux15.__main__._configure_server") as configure,
             patch.object(cockpit, "find_work", return_value=0) as launch,
         ):
             self.assertEqual(main(["-L", "work", "find-work"]), 0)
@@ -97,11 +97,11 @@ class FinderEntrypointsTest(unittest.TestCase):
         launch.assert_called_once_with()
 
     def test_finder_worker_dispatches_lazily(self):
-        worker = types.ModuleType("letee.finder_ui")
+        worker = types.ModuleType("mux15.finder_ui")
         with (
-            patch.dict(sys.modules, {"letee.finder_ui": worker}),
+            patch.dict(sys.modules, {"mux15.finder_ui": worker}),
             patch.object(worker, "main", return_value=0, create=True) as run,
-            patch("letee.__main__._configure_server") as configure,
+            patch("mux15.__main__._configure_server") as configure,
         ):
             self.assertEqual(main(["-L", "work", "finder"]), 0)
         configure.assert_called_once_with("work")
@@ -118,7 +118,7 @@ class FinderEntrypointsTest(unittest.TestCase):
                 patch.object(tmux, "tmux") as command,
             ):
                 cockpit._install_bindings("C-s", "%left", "%right", {**config.DEFAULT_KEYBINDINGS, "find_work": value})
-                command.assert_any_call(*binding, "run-shell", "-b", cockpit._letee_command("find-work"))
+                command.assert_any_call(*binding, "run-shell", "-b", cockpit._mux15_command("find-work"))
 
     def test_help_merges_incomplete_bindings_with_defaults(self):
         command = cockpit.help_command("C-s", {"focus_agents": "prefix+M-a"}, config.DEFAULT_SIDEBAR_KEYBINDINGS)

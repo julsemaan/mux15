@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from letee import cockpit, operations, parking
-from letee.names import PaneTarget, Target
+from mux15 import cockpit, operations, parking
+from mux15.names import PaneTarget, Target
 
 
 class ParkingTests(unittest.TestCase):
@@ -26,9 +26,9 @@ class ParkingTests(unittest.TestCase):
         with patch.object(parking.tmux, 'tmux'), self.assertRaises(SystemExit):
             self.exchange([self.a, self.b], '%2', Target('ssh', 'b', 'h'))
         verify, recover = (c.args for c in self.out.call_args_list)
-        self.assertIn(f"list-panes -t letee:cockpit -f '{parking.RIGHT}'", verify[-1])
+        self.assertIn(f"list-panes -t mux15:cockpit -f '{parking.RIGHT}'", verify[-1])
         self.assertNotIn('{right}', verify[-1])
-        self.assertEqual(recover[:5], ('list-panes', '-t', 'letee:cockpit', '-f', parking.RIGHT))
+        self.assertEqual(recover[:5], ('list-panes', '-t', 'mux15:cockpit', '-f', parking.RIGHT))
 
     def test_cockpit_stays_valid_while_popup_is_open(self):
         # next-3.9 lists the Find popup as a floating pane; tmux drops it when -f is passed.
@@ -60,7 +60,7 @@ class ParkingTests(unittest.TestCase):
         self.assertEqual(self.exchange([self.a], '%2', Target('local', 'work')), ('%4', False))
         self.assertEqual(self.exchange([self.a], '%4', Target('ssh', 'a', 'h')), ('%2', True))
         new_window = self.out.call_args_list[0].args
-        self.assertEqual(new_window[new_window.index('-t') + 1], 'letee:')
+        self.assertEqual(new_window[new_window.index('-t') + 1], 'mux15:')
         self.assertNotEqual(new_window[-1], '', 'tmux empty panes corrupt nested redraws after respawn')
         self.assertIn('swap-pane -Z -s %4 -t %2', self.out.call_args_list[1].args[-1])
         self.assertIn('kill-pane -t %4', self.out.call_args.args[-1])
@@ -94,7 +94,7 @@ class ParkingTests(unittest.TestCase):
         self.out.side_effect = ['%3\t999\t0\tlaunch', '%3']
         with patch.object(parking.tmux, 'tmux') as command, self.assertRaises(SystemExit):
             self.exchange([self.a, self.b], '%2', Target('ssh', 'b', 'h'))
-        command.assert_called_once_with('set-option', '-t', 'letee', '@letee_right_pane', '%3', check=False)
+        command.assert_called_once_with('set-option', '-t', 'mux15', '@mux15_right_pane', '%3', check=False)
         self.control.assert_called_with(self.b.attachment, 'shutdown', launch='launch')
         self.assertNotIn('resume', [c.args[1] for c in self.control.call_args_list])
 
@@ -122,7 +122,7 @@ class ParkingTests(unittest.TestCase):
             validate.assert_not_called()
             self.control.assert_called_with(self.a.attachment, 'resume', launch=save.call_args.args[0]['launch'],
                                             session_id='$2', socket_path='/sock', window_id='@4', pane_id='%8')
-            self.assertIn('@letee_current_agent agent', self.out.call_args.args[-1])
+            self.assertIn('@mux15_current_agent agent', self.out.call_args.args[-1])
             operations.navigate(pane, session_id='$2', socket_path='/sock',
                                 attach_command='cold', cancelled=lambda: True)
             save.assert_called_once()

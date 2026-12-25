@@ -14,10 +14,10 @@ import time
 
 from .discovery import AgentEntry, SessionSnapshot
 from .names import PaneTarget, Target
-from .sessions import LETEE_MISSING
+from .sessions import MUX15_MISSING
 
 # Statuses of a tracked session whose source discovery keeps retrying.
-RETRYING_STATUSES = ("connecting…", "reconnecting…", LETEE_MISSING)
+RETRYING_STATUSES = ("connecting…", "reconnecting…", MUX15_MISSING)
 
 
 Identity = tuple[str, ...]

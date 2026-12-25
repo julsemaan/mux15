@@ -2,14 +2,14 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import unittest
 
-from letee.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
-from letee.names import PaneTarget, Target
-from letee.workspace import AgentActivity, Session, Window, target_status, visible_agents
+from mux15.discovery import AgentEntry, SessionSnapshot, SourceSnapshot
+from mux15.names import PaneTarget, Target
+from mux15.workspace import AgentActivity, Session, Window, target_status, visible_agents
 
 
 class WorkspaceTest(unittest.TestCase):
     def setUp(self):
-        self.target = Target("local", "letee")
+        self.target = Target("local", "mux15")
         self.pane = PaneTarget(self.target, "@1", "%2", "/tmp/inner", "editor")
         self.agent = AgentEntry(self.pane, "agent-1", "Fix issue", "working")
 
@@ -23,14 +23,14 @@ class WorkspaceTest(unittest.TestCase):
         session = Session(self.target, "$1", "/tmp/inner", (Window("@1", 0, "editor"),))
         self.assertEqual(session.key, replace(session, target=Target("local", "renamed")).key)
         self.assertNotEqual(session.key, replace(session, socket_path="/tmp/other").key)
-        remote = replace(session, target=Target("ssh", "letee", "remote"))
+        remote = replace(session, target=Target("ssh", "mux15", "remote"))
         self.assertNotEqual(session.key, remote.key)
         self.assertNotEqual(session.key, replace(session, session_id="$2").key)
 
     def test_unavailable_remote_status_uses_source_status(self):
         target = Target("ssh", "work", "dev")
         local = SourceSnapshot(True, (), frozenset())
-        for status, expected in (("letee missing", "letee missing"), (None, "reconnecting…")):
+        for status, expected in (("mux15 missing", "mux15 missing"), (None, "reconnecting…")):
             with self.subTest(status=status):
                 source = SourceSnapshot(False, (), frozenset(), "error", status=status)
                 self.assertEqual(target_status(target, SessionSnapshot(local, {"dev": source})), expected)

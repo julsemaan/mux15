@@ -105,7 +105,7 @@ class CheckDistWheelTest(unittest.TestCase):
             root = Path(tempdir)
             contents = {name: b"tmux" for name in check_dist.BINARY_PATHS}
             self._stage_binaries(root, contents)
-            path = root / "letee.whl"
+            path = root / "mux15.whl"
             self._write_wheel(path, contents, member_prefix="wrong/")
 
             with patch.object(check_dist, "PROJECT_ROOT", root):
@@ -128,7 +128,7 @@ class CheckDistWheelTest(unittest.TestCase):
             license_contents = {name: b"license" for name in check_dist.LICENSE_PATHS}
         resurrect_modes = _resurrect_modes(resurrect_modes)
         with tarfile.open(path, "w:gz") as archive:
-            root = "letee-0.0"
+            root = "mux15-0.0"
             for name, mode in resurrect_modes.items():
                 info = tarfile.TarInfo(f"{root}/{name}")
                 info.mode = mode
@@ -163,7 +163,7 @@ class CheckDistWheelTest(unittest.TestCase):
             contents = {name: b"tmux" for name in check_dist.BINARY_PATHS}
             self._stage_binaries(root, contents)
             duplicate = next(iter(check_dist.BINARY_PATHS))
-            path = root / "letee.whl"
+            path = root / "mux15.whl"
             self._write_wheel(path, contents, duplicate_name=duplicate)
 
             with patch.object(check_dist, "PROJECT_ROOT", root):
@@ -176,7 +176,7 @@ class CheckDistWheelTest(unittest.TestCase):
             contents = {name: b"tmux" for name in check_dist.BINARY_PATHS}
             self._stage_binaries(root, contents)
             duplicate = next(iter(check_dist.BINARY_PATHS))
-            path = root / "letee.tar.gz"
+            path = root / "mux15.tar.gz"
             self._write_sdist(path, contents, duplicate_name=duplicate)
 
             with patch.object(check_dist, "PROJECT_ROOT", root):
@@ -198,11 +198,11 @@ class CheckDistWheelTest(unittest.TestCase):
                     packaged[tampered] = b"tampered"
 
                     if distribution == "wheel":
-                        path = root / "letee.whl"
+                        path = root / "mux15.whl"
                         self._write_wheel(path, packaged)
                         checker = check_dist._check_wheel
                     else:
-                        path = root / "letee.tar.gz"
+                        path = root / "mux15.tar.gz"
                         self._write_sdist(path, packaged)
                         checker = check_dist._check_sdist
 
@@ -229,13 +229,13 @@ class CheckDistWheelTest(unittest.TestCase):
                         license_contents[tampered] = license_content
 
                         if distribution == "wheel":
-                            path = root / "letee.whl"
+                            path = root / "mux15.whl"
                             self._write_wheel(
                                 path, contents, license_contents=license_contents
                             )
                             checker = check_dist._check_wheel
                         else:
-                            path = root / "letee.tar.gz"
+                            path = root / "mux15.tar.gz"
                             self._write_sdist(
                                 path, contents, license_contents=license_contents
                             )
@@ -270,11 +270,11 @@ class CheckDistWheelTest(unittest.TestCase):
                         provenance = json.dumps(metadata).encode()
 
                         if distribution == "wheel":
-                            path = root / "letee.whl"
+                            path = root / "mux15.whl"
                             self._write_wheel(path, contents, provenance=provenance)
                             checker = check_dist._check_wheel
                         else:
-                            path = root / "letee.tar.gz"
+                            path = root / "mux15.tar.gz"
                             self._write_sdist(path, contents, provenance=provenance)
                             checker = check_dist._check_sdist
 
@@ -291,11 +291,11 @@ class CheckDistWheelTest(unittest.TestCase):
             contents = {name: b"tmux" for name in check_dist.BINARY_PATHS}
             self._stage_binaries(root, contents)
             if distribution == "wheel":
-                path = root / "letee.whl"
+                path = root / "mux15.whl"
                 self._write_wheel(path, contents, resurrect_modes=resurrect_modes)
                 checker = check_dist._check_wheel
             else:
-                path = root / "letee.tar.gz"
+                path = root / "mux15.tar.gz"
                 self._write_sdist(path, contents, resurrect_modes=resurrect_modes)
                 checker = check_dist._check_sdist
             with patch.object(check_dist, "PROJECT_ROOT", root):
@@ -326,7 +326,7 @@ class CheckDistHostBinaryTest(unittest.TestCase):
         with (
             patch.object(check_dist.platform, "system", return_value="Linux"),
             patch.object(check_dist.platform, "machine", return_value="s390x"),
-            patch("letee.tmux.bundled_tmux_path", return_value=None),
+            patch("mux15.tmux.bundled_tmux_path", return_value=None),
         ):
             check_dist._check_host_binary()
 

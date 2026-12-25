@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from letee import warm_remote as remote
+from mux15 import warm_remote as remote
 
 
 class WarmRemoteTest(unittest.TestCase):

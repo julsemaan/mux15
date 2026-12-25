@@ -10,7 +10,7 @@ exit_safely_if_empty_ppid() {
 	fi
 }
 
-# letee: restore replays the saved string into the pane's shell, so only save
+# mux15: restore replays the saved string into the pane's shell, so only save
 # commands whose argv can be recovered exactly.
 only_child_pid() {
 	ps -Ao "ppid=,pid=" | awk -v ppid="$PANE_PID" '$1 == ppid { n++; pid = $2 } END { if (n == 1) print pid }'

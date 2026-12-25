@@ -17,7 +17,7 @@ def run_warm(argv: list[str]) -> int | None:
             return attach(*argv[1:])
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    print("letee: remote attachment helper failed", file=sys.stderr)
+    print("mux15: remote attachment helper failed", file=sys.stderr)
     return 1
 
 
@@ -31,7 +31,7 @@ def run_cli(argv: list[str] | None = None) -> int:
             print(prepare(argv[2], argv[3]))
             return 0
         except (OSError, ValueError):
-            print("letee: image paste bridge failed. Check private directories and concurrent attachments.", file=sys.stderr)
+            print("mux15: image paste bridge failed. Check private directories and concurrent attachments.", file=sys.stderr)
             return 1
     from .__main__ import run_cli as full_cli
     return full_cli(argv)

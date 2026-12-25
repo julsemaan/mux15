@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from letee import cockpit
-from letee.names import PaneTarget, Target
+from mux15 import cockpit
+from mux15.names import PaneTarget, Target
 
 
 class NavigationTest(unittest.TestCase):

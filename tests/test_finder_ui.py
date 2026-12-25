@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.finder_fixtures import sample_workspace
-from letee import cockpit, config, finder_ui, tmux, tui
-from letee.workspace import Workspace
+from mux15 import cockpit, config, finder_ui, tmux, tui
+from mux15.workspace import Workspace
 
 
 class FakeWindow:
@@ -109,7 +109,7 @@ class FinderUITest(unittest.TestCase):
             selection = colors.get("add_entry", curses.A_REVERSE)
             for available in (False, True):
                 workspace = replace(self.workspace, sessions=(replace(session, available=available),))
-                for scope, query in (("Sessions", "letee"), ("Windows", "fix"), ("Agents", "Claude")):
+                for scope, query in (("Sessions", "mux15"), ("Windows", "fix"), ("Agents", "Claude")):
                     with self.subTest(colored=colored, available=available, scope=scope), \
                             patch.object(tui, "color", side_effect=lambda name: colors.get(name, 0)):
                         popup = finder_ui._Popup(FakeWindow([]), workspace)
@@ -184,7 +184,7 @@ class FinderUITest(unittest.TestCase):
     def test_scope_io_is_outside_input_loop(self):
         def check_io():
             self.assertEqual(self.tmux_out.call_count, 2)
-            for option in ("@letee_finder_scope", "@letee_finder_filters"):
+            for option in ("@mux15_finder_scope", "@mux15_finder_filters"):
                 self.tmux_out.assert_any_call("show-options", "-qv", "-t", tmux.SESSION, option)
             self.tmux_tmux.assert_not_called()
             return "\x03"
@@ -192,7 +192,7 @@ class FinderUITest(unittest.TestCase):
         self.run_ui(["\x14", check_io])
         self.assertEqual(self.tmux_tmux.call_count, 2)
         self.tmux_tmux.assert_any_call(
-            "set-option", "-t", tmux.SESSION, "@letee_finder_scope", "Sessions", capture=True)
+            "set-option", "-t", tmux.SESSION, "@mux15_finder_scope", "Sessions", capture=True)
 
     def test_successful_navigation_saves_scope_for_reopening(self):
         window = FakeWindow(["\x14", "\x14", "\n"] + [-1] * 1000)
@@ -469,7 +469,7 @@ class FinderUITest(unittest.TestCase):
                 errors.append(error)
 
         with tempfile.TemporaryDirectory() as directory, \
-                patch.dict(os.environ, LETEE_CONFIG_DIR=directory), \
+                patch.dict(os.environ, MUX15_CONFIG_DIR=directory), \
                 self.fast_retries(), \
                 patch.object(finder_ui.sessions, "existing_attach_command", return_value="prepared"), \
                 patch.object(finder_ui.sessions, "validate_destination") as validate, \
@@ -565,7 +565,7 @@ class FinderUITest(unittest.TestCase):
             return tracked_commit
 
         with tempfile.TemporaryDirectory() as directory, \
-                patch.dict(os.environ, LETEE_CONFIG_DIR=directory), \
+                patch.dict(os.environ, MUX15_CONFIG_DIR=directory), \
                 patch.object(finder_ui.sessions, "existing_attach_command", return_value="prepared"), \
                 patch.object(cockpit, "require_cockpit"), \
                 patch.object(cockpit, "switch") as switch, \
@@ -670,9 +670,9 @@ class FinderUITest(unittest.TestCase):
             self.assertTrue(failed.wait(1))
             return -1
 
-        window = FakeWindow(list("letee") + ["\n", wait_for_error] + [-1] * 20 + ["\n"] + [-1] * 1000)
+        window = FakeWindow(list("mux15") + ["\n", wait_for_error] + [-1] * 20 + ["\n"] + [-1] * 1000)
         self.assertTrue(finder_ui.run(window, self.workspace, prepare_open=open_row))
-        self.assertTrue(any("cannot open" in frame_text(frame) and "letee" in frame_text(frame)
+        self.assertTrue(any("cannot open" in frame_text(frame) and "mux15" in frame_text(frame)
                             for frame in window.frames))
         self.assertEqual(len(attempts), 2)
 
@@ -700,11 +700,11 @@ class FinderUITest(unittest.TestCase):
                         return -1
 
                     # Allow the worker failure to reach the input loop before retrying.
-                    keys = list("letee") + ["\n"] + [-1] * 20 + [wait_for_failure, "\n"] + [-1] * 1000
+                    keys = list("mux15") + ["\n"] + [-1] * 20 + [wait_for_failure, "\n"] + [-1] * 1000
                     window = FakeWindow(keys)
                     self.assertTrue(finder_ui.run(window, self.workspace, prepare_open=prepare))
                     self.assertEqual(len(attempts), 2)
-                    self.assertTrue(any("navigation failed" in frame_text(frame) and "letee" in frame_text(frame)
+                    self.assertTrue(any("navigation failed" in frame_text(frame) and "mux15" in frame_text(frame)
                                         for frame in window.frames))
 
     def test_slow_preparation_consumes_updates_and_retains_edited_query_on_error(self):
@@ -817,7 +817,7 @@ class FinderUITest(unittest.TestCase):
                                      prepare_open=lambda row: lambda cancelled: opened.append(row)))
         self.assertFalse(opened)
         self.assertIn("Unavailable", frame_text(window.frames[-1]))
-        self.assertIn("letee", frame_text(window.frames[-1]))
+        self.assertIn("mux15", frame_text(window.frames[-1]))
 
     def test_loading_empty_and_unavailable(self):
         for workspace, message in ((Workspace(loading=True), "Loading"),

@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from letee import cockpit, diagnostics
-from letee.names import PaneTarget, Target
+from mux15 import cockpit, diagnostics
+from mux15.names import PaneTarget, Target
 
 
 def setUpModule():
@@ -21,7 +21,7 @@ def setUpModule():
     command_patcher = patch.object(cockpit.attachment, 'command', side_effect=stage_command)
     command_patcher.start()
     unittest.addModuleCleanup(command_patcher.stop)
-    for name, value in (("reset_ssh_masters", None), ("missing_letee", [])):
+    for name, value in (("reset_ssh_masters", None), ("missing_mux15", [])):
         patcher = patch.object(cockpit.sessions, name, return_value=value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
@@ -109,7 +109,7 @@ class SidebarCollapseTest(unittest.TestCase):
 
     def test_toggle_requires_existing_cockpit(self):
         with patch.object(cockpit, "_valid", return_value=False):
-            with self.assertRaisesRegex(SystemExit, "No valid letee"):
+            with self.assertRaisesRegex(SystemExit, "No valid mux15"):
                 cockpit.toggle_sidebar()
 
     def test_background_actions_do_not_expand_compact_sidebar(self):
@@ -363,25 +363,25 @@ class CockpitStartupTest(unittest.TestCase):
         self.assertIn("SSH agent: unavailable", text)
         self.assertIn("SSH check complete: 1 ready, 1 failed.", text)
         self.assertIn("ssh prod", text)
-        self.assertIn("Starting letee...", text)
+        self.assertIn("Starting mux15...", text)
 
-    def test_hosts_without_letee_are_reported_with_install_command(self):
+    def test_hosts_without_mux15_are_reported_with_install_command(self):
         output = []
         with (
             patch.object(cockpit.sessions, "ensure_ssh_agent", return_value=None),
             patch.object(cockpit.sessions, "group_hosts", return_value=[["dev"], ["prod"]]),
             patch.object(cockpit.sessions, "prepare_host", return_value=True),
-            patch.object(cockpit.sessions, "missing_letee", return_value=["prod"]) as missing_letee,
+            patch.object(cockpit.sessions, "missing_mux15", return_value=["prod"]) as missing_mux15,
             patch("builtins.print", side_effect=lambda *args, **kwargs: output.append(str(args[0]))),
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
         ):
             cockpit._prepare_remote_hosts(["dev", "prod"])
 
-        missing_letee.assert_called_once_with(["dev", "prod"])
+        missing_mux15.assert_called_once_with(["dev", "prod"])
         self.assertIn("[1/2] dev — ready", output)
-        self.assertIn("[2/2] prod — letee missing", output)
-        self.assertIn("SSH check complete: 1 ready, 0 failed, 1 letee missing.", output)
-        self.assertIn(f"Install letee on prod: {cockpit.sessions.INSTALL_COMMAND}", output)
+        self.assertIn("[2/2] prod — mux15 missing", output)
+        self.assertIn("SSH check complete: 1 ready, 0 failed, 1 mux15 missing.", output)
+        self.assertIn(f"Install mux15 on prod: {cockpit.sessions.INSTALL_COMMAND}", output)
 
     def test_only_failed_probes_retry_sequentially_after_agent_setup(self):
         order = []
@@ -511,7 +511,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         executable = cockpit.tmux.tmux_executable()
         execvp.assert_called_once_with(
-            executable, [executable, "-L", "letee@v1", "attach-session", "-d", "-t", "letee:cockpit"]
+            executable, [executable, "-L", "mux15@v1", "attach-session", "-d", "-t", "mux15:cockpit"]
         )
 
     def test_named_server_attach_uses_prefixed_socket_and_keeps_target(self):
@@ -528,7 +528,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         executable = cockpit.tmux.tmux_executable()
         execvp.assert_called_once_with(
-            executable, [executable, "-L", "letee@v1-work", "attach-session", "-d", "-t", "letee:cockpit"]
+            executable, [executable, "-L", "mux15@v1-work", "attach-session", "-d", "-t", "mux15:cockpit"]
         )
 
     def test_attach_reports_dev_tty_without_executing_tmux(self):
@@ -593,8 +593,8 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(
             tmux_call.call_args_list,
             [
-                unittest.mock.call("set-option", "-t", "letee", "prefix", "C-x"),
-                unittest.mock.call("set-option", "-t", "letee", "status", "off"),
+                unittest.mock.call("set-option", "-t", "mux15", "prefix", "C-x"),
+                unittest.mock.call("set-option", "-t", "mux15", "status", "off"),
                 unittest.mock.call("set-option", "-s", "escape-time", "0"),
             ],
         )
@@ -661,8 +661,8 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(
             tmux_call.call_args_list,
             [
-                unittest.mock.call("set-option", "-t", "letee", "prefix", "C-x"),
-                unittest.mock.call("set-option", "-t", "letee", "status", "off"),
+                unittest.mock.call("set-option", "-t", "mux15", "prefix", "C-x"),
+                unittest.mock.call("set-option", "-t", "mux15", "status", "off"),
                 unittest.mock.call("set-option", "-s", "escape-time", "0"),
             ],
         )
@@ -696,12 +696,12 @@ class CockpitLayoutTest(unittest.TestCase):
             cockpit._install_layout_hooks("%1", 52)
 
         self.assertEqual([call[3] for call in calls[:2]], ["client-detached", "client-attached"])
-        self.assertTrue(all("@letee_relay" in call[-1] for call in calls[:2]))
+        self.assertTrue(all("@mux15_relay" in call[-1] for call in calls[:2]))
         self.assertIn("#{==:#{session_attached},0}", calls[0][-1])
         self.assertEqual(
             calls[2:],
             [
-                ("set-hook", "-u", "-t", "letee", "client-resized"),
+                ("set-hook", "-u", "-t", "mux15", "client-resized"),
                 ("set-hook", "-w", "-t", cockpit.TARGET, "window-resized", "resize-pane -t %1 -x 52"),
             ],
         )
@@ -725,7 +725,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         tmux_out.assert_called_once_with(
             "display-message", "-p", "-t", "%1",
-            "#{pane_width}:#{@letee_sidebar_width}:#{window_width}:#{client_width}:#{window_height}:#{client_height}:#{window_offset_x}",
+            "#{pane_width}:#{@mux15_sidebar_width}:#{window_width}:#{client_width}:#{window_height}:#{client_height}:#{window_offset_x}",
             check=False,
         )
         tmux_call.assert_not_called()
@@ -740,12 +740,12 @@ class CockpitLayoutTest(unittest.TestCase):
 
         tmux_out.assert_called_once_with(
             "display-message", "-p", "-t", "%1",
-            "#{pane_width}:#{@letee_sidebar_width}:#{window_width}:#{client_width}:#{window_height}:#{client_height}:#{window_offset_x}",
+            "#{pane_width}:#{@mux15_sidebar_width}:#{window_width}:#{client_width}:#{window_height}:#{client_height}:#{window_offset_x}",
             check=False,
         )
         tmux_call.assert_called_once_with(
             "run-shell", "-C", "-t", "%1",
-            "resize-window -a -t letee:cockpit ; resize-pane -t %1 -x '#{@letee_sidebar_width}'",
+            "resize-window -a -t mux15:cockpit ; resize-pane -t %1 -x '#{@mux15_sidebar_width}'",
             check=False,
         )
 
@@ -759,7 +759,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         tmux_call.assert_called_once_with(
             "run-shell", "-C", "-t", "%1",
-            "resize-window -a -t letee:cockpit ; resize-pane -t %1 -x '#{@letee_sidebar_width}'",
+            "resize-window -a -t mux15:cockpit ; resize-pane -t %1 -x '#{@mux15_sidebar_width}'",
             check=False,
         )
 
@@ -770,7 +770,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(
             tmux_call.call_args_list,
             [
-                unittest.mock.call("set-option", "-t", "letee", "mouse", "on"),
+                unittest.mock.call("set-option", "-t", "mux15", "mouse", "on"),
                 unittest.mock.call("unbind-key", "-q", "-T", "root", "MouseDrag1Border"),
             ],
         )
@@ -799,7 +799,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         tmux_call.assert_not_called()
 
-    def test_bindings_replace_outer_prefix_table_with_letee_shortcuts(self):
+    def test_bindings_replace_outer_prefix_table_with_mux15_shortcuts(self):
         calls = []
 
         with patch.object(cockpit, "_option", return_value=""), patch.object(cockpit.tmux, "tmux", side_effect=lambda *args, **kwargs: calls.append(args)):
@@ -817,9 +817,9 @@ class CockpitLayoutTest(unittest.TestCase):
                 ),
                 ("bind-key", "C-x", "send-prefix"),
                 ("bind-key", "d", "detach-client"),
-                ("bind-key", "h", "run-shell", cockpit._letee_command("toggle-sidebar")),
-                ("bind-key", "f", "run-shell", "-b", cockpit._letee_command("find-work")),
-                ("bind-key", "q", "kill-session", "-t", "letee"),
+                ("bind-key", "h", "run-shell", cockpit._mux15_command("toggle-sidebar")),
+                ("bind-key", "f", "run-shell", "-b", cockpit._mux15_command("find-work")),
+                ("bind-key", "q", "kill-session", "-t", "mux15"),
                 ("bind-key", "a", "run-shell", f"{cockpit.FOCUS_SIDEBAR} agents"),
                 ("bind-key", "s", "run-shell", f"{cockpit.FOCUS_SIDEBAR} sessions"),
                 ("bind-key", "+", "run-shell", f"{cockpit.FOCUS_SIDEBAR} add"),
@@ -830,10 +830,10 @@ class CockpitLayoutTest(unittest.TestCase):
                 ("bind-key", "Right", "run-shell", f"{cockpit.FOCUS_SIDEBAR} next_agent"),
                 ("bind-key", "Up", "run-shell", f"{cockpit.FOCUS_SIDEBAR} previous_session"),
                 ("bind-key", "Down", "run-shell", f"{cockpit.FOCUS_SIDEBAR} next_session"),
-                ("bind-key", "w", "select-pane", "-t", "letee:cockpit.{right}"),
-                ("bind-key", "?", "respawn-pane", "-k", "-t", "letee:cockpit.{right}", cockpit.help_command("C-x")),
+                ("bind-key", "w", "select-pane", "-t", "mux15:cockpit.{right}"),
+                ("bind-key", "?", "respawn-pane", "-k", "-t", "mux15:cockpit.{right}", cockpit.help_command("C-x")),
                 *[
-                    ("bind-key", str(slot), "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m letee switch-session {slot}")
+                    ("bind-key", str(slot), "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 switch-session {slot}")
                     for slot in range(1, 10)
                 ],
             ],
@@ -861,11 +861,11 @@ class CockpitLayoutTest(unittest.TestCase):
         with patch.object(cockpit, "_option", return_value=""), patch.object(cockpit.tmux, "tmux", side_effect=lambda *args, **kwargs: calls.append(args)):
             cockpit._install_bindings("C-x", "%1", "%2")
 
-        self.assertEqual(calls[7], ("bind-key", "a", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m letee -L work focus-sidebar agents"))
-        self.assertIn(("bind-key", "h", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m letee -L work toggle-sidebar"), calls)
-        self.assertEqual(calls[19], ("bind-key", "1", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m letee -L work switch-session 1"))
+        self.assertEqual(calls[7], ("bind-key", "a", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar agents"))
+        self.assertIn(("bind-key", "h", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work toggle-sidebar"), calls)
+        self.assertEqual(calls[19], ("bind-key", "1", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work switch-session 1"))
         for key, action in (("Left", "previous_agent"), ("Right", "next_agent"), ("Up", "previous_session"), ("Down", "next_session")):
-            self.assertIn(("bind-key", key, "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m letee -L work focus-sidebar {action}"), calls)
+            self.assertIn(("bind-key", key, "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar {action}"), calls)
 
     def test_focus_sidebar_recreates_selects_and_injects_region_key(self):
         with (
@@ -1013,36 +1013,36 @@ class CockpitLayoutTest(unittest.TestCase):
         hook = call.call_args.args[-1]
         self.assertIn("run-shell -b", hook)
         self.assertIn("attachment-exited", hook)
-        for field in ("pane_pid", "pane_dead_status", "pane_dead_signal", "@letee_attachment_id"):
+        for field in ("pane_pid", "pane_dead_status", "pane_dead_signal", "@mux15_attachment_id"):
             self.assertIn(f"#{{q:{field}}}", hook)
-        self.assertIn("LETEE_DEBUG_LOG=", hook)
+        self.assertIn("MUX15_DEBUG_LOG=", hook)
         self.assertIn("--parent-run-id", hook)
         self.assertLess(hook.index("run-shell -b"), hook.index("respawn-pane"))
 
     def test_pane_death_hook_has_no_callback_when_logging_disabled(self):
         with (
-            patch.dict(os.environ, {"LETEE_DEBUG_LOG": ""}),
+            patch.dict(os.environ, {"MUX15_DEBUG_LOG": ""}),
             patch.object(cockpit.tmux, "tmux") as call,
         ):
             cockpit._install_right_pane_reset("%1", "%2", "C-x")
         hook = call.call_args.args[-1]
         self.assertNotIn("run-shell", hook)
-        self.assertIn("#{==:#{@letee_right_pane},#{hook_pane}}", hook)
-        self.assertIn("#{==:#{@letee_attachment_launch_generation},#{pane_pid}}", hook)
-        self.assertIn("#{==:#{@letee_attachment_target},#{@letee_current_target}}", hook)
-        self.assertIn("#{!=:#{@letee_expected_right_pane_death_generation},#{pane_pid}}", hook)
+        self.assertIn("#{==:#{@mux15_right_pane},#{hook_pane}}", hook)
+        self.assertIn("#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}", hook)
+        self.assertIn("#{==:#{@mux15_attachment_target},#{@mux15_current_target}}", hook)
+        self.assertIn("#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}", hook)
         unsuccessful = "#{||:#{pane_dead_status},#{pane_dead_signal}}"
         identity = (
-            "#{&&:#{&&:#{pane_dead},#{==:#{@letee_attachment_launch_generation},#{pane_pid}}},"
-            "#{&&:#{==:#{@letee_attachment_target},#{@letee_current_target}},"
-            "#{!=:#{@letee_expected_right_pane_death_generation},#{pane_pid}}}}"
+            "#{&&:#{&&:#{pane_dead},#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}},"
+            "#{&&:#{==:#{@mux15_attachment_target},#{@mux15_current_target}},"
+            "#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}}}"
         )
         self.assertIn(
             f"if-shell -F '#{{&&:{unsuccessful},{identity}}}' {{ "
-            "set-option -F -t 'letee:cockpit.{right}' @letee_attachment_failure_target", hook,
+            "set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_target", hook,
         )
-        self.assertIn("set-option -F -t 'letee:cockpit.{right}' @letee_attachment_failure_generation '#{pane_pid}'", hook)
-        self.assertLess(hook.index("@letee_attachment_failure_generation"), hook.index("Active session is unavailable"))
+        self.assertIn("set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_generation '#{pane_pid}'", hook)
+        self.assertLess(hook.index("@mux15_attachment_failure_generation"), hook.index("Active session is unavailable"))
         self.assertIn("respawn-pane", hook)
 
     def test_attach_flushes_diagnostics_before_exec(self):
@@ -1062,7 +1062,7 @@ class CockpitLayoutTest(unittest.TestCase):
         calls = []
 
         with (
-            patch.dict(cockpit.os.environ, {"LETEE_ASCII": "0"}),
+            patch.dict(cockpit.os.environ, {"MUX15_ASCII": "0"}),
             patch.object(cockpit.locale, "getpreferredencoding", return_value="UTF-8"),
             patch.object(cockpit.tmux, "tmux", side_effect=lambda *args, **kwargs: calls.append(args)),
         ):
@@ -1070,22 +1070,22 @@ class CockpitLayoutTest(unittest.TestCase):
 
         command = calls[1][4]
         self.assertEqual(calls[0], ("set-option", "-p", "-t", "%2", "remain-on-exit", "on"))
-        self.assertEqual(calls[1][:4], ("set-hook", "-t", "letee", "pane-died"))
-        expected_marker = "set-option -u -t letee @letee_expected_right_pane_death"
-        current_target = "set-option -u -t letee @letee_current_target"
+        self.assertEqual(calls[1][:4], ("set-hook", "-t", "mux15", "pane-died"))
+        expected_marker = "set-option -u -t mux15 @mux15_expected_right_pane_death"
+        current_target = "set-option -u -t mux15 @mux15_current_target"
         help_command = shlex.quote(cockpit.help_command("C-x"))
-        consumed = "set-option -t letee @letee_expected_right_pane_death consumed"
-        self.assertIn("#{==:#{@letee_expected_right_pane_death},1}", command)
+        consumed = "set-option -t mux15 @mux15_expected_right_pane_death consumed"
+        self.assertIn("#{==:#{@mux15_expected_right_pane_death},1}", command)
         self.assertIn(consumed, command)
-        self.assertIn("#{==:#{@letee_expected_right_pane_death},succeeded}", command)
+        self.assertIn("#{==:#{@mux15_expected_right_pane_death},succeeded}", command)
         # The success branch clears the marker and target only after the kill reports success.
         self.assertLess(command.index(expected_marker), command.index(current_target))
         self.assertLess(command.index(current_target), command.index(help_command))
         self.assertIn(help_command, command)
         # A markerless death reports the failed attachment's target and launch.
         self.assertIn(
-            "set-option -F -t letee @letee_attachment_failure "
-            "'#{@letee_current_target}:#{@letee_startup_launch}'",
+            "set-option -F -t mux15 @mux15_attachment_failure "
+            "'#{@mux15_current_target}:#{@mux15_startup_launch}'",
             command,
         )
         self.assertIn("Active session is unavailable.", command)
@@ -1098,10 +1098,10 @@ class CockpitLayoutTest(unittest.TestCase):
             cockpit._install_right_pane_reset("%1", "%2", "C-x")
 
         command = calls[1][4]
-        target_match = "#{==:#{@letee_expected_right_pane_death_target},#{@letee_current_target}}"
-        generation_match = "#{==:#{@letee_expected_right_pane_death_generation},#{pane_pid}}"
+        target_match = "#{==:#{@mux15_expected_right_pane_death_target},#{@mux15_current_target}}"
+        generation_match = "#{==:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}"
         fallback = cockpit._right_pane_death_action(
-            "%1", "'letee:cockpit.{right}'", "", succeeded=False, record_failure=False,
+            "%1", "'mux15:cockpit.{right}'", "", succeeded=False, record_failure=False,
         )
         stale_ack = f"if-shell -F '{generation_match}' {{ {cockpit._clear_expected_right_pane_death()} }} "
         self.assertIn(target_match, command)
@@ -1125,14 +1125,14 @@ class CockpitLayoutTest(unittest.TestCase):
                 call(
                     "if-shell",
                     "-F",
-                    "#{==:#{@letee_current_target},local:work}",
-                    "set-option -t letee @letee_expected_right_pane_death_target local:work ; "
-                    "set-option -F -t %2 @letee_expected_right_pane_death_generation '#{pane_pid}' ; "
-                    "set-option -t letee @letee_expected_right_pane_death 1",
+                    "#{==:#{@mux15_current_target},local:work}",
+                    "set-option -t mux15 @mux15_expected_right_pane_death_target local:work ; "
+                    "set-option -F -t %2 @mux15_expected_right_pane_death_generation '#{pane_pid}' ; "
+                    "set-option -t mux15 @mux15_expected_right_pane_death 1",
                 ),
-                call("set-option", "-u", "-t", "letee", cockpit.EXPECTED_RIGHT_PANE_DEATH_OPTION),
-                call("set-option", "-u", "-t", "letee", cockpit.EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION),
-                call("set-option", "-u", "-t", "letee", cockpit.EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION),
+                call("set-option", "-u", "-t", "mux15", cockpit.EXPECTED_RIGHT_PANE_DEATH_OPTION),
+                call("set-option", "-u", "-t", "mux15", cockpit.EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION),
+                call("set-option", "-u", "-t", "mux15", cockpit.EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION),
             ],
         )
 
@@ -1148,17 +1148,17 @@ class CockpitLayoutTest(unittest.TestCase):
         condition = "1"
         self.assertEqual(tmux_call.call_args.args[:3], ("if-shell", "-F", condition))
         command = tmux_call.call_args.args[3]
-        self.assertIn("#{==:#{@letee_expected_right_pane_death_target},ssh:dev:work}", command)
-        self.assertIn("#{==:#{@letee_current_target},ssh:dev:work}", command)
-        self.assertIn("set-option -t letee @letee_current_target ssh:dev:work", command)
+        self.assertIn("#{==:#{@mux15_expected_right_pane_death_target},ssh:dev:work}", command)
+        self.assertIn("#{==:#{@mux15_current_target},ssh:dev:work}", command)
+        self.assertIn("set-option -t mux15 @mux15_current_target ssh:dev:work", command)
         self.assertIn("Session ssh:dev:work is unavailable.", command)
-        self.assertIn("set-option -u -t letee @letee_expected_right_pane_death", command)
-        self.assertIn("set-option -u -t letee @letee_expected_right_pane_death_target", command)
+        self.assertIn("set-option -u -t mux15 @mux15_expected_right_pane_death", command)
+        self.assertIn("set-option -u -t mux15 @mux15_expected_right_pane_death_target", command)
         self.assertIn(
-            "if-shell -F '#{==:#{@letee_expected_right_pane_death_target},ssh:dev:work}' { "
-            "set-option -u -t letee @letee_expected_right_pane_death ; "
-            "set-option -u -t letee @letee_expected_right_pane_death_target ; "
-            "set-option -u -t letee @letee_expected_right_pane_death_generation }",
+            "if-shell -F '#{==:#{@mux15_expected_right_pane_death_target},ssh:dev:work}' { "
+            "set-option -u -t mux15 @mux15_expected_right_pane_death ; "
+            "set-option -u -t mux15 @mux15_expected_right_pane_death_target ; "
+            "set-option -u -t mux15 @mux15_expected_right_pane_death_generation }",
             command,
         )
 
@@ -1179,11 +1179,11 @@ class CockpitLayoutTest(unittest.TestCase):
         )
         self.assertEqual(tmux_call.call_args.args[:3], ("if-shell", "-F", "1"))
         action = tmux_call.call_args.args[3]
-        self.assertIn("#{==:#{@letee_expected_right_pane_death_target},local:work}", action)
-        self.assertIn("#{==:#{@letee_current_target},local:work}", action)
-        self.assertIn("set-option -u -t letee @letee_expected_right_pane_death", action)
-        self.assertIn("set-option -u -t letee @letee_expected_right_pane_death_target", action)
-        self.assertIn("set-option -u -t letee @letee_current_target", action)
+        self.assertIn("#{==:#{@mux15_expected_right_pane_death_target},local:work}", action)
+        self.assertIn("#{==:#{@mux15_current_target},local:work}", action)
+        self.assertIn("set-option -u -t mux15 @mux15_expected_right_pane_death", action)
+        self.assertIn("set-option -u -t mux15 @mux15_expected_right_pane_death_target", action)
+        self.assertIn("set-option -u -t mux15 @mux15_current_target", action)
         self.assertIn("respawn-pane -k -t %2 help", action)
 
     def test_reset_to_help_reuses_successful_pane_death_cleanup_for_target(self):
@@ -1198,7 +1198,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         death_action.assert_called_once_with("%1", "%2", "C-x", succeeded=True)
         tmux_call.assert_called_once_with(
-            "if-shell", "-F", "#{==:#{@letee_current_target},local:work}", "reset action"
+            "if-shell", "-F", "#{==:#{@mux15_current_target},local:work}", "reset action"
         )
 
     def test_set_current_target_sets_session_option(self):
@@ -1285,7 +1285,7 @@ class CockpitLayoutTest(unittest.TestCase):
         with (
             patch.object(cockpit, "_option", side_effect=lambda key: options.get(key, "")),
             patch.object(cockpit, "right_pane", return_value="%2"),
-            patch.object(cockpit.tmux, "out", return_value="tmux -L letee.inner new-session -A -s old"),
+            patch.object(cockpit.tmux, "out", return_value="tmux -L mux15.inner new-session -A -s old"),
             patch.object(cockpit.tmux, "tmux", side_effect=update),
         ):
             cockpit.rename_target(Target("local", "old"), Target("local", "new"))
@@ -1312,11 +1312,11 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit, "_option", side_effect=lambda key: options.get(key, "")),
             patch.object(cockpit, "right_pane", return_value="%2"),
             patch.object(cockpit, "startup_timeout", return_value=1),
-            patch.object(cockpit.tmux, "out", return_value="tmux -L letee.inner new-session -A -s old") as pane_command,
+            patch.object(cockpit.tmux, "out", return_value="tmux -L mux15.inner new-session -A -s old") as pane_command,
             patch.object(cockpit.tmux, "tmux", side_effect=update),
         ):
             cockpit.rename_target(old, new)
-            cockpit.switch(new, "tmux -L letee.inner new-session -A -s new")
+            cockpit.switch(new, "tmux -L mux15.inner new-session -A -s new")
             cockpit.rename_target(new, newer)
             self.assertEqual(cockpit.current_target(), newer)
             self.assertEqual(cockpit.current_target(), newer)
@@ -1336,27 +1336,27 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(
             tmux_call.call_args_list,
             [
-                unittest.mock.call("set-option", "-t", "letee", cockpit.RENAMED_TARGET_OPTION, "local:new local:old"),
+                unittest.mock.call("set-option", "-t", "mux15", cockpit.RENAMED_TARGET_OPTION, "local:new local:old"),
                 unittest.mock.call(
-                    "if-shell", "-F", "-t", "%2", "#{==:#{@letee_current_target},local:old}",
-                    "if-shell -F '#{&&:#{&&:#{==:#{@letee_attachment_target},local:old},"
-                    "#{==:#{@letee_attachment_failure_target},local:old}},"
-                    "#{&&:#{!=:#{@letee_attachment_failure_generation},},"
-                    "#{==:#{@letee_attachment_failure_generation},#{@letee_attachment_launch_generation}}}}' { "
-                    "set-option -t letee @letee_attachment_failure_target local:new ; "
-                    "set-option -p -t %2 @letee_attachment_target local:new } ; "
-                    "if-shell -F '#{&&:#{==:#{@letee_attachment_target},local:old},"
-                    "#{==:#{@letee_attachment_launch_generation},#{pane_pid}}}' { "
-                    "set-option -p -t %2 @letee_attachment_target local:new } ; "
-                    "set-option -t letee @letee_current_target local:new",
+                    "if-shell", "-F", "-t", "%2", "#{==:#{@mux15_current_target},local:old}",
+                    "if-shell -F '#{&&:#{&&:#{==:#{@mux15_attachment_target},local:old},"
+                    "#{==:#{@mux15_attachment_failure_target},local:old}},"
+                    "#{&&:#{!=:#{@mux15_attachment_failure_generation},},"
+                    "#{==:#{@mux15_attachment_failure_generation},#{@mux15_attachment_launch_generation}}}}' { "
+                    "set-option -t mux15 @mux15_attachment_failure_target local:new ; "
+                    "set-option -p -t %2 @mux15_attachment_target local:new } ; "
+                    "if-shell -F '#{&&:#{==:#{@mux15_attachment_target},local:old},"
+                    "#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}}' { "
+                    "set-option -p -t %2 @mux15_attachment_target local:new } ; "
+                    "set-option -t mux15 @mux15_current_target local:new",
                 ),
-                unittest.mock.call("set-option", "-t", "letee", cockpit.BELL_TARGET_OPTION, "local:new"),
+                unittest.mock.call("set-option", "-t", "mux15", cockpit.BELL_TARGET_OPTION, "local:new"),
             ],
         )
 
     def test_help_uses_configured_prefix(self):
         with (
-            patch.dict(cockpit.os.environ, {"LETEE_ASCII": "0"}),
+            patch.dict(cockpit.os.environ, {"MUX15_ASCII": "0"}),
             patch.object(cockpit.locale, "getpreferredencoding", return_value="UTF-8"),
         ):
             command = cockpit.help_command("C-x")
@@ -1405,7 +1405,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertNotIn("exec sh", command)
 
     def test_help_uses_ascii_move_handle_when_requested(self):
-        with patch.dict(cockpit.os.environ, {"LETEE_ASCII": "1"}):
+        with patch.dict(cockpit.os.environ, {"MUX15_ASCII": "1"}):
             command = cockpit.help_command("C-x")
 
         self.assertIn("=      start mouse move; hover destination, then click", command)
@@ -1435,8 +1435,8 @@ class CockpitLayoutTest(unittest.TestCase):
             cockpit._build("C-x", 52)
 
         enable_clipboard.assert_called_once_with()
-        self.assertIn((("set-option", "-t", "letee", "prefix", "C-x"), {}), calls)
-        self.assertIn((("set-option", "-t", "letee", "mouse", "on"), {}), calls)
+        self.assertIn((("set-option", "-t", "mux15", "prefix", "C-x"), {}), calls)
+        self.assertIn((("set-option", "-t", "mux15", "mouse", "on"), {}), calls)
         self.assertIn((("set-option", "-s", "escape-time", "0"), {}), calls)
         new_session, new_session_kwargs = next(call for call in calls if call[0][0] == "new-session")
         self.assertIn("C-x s  focus/open Sessions", new_session[-1])
@@ -1457,14 +1457,14 @@ class CockpitLayoutTest(unittest.TestCase):
             cockpit._build("C-x", 52)
 
         new_window = next(c.args for c in tmux_call.call_args_list if c.args[0] == "new-window")
-        self.assertEqual(new_window[new_window.index("-t") + 1], "letee:")
+        self.assertEqual(new_window[new_window.index("-t") + 1], "mux15:")
 
     def test_missing_sidebar_recreation_reapplies_mouse(self):
         with (
             patch.object(cockpit, "load_prefix", return_value="C-x"),
             patch.object(cockpit, "load_sidebar_width", return_value=52),
             patch.object(cockpit, "_valid", return_value=False),
-            patch.object(cockpit, "_option", side_effect=lambda name: "1" if name == "@letee_cockpit" else "%2"),
+            patch.object(cockpit, "_option", side_effect=lambda name: "1" if name == "@mux15_cockpit" else "%2"),
             patch.object(cockpit.tmux, "out", side_effect=["%2", "%1"]),
             patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit, "_fix_layout"),
@@ -1498,7 +1498,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         self.assertEqual(calls[0][:3], ("if-shell", "-F", "1"))
         self.assertIn("local:work\t15.0", calls[0][-1])
-        self.assertIn("set-option -t letee @letee_current_target local:work", calls[0][-1])
+        self.assertIn("set-option -t mux15 @mux15_current_target local:work", calls[0][-1])
         self.assertEqual(
             calls[1:],
             [
@@ -1514,7 +1514,7 @@ class CockpitLayoutTest(unittest.TestCase):
     def test_normal_session_and_agent_opens_respawn_once(self):
         for remote in (False, True):
             target = Target("ssh", "work", "dev") if remote else Target("local", "work")
-            child = "ssh -t dev 'tmux -L letee.inner attach-session -t work'" if remote else "tmux -L letee.inner attach-session -t work"
+            child = "ssh -t dev 'tmux -L mux15.inner attach-session -t work'" if remote else "tmux -L mux15.inner attach-session -t work"
             pane = PaneTarget(target, "@3", "%7", "/tmp/custom socket")
             for agent in (False, True):
                 with (
@@ -1532,7 +1532,7 @@ class CockpitLayoutTest(unittest.TestCase):
                 self.assertEqual(len(respawns), 1)
                 actual = shlex.split(respawns[0][respawns[0].index(';') - 1])
                 if remote:
-                    self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'letee.attachment', target.format(), '--argv-file'])
+                    self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'mux15.attachment', target.format(), '--argv-file'])
                     self.assertEqual(json.loads(Path(actual[-1]).read_text()), shlex.split(child))
                 else:
                     self.assertEqual(actual, shlex.split(child))
@@ -1600,7 +1600,7 @@ class CockpitLayoutTest(unittest.TestCase):
         ):
             cockpit.switch(target, "attach work", "agent-1")
 
-        self.assertIn("set-option -t letee @letee_current_agent agent-1", calls[0][-1])
+        self.assertIn("set-option -t mux15 @mux15_current_agent agent-1", calls[0][-1])
         with patch.object(cockpit, "_option", side_effect=["agent-1", ""]):
             self.assertEqual(cockpit.current_agent(), "agent-1")
             self.assertIsNone(cockpit.current_agent())
@@ -1618,7 +1618,7 @@ class CockpitLayoutTest(unittest.TestCase):
             respawns = [item.args[item.args.index(";") - 1] if ";" in item.args else item.args[4]
                         for item in command.call_args_list if item.args[0] == "respawn-pane"]
             actual = shlex.split(respawns[-1])
-            self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'letee.attachment', target.format(), '--argv-file'])
+            self.assertEqual(actual[:-1], [cockpit.sys.executable, '-m', 'mux15.attachment', target.format(), '--argv-file'])
             self.assertEqual(json.loads(Path(actual[-1]).read_text()), shlex.split(child))
             self.assertEqual(len(respawns), 2 if deferred else 1)
         with (
@@ -1633,9 +1633,9 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit.tmux, "tmux") as command,
             patch.object(cockpit, "_respawn_attachment") as attach,
         ):
-            cockpit.switch_reconnecting(target, cockpit.sessions.LETEE_MISSING)
+            cockpit.switch_reconnecting(target, cockpit.sessions.MUX15_MISSING)
         respawn = next(item.args[4] for item in command.call_args_list if item.args[0] == "respawn-pane")
-        self.assertEqual(respawn, cockpit._reconnecting_command(target, cockpit.sessions.LETEE_MISSING))
+        self.assertEqual(respawn, cockpit._reconnecting_command(target, cockpit.sessions.MUX15_MISSING))
         attach.assert_not_called()
 
     def test_deferred_switch_shows_spinner_before_preparing_and_attaches(self):
@@ -1680,7 +1680,7 @@ class CockpitLayoutTest(unittest.TestCase):
                 nonlocal marker
                 if args[0] == "if-shell":
                     marker = shlex.split(args[-1])[4]
-                elif args[:4] == ("set-option", "-t", "letee", cockpit.STARTUP_OPTION):
+                elif args[:4] == ("set-option", "-t", "mux15", cockpit.STARTUP_OPTION):
                     marker = args[4]
                 elif args[0] == "respawn-pane" and args[4] == "attach work":
                     self.assertEqual(marker, "ssh:dev:work\t26.0")
@@ -1690,7 +1690,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         tmux.assert_any_call(
             "respawn-pane", "-k", "-t", "%2", "attach work", ";",
-            "display-message", "-p", "letee-respawn-succeeded", ";",
+            "display-message", "-p", "mux15-respawn-succeeded", ";",
             "set-option", "-p", "-t", "%2", cockpit.ATTACHMENT_TARGET_OPTION, target.format(), ";",
             "set-option", "-p", "-F", "-t", "%2", cockpit.ATTACHMENT_LAUNCH_GENERATION_OPTION, "#{pane_pid}", ";",
             "display-message", "-p", "-t", "%2", "#{pane_pid}", capture=True,
@@ -1812,7 +1812,7 @@ class CockpitLayoutTest(unittest.TestCase):
         guard = f"#{{&&:{cockpit._option_equals(cockpit.CURRENT_TARGET_OPTION, target.format())},{cockpit._option_equals(cockpit.STARTUP_LAUNCH_OPTION, 'old')}}}"
         command.assert_any_call(
             "if-shell", "-F", guard,
-            f"set-option -t letee {cockpit.ATTACHMENT_FAILURE_OPTION} local:work:old",
+            f"set-option -t mux15 {cockpit.ATTACHMENT_FAILURE_OPTION} local:work:old",
         )
 
     def test_failed_preparation_preserves_original_exception_when_cleanup_fails(self):
@@ -1833,7 +1833,7 @@ class CockpitLayoutTest(unittest.TestCase):
     def test_switch_rejects_missing_cockpit_without_preparing(self):
         prepare = unittest.mock.Mock(return_value="attach work")
         with patch.object(cockpit, "right_pane", return_value=None):
-            with self.assertRaisesRegex(SystemExit, "No valid letee"):
+            with self.assertRaisesRegex(SystemExit, "No valid mux15"):
                 cockpit.switch(cockpit.Target("local", "work"), prepare)
 
         prepare.assert_not_called()
@@ -1860,17 +1860,17 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertIn("·  ", command[4])
         self.assertNotIn("Trying again automatically", command[4])
         self.assertIn("while :", command[4])
-        self.assertNotIn("letee", command[4])
+        self.assertNotIn("mux15", command[4])
         self.assertNotIn("ssh:dev:work", command[4])
         self.assertNotIn("tail -f", command[4])
 
-    def test_letee_missing_screen_runs_install_screen(self):
-        command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"), cockpit.sessions.LETEE_MISSING)
-        self.assertEqual(shlex.split(command)[1:], ["-m", "letee", "install-remote", "--", "dev", "work"])
+    def test_mux15_missing_screen_runs_install_screen(self):
+        command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"), cockpit.sessions.MUX15_MISSING)
+        self.assertEqual(shlex.split(command)[1:], ["-m", "mux15", "install-remote", "--", "dev", "work"])
         self.assertNotIn("Connection interrupted", command)
 
     def test_reconnecting_uses_ascii_spinner_when_requested(self):
-        with patch.dict(cockpit.os.environ, {"LETEE_ASCII": "1"}):
+        with patch.dict(cockpit.os.environ, {"MUX15_ASCII": "1"}):
             command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"))
 
         self.assertIn("+-- Connection interrupted --+", command)
@@ -1906,7 +1906,7 @@ class CockpitLayoutTest(unittest.TestCase):
         target = Target("ssh", "work", "dev")
         for args in (['--argv-file', '/already consumed'],
                      ['--', 'ssh', '-t', 'dev', "tmux -S '/tmp/custom socket' attach-session -t work"]):
-            command = shlex.join([cockpit.sys.executable, '-m', 'letee.attachment', target.format(), *args])
+            command = shlex.join([cockpit.sys.executable, '-m', 'mux15.attachment', target.format(), *args])
             for marker in ("", target.format(), "ssh:dev:other"):
                 with (
                     self.subTest(args=args, marker=marker),
@@ -1924,12 +1924,12 @@ class CockpitLayoutTest(unittest.TestCase):
         with (
             patch.object(cockpit, "_option", return_value=""),
             patch.object(cockpit, "right_pane", return_value="%2"),
-            patch.object(cockpit.tmux, "out", return_value="ssh -t dev 'tmux -L letee.inner -T clipboard new-session -A -s work'"),
+            patch.object(cockpit.tmux, "out", return_value="ssh -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s work'"),
         ):
             self.assertEqual(cockpit.current_target(), cockpit.Target("ssh", "work", "dev"))
 
     def test_current_target_recovers_from_option_rich_ssh_command(self):
-        command = "ssh -o ControlMaster=auto -o ControlPersist=10m -o 'ControlPath=~/.ssh/letee-%C' -t dev 'tmux -L letee.inner -T clipboard new-session -A -s work'"
+        command = "ssh -o ControlMaster=auto -o ControlPersist=10m -o 'ControlPath=~/.ssh/mux15-%C' -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s work'"
         with (
             patch.object(cockpit, "_option", return_value=""),
             patch.object(cockpit, "right_pane", return_value="%2"),
@@ -1938,7 +1938,7 @@ class CockpitLayoutTest(unittest.TestCase):
             self.assertEqual(cockpit.current_target(), cockpit.Target("ssh", "work", "dev"))
 
     def test_current_target_recovers_from_local_inner_attach_command(self):
-        command = "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s work"
+        command = "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work"
         with (
             patch.object(cockpit, "_option", return_value=""),
             patch.object(cockpit, "right_pane", return_value="%2"),
@@ -1947,7 +1947,7 @@ class CockpitLayoutTest(unittest.TestCase):
             self.assertEqual(cockpit.current_target(), cockpit.Target("local", "work"))
 
     def test_current_target_recovers_from_quoted_bundled_tmux_path(self):
-        payload = "PATH='/opt/letee bundle:'\"$PATH\" '/opt/letee bundle/tmux' -L letee.inner -T clipboard new-session -A -s work"
+        payload = "PATH='/opt/mux15 bundle:'\"$PATH\" '/opt/mux15 bundle/tmux' -L mux15.inner -T clipboard new-session -A -s work"
         cases = (
             (f"env -u TMUX {payload}", cockpit.Target("local", "work")),
             (shlex.join(["ssh", "-t", "dev", payload]), cockpit.Target("ssh", "work", "dev")),
@@ -1962,7 +1962,7 @@ class CockpitLayoutTest(unittest.TestCase):
                 self.assertEqual(cockpit.current_target(), expected)
 
     def test_current_target_clears_stale_marker_for_quoted_bundled_legacy_attach(self):
-        command = "env -u TMUX '/opt/letee bundle/tmux' -L letee -T clipboard new-session -A -s other"
+        command = "env -u TMUX '/opt/mux15 bundle/tmux' -L mux15 -T clipboard new-session -A -s other"
         with (
             patch.object(cockpit, "_option", return_value="local:work"),
             patch.object(cockpit, "right_pane", return_value="%2"),
@@ -1973,7 +1973,7 @@ class CockpitLayoutTest(unittest.TestCase):
             tmux_call.assert_called_once()
 
     def test_current_target_recovers_from_remote_inner_attach_command(self):
-        command = "ssh -t dev 'tmux -L letee.inner -T clipboard new-session -A -s work'"
+        command = "ssh -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s work'"
         with (
             patch.object(cockpit, "_option", return_value=""),
             patch.object(cockpit, "right_pane", return_value="%2"),
@@ -1982,7 +1982,7 @@ class CockpitLayoutTest(unittest.TestCase):
             self.assertEqual(cockpit.current_target(), cockpit.Target("ssh", "work", "dev"))
 
     def test_current_target_recovers_from_inner_pane_attach_commands(self):
-        socket_path = "/tmp/tmux-1000/letee.inner"
+        socket_path = "/tmp/tmux-1000/mux15.inner"
         commands = (
             f"env -u TMUX tmux -S {socket_path} select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work",
             f"ssh -t dev 'tmux -S {socket_path} select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work'",
@@ -2044,8 +2044,8 @@ class CockpitLayoutTest(unittest.TestCase):
 
     def test_current_target_clears_stale_marker_for_mismatched_inner_attach(self):
         cases = (
-            ("local:work", "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s other"),
-            ("ssh:dev:work", "ssh -t dev 'tmux -L letee.inner -T clipboard new-session -A -s other'"),
+            ("local:work", "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s other"),
+            ("ssh:dev:work", "ssh -t dev 'tmux -L mux15.inner -T clipboard new-session -A -s other'"),
         )
         for marker, command in cases:
             with self.subTest(marker=marker, command=command):
@@ -2105,7 +2105,7 @@ class CockpitLayoutTest(unittest.TestCase):
                 "-p",
                 "-t",
                 cockpit.TARGET,
-                "#{pane_id}\t#{@letee_sidebar_pane}\t#{@letee_current_target}\t#{@letee_bell_target}#{W:#{?#{m:*:#{@letee_attachment_id}:*,#{@letee_park_bells}},#,#{@letee_attachment_target},}}\t#{@letee_current_agent}\t#{@letee_attachment_failure_target}\t#{@letee_attachment_failure_generation}\t.",
+                "#{pane_id}\t#{@mux15_sidebar_pane}\t#{@mux15_current_target}\t#{@mux15_bell_target}#{W:#{?#{m:*:#{@mux15_attachment_id}:*,#{@mux15_park_bells}},#,#{@mux15_attachment_target},}}\t#{@mux15_current_agent}\t#{@mux15_attachment_failure_target}\t#{@mux15_attachment_failure_generation}\t.",
             ),
         )
 
@@ -2154,14 +2154,14 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("set-window-option", "-t", "letee:cockpit", "monitor-bell", "on"),
-                ("set-option", "-t", "letee", "bell-action", "any"),
-                ("set-hook", "-t", "letee", "alert-bell", calls[-1][-1]),
+                ("set-window-option", "-t", "mux15:cockpit", "monitor-bell", "on"),
+                ("set-option", "-t", "mux15", "bell-action", "any"),
+                ("set-hook", "-t", "mux15", "alert-bell", calls[-1][-1]),
             ],
         )
         self.assertIn("#{hook_window}", calls[-1][-1])
-        self.assertIn("@letee_attachment_id", calls[-1][-1])
-        self.assertIn("@letee_park_bells", calls[-1][-1])
+        self.assertIn("@mux15_attachment_id", calls[-1][-1])
+        self.assertIn("@mux15_park_bells", calls[-1][-1])
 
     def test_concurrent_parked_bells_are_independent_of_foreground(self):
         status = cockpit._parse_status_snapshot("%1\t%1\tlocal:work\t,ssh:h:a,ssh:h:b\t\t\t\t.")
@@ -2173,7 +2173,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.log_path = Path(self.tempdir.name) / "cockpit.jsonl"
-        self.env = patch.dict(os.environ, {"LETEE_DEBUG_LOG": str(self.log_path)})
+        self.env = patch.dict(os.environ, {"MUX15_DEBUG_LOG": str(self.log_path)})
         self.env.start()
         # Open the async writer before tests replace os.open/os.close for TTY failures.
         diagnostics.log("test_started")
@@ -2238,7 +2238,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         target = Target("local", "work")
         for operation, show, args in (
             ("session_menu_keybindings", cockpit.show_session_menu, (target, 1, 2)),
-            ("agent_menu_keybindings", cockpit.show_agent_menu, ("agent", PaneTarget(target, "@1", "%3", "/tmp/letee.inner"), 1, 2)),
+            ("agent_menu_keybindings", cockpit.show_agent_menu, ("agent", PaneTarget(target, "@1", "%3", "/tmp/mux15.inner"), 1, 2)),
         ):
             with (
                 self.subTest(operation=operation),
@@ -2273,7 +2273,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
             ("size", "layout_tty_size"),
             ("close", "layout_tty_close"),
         ):
-            raw = "PRIVATE_FAILURE:/dev/pts/3:80:24:letee" if stage == "parse" else "1234:/dev/pts/3:80:24:letee"
+            raw = "PRIVATE_FAILURE:/dev/pts/3:80:24:mux15" if stage == "parse" else "1234:/dev/pts/3:80:24:mux15"
             with (
                 self.subTest(stage=stage),
                 patch.object(cockpit.tmux, "out", return_value=raw),
@@ -2292,7 +2292,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         for error in (ProcessLookupError("PRIVATE_FAILURE"), PermissionError("PRIVATE_FAILURE"), OSError("PRIVATE_FAILURE")):
             with (
                 self.subTest(error=type(error).__name__),
-                patch.object(cockpit.tmux, "out", return_value="1234:/dev/pts/3:80:24:letee"),
+                patch.object(cockpit.tmux, "out", return_value="1234:/dev/pts/3:80:24:mux15"),
                 patch.object(cockpit.os, "open", return_value=123),
                 patch.object(cockpit.os, "get_terminal_size", return_value=os.terminal_size((100, 24))),
                 patch.object(cockpit.os, "close"),
@@ -2340,7 +2340,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         with (
             patch.object(cockpit, "_target_option", return_value=None),
             patch.object(cockpit, "right_pane", return_value="%2"),
-            patch.object(cockpit.tmux, "out", return_value="ssh invalid! tmux -L letee.inner new-session -A -s work"),
+            patch.object(cockpit.tmux, "out", return_value="ssh invalid! tmux -L mux15.inner new-session -A -s work"),
         ):
             self.assertIsNone(cockpit.current_target())
         self.assert_handled("current_target_parse", "SystemExit", "ignored")
@@ -2382,7 +2382,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         def execute(*args, **kwargs):
             if args[0] == "if-shell" and cockpit.ATTACHMENT_ID_OPTION in args[-1]:
                 raise SystemExit("PRIVATE_FAILURE identity")
-            return subprocess.CompletedProcess(args, 0, stdout="letee-respawn-succeeded\n123\n")
+            return subprocess.CompletedProcess(args, 0, stdout="mux15-respawn-succeeded\n123\n")
         with (
             patch.object(cockpit, "right_pane", return_value="%2"),
             patch.object(cockpit.tmux, "out", side_effect=OSError("PRIVATE_FAILURE probe")),
@@ -2395,12 +2395,12 @@ class CockpitDiagnosticsTest(unittest.TestCase):
 
     def test_generation_probe_failure_is_audited_only_after_confirmed_respawn(self):
         for error in (
-            subprocess.CalledProcessError(1, ["PRIVATE_FAILURE"], output=b"letee-respawn-succeeded\n", stderr="PRIVATE_FAILURE"),
+            subprocess.CalledProcessError(1, ["PRIVATE_FAILURE"], output=b"mux15-respawn-succeeded\n", stderr="PRIVATE_FAILURE"),
             SystemExit("PRIVATE_FAILURE"),
             subprocess.CalledProcessError(1, ["PRIVATE_FAILURE"], output="PRIVATE_FAILURE"),
         ):
             with self.subTest(error=type(error).__name__), patch.object(cockpit.tmux, "tmux", side_effect=error):
-                if isinstance(error, subprocess.CalledProcessError) and error.stdout == b"letee-respawn-succeeded\n":
+                if isinstance(error, subprocess.CalledProcessError) and error.stdout == b"mux15-respawn-succeeded\n":
                     self.assertEqual(cockpit._respawn_attachment("%2", "PRIVATE_FAILURE shell"), "")
                     self.assert_handled("attachment_generation", "CalledProcessError", "ignored")
                 else:
@@ -2414,7 +2414,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
     def test_callback_shell_quoting_preserves_path_and_empty_arguments(self):
         path = self.log_path.parent / "log with ' #{literal} quote.jsonl"
         with (
-            patch.dict(os.environ, {"LETEE_DEBUG_LOG": str(path)}),
+            patch.dict(os.environ, {"MUX15_DEBUG_LOG": str(path)}),
             patch.object(cockpit.tmux, "tmux") as call,
         ):
             cockpit._install_right_pane_reset("%1", "%2", "C-x")
@@ -2441,7 +2441,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
             quoted = "".join("\\" + char if char in "|&;<>()$`\\\"'*?[# =%" else char for char in value)
             callback = callback.replace(f"#{{q:{field}}}", quoted)
         args = shlex.split(callback)
-        self.assertEqual(args[1], f"LETEE_DEBUG_LOG={path}")
+        self.assertEqual(args[1], f"MUX15_DEBUG_LOG={path}")
         start = args.index("attachment-exited")
         self.assertEqual(args[start + 1:], [
             "--parent-run-id", "old-run", "--",
@@ -2482,7 +2482,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
 
     def test_disabled_diagnostics_still_install_failure_identity_in_respawn_queue(self):
         with (
-            patch.dict(os.environ, {"LETEE_DEBUG_LOG": ""}),
+            patch.dict(os.environ, {"MUX15_DEBUG_LOG": ""}),
             patch.object(cockpit.time, "monotonic", return_value=5),
             patch.object(cockpit, "startup_timeout", return_value=10),
             patch.object(cockpit, "right_pane", return_value="%2"),
@@ -2495,8 +2495,8 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         query.assert_not_called()
         self.assertEqual(len(command.call_args_list), 3)
         marker = command.call_args_list[0].args[-1]
-        self.assertIn("@letee_attachment_launch_generation ''", marker)
-        self.assertIn("set-option -u -t letee @letee_attachment_failure_generation", marker)
+        self.assertIn("@mux15_attachment_launch_generation ''", marker)
+        self.assertIn("set-option -u -t mux15 @mux15_attachment_failure_generation", marker)
         respawns = [c.args for c in command.call_args_list if c.args[0] == "respawn-pane"]
         self.assertEqual(len(respawns), 1)
         self.assertEqual(respawns[0][:5], ("respawn-pane", "-k", "-t", "%2", "attach work"))
@@ -2509,7 +2509,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         def execute(*args, **kwargs):
             if args[0] == "if-shell" and cockpit.ATTACHMENT_ID_OPTION in args[-1]:
                 raise SystemExit("diagnostic option failed")
-            return subprocess.CompletedProcess(args, 0, stdout="letee-respawn-succeeded\n123\n")
+            return subprocess.CompletedProcess(args, 0, stdout="mux15-respawn-succeeded\n123\n")
         with (
             patch.object(cockpit, "right_pane", return_value="%2"),
             patch.object(cockpit.tmux, "out", side_effect=OSError("probe failed")),
@@ -2586,7 +2586,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         self.assertFalse(any(r["event"] == "attachment_replaced" for r in self.records()))
 
     def test_native_respawn_queue_preserves_success_when_diagnostic_query_fails(self):
-        failure = subprocess.CalledProcessError(1, "tmux", output="letee-respawn-succeeded\n")
+        failure = subprocess.CalledProcessError(1, "tmux", output="mux15-respawn-succeeded\n")
         with (
             patch.object(cockpit, "right_pane", return_value="%2"),
             patch.object(cockpit.tmux, "tmux") as command,
@@ -2608,7 +2608,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
     def test_generation_query_timeout_preserves_confirmed_respawn(self):
         def timeout_after_respawn(*args, **kwargs):
             try:
-                raise subprocess.TimeoutExpired("tmux", 1, output=b"letee-respawn-succeeded\n")
+                raise subprocess.TimeoutExpired("tmux", 1, output=b"mux15-respawn-succeeded\n")
             except subprocess.TimeoutExpired:
                 raise SystemExit("tmux timed out") from None
         with patch.object(cockpit.tmux, "tmux", side_effect=timeout_after_respawn):
@@ -2662,7 +2662,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         target = Target("ssh", "work", "dev")
         with (
             patch.object(cockpit, "right_pane", return_value="%2"),
-            patch.object(cockpit.tmux, "tmux", return_value=subprocess.CompletedProcess([], 0, stdout="letee-respawn-succeeded\n123\n")) as tmux_call,
+            patch.object(cockpit.tmux, "tmux", return_value=subprocess.CompletedProcess([], 0, stdout="mux15-respawn-succeeded\n123\n")) as tmux_call,
         ):
             cockpit.switch(target, "secret shell command", "agent-1")
             cockpit.switch(target, "secret shell command", "agent-1")
@@ -2947,7 +2947,7 @@ class CockpitSIGWINCHTest(unittest.TestCase):
         for width, height in ((100, 24), (160, 40)):
             with self.subTest(width=width, height=height):
                 with (
-                    patch.object(cockpit.tmux, "out", return_value="1234:/dev/pts/3:80:24:letee") as tmux_out,
+                    patch.object(cockpit.tmux, "out", return_value="1234:/dev/pts/3:80:24:mux15") as tmux_out,
                     patch.object(cockpit.os, "open", return_value=3) as mock_open,
                     patch.object(cockpit.os, "get_terminal_size", return_value=os.terminal_size((width, height))) as mock_get,
                     patch.object(cockpit.os, "close") as mock_close,
@@ -2965,7 +2965,7 @@ class CockpitSIGWINCHTest(unittest.TestCase):
                 )
                 tmux_run.assert_called_once_with(
                     "run-shell", "-C", "-t", "%1",
-                    f"resize-window -x {width} -y {height} -t {cockpit.TARGET} ; resize-pane -t %1 -x '#{{@letee_sidebar_width}}' ; refresh-client -t /dev/pts/3",
+                    f"resize-window -x {width} -y {height} -t {cockpit.TARGET} ; resize-pane -t %1 -x '#{{@mux15_sidebar_width}}' ; refresh-client -t /dev/pts/3",
                     check=False,
                 )
 
@@ -2973,7 +2973,7 @@ class CockpitSIGWINCHTest(unittest.TestCase):
         # sizes agree, so no SIGWINCH and layout repair proceeds
         def out_side_effect(*args, **kw):
             if args[0] == "list-clients":
-                return "1234:/dev/pts/3:80:24:letee"
+                return "1234:/dev/pts/3:80:24:mux15"
             return "10:52:160:100:100:100:60"
         with (
             patch.object(cockpit.tmux, "out", side_effect=out_side_effect) as tmux_out,
@@ -2992,12 +2992,12 @@ class CockpitSIGWINCHTest(unittest.TestCase):
     def test_detached_malformed_inaccessible_vanished_ignored_safely(self):
         import contextlib
         cases = [
-            ("detached empty tty", "1234::80:24:letee", None),
+            ("detached empty tty", "1234::80:24:mux15", None),
             ("detached wrong session", "1234:/dev/pts/3:80:24:other", None),
             ("malformed not enough parts", "bad", None),
-            ("malformed non-int", "a:/dev/pts/3:80:24:letee", None),
-            ("inaccessible tty", "1234:/dev/pts/99:80:24:letee", OSError(5, "no tty")),
-            ("vanished pid mismatch", "1234:/dev/pts/3:80:24:letee", "kill_vanish"),
+            ("malformed non-int", "a:/dev/pts/3:80:24:mux15", None),
+            ("inaccessible tty", "1234:/dev/pts/99:80:24:mux15", OSError(5, "no tty")),
+            ("vanished pid mismatch", "1234:/dev/pts/3:80:24:mux15", "kill_vanish"),
         ]
         for label, raw, _ in cases:
             with self.subTest(label=label):
@@ -3047,7 +3047,7 @@ class CockpitSIGWINCHTest(unittest.TestCase):
         which.assert_not_called()
         execvp.assert_called_once_with(
             executable,
-            [executable, "-L", "letee@v1", "attach-session", "-d", "-t", "letee:cockpit"],
+            [executable, "-L", "mux15@v1", "attach-session", "-d", "-t", "mux15:cockpit"],
         )
 
 

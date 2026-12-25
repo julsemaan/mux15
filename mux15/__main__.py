@@ -25,12 +25,12 @@ from .names import (
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="letee")
-    parser.add_argument("-L", dest="server", metavar="SERVER", help="select named letee server")
+    parser = argparse.ArgumentParser(prog="mux15")
+    parser.add_argument("-L", dest="server", metavar="SERVER", help="select named mux15 server")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("cockpit", help="launch or attach cockpit")
-    sub.add_parser("version", help="show letee version")
+    sub.add_parser("version", help="show mux15 version")
     sub.add_parser("paste-image", help="save the laptop clipboard image and print its path")
     open_file.add_arguments(sub.add_parser("open-file", help="open a file link in this window's Neovim"))
     sub.add_parser("sidebar", help=argparse.SUPPRESS)
@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     resurrect_parser = sub.add_parser("resurrect", help=argparse.SUPPRESS)
     resurrect_parser.add_argument("action", choices=("restore", "save", "forget"))
     resurrect_parser.add_argument("--no-pane-contents", action="store_true")
-    sub.add_parser("tmux", help="run letee's tmux with the given arguments", add_help=False)
+    sub.add_parser("tmux", help="run mux15's tmux with the given arguments", add_help=False)
     sub.add_parser("find-work", help="find a session, window, pane, or agent")
     attachment_exit = sub.add_parser("attachment-exited", help=argparse.SUPPRESS)
     for field in (
@@ -70,8 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("init", help="create missing config files")
     sub.add_parser("list", help="list discovered targets")
-    sub.add_parser("list-servers", help="list running letee servers")
-    sub.add_parser("kill-server", help="kill selected letee server")
+    sub.add_parser("list-servers", help="list running mux15 servers")
+    sub.add_parser("kill-server", help="kill selected mux15 server")
 
     switch = sub.add_parser("switch", help="switch cockpit target")
     switch.add_argument("target")
@@ -151,7 +151,7 @@ def _cleanup_legacy_server(server: str) -> None:
         return
     socket_name = legacy_server_socket(server)
     try:
-        marker = _run_legacy_tmux(socket_name, "show-options", "-v", "-t", tmux.SESSION, "@letee_cockpit")
+        marker = _run_legacy_tmux(socket_name, "show-options", "-v", "-t", tmux.SESSION, "@mux15_cockpit")
         if marker.returncode != 0:
             diagnostics.error(handling="fallback", operation="legacy_marker_probe", returncode=marker.returncode, server=server)
             return
@@ -168,7 +168,7 @@ def _cleanup_legacy_server(server: str) -> None:
 
 def _server_attached(server: str) -> bool | None:
     try:
-        marker = _run_server_tmux(server, "show-options", "-v", "-t", tmux.SESSION, "@letee_cockpit")
+        marker = _run_server_tmux(server, "show-options", "-v", "-t", tmux.SESSION, "@mux15_cockpit")
         if marker.returncode != 0:
             diagnostics.error(handling="fallback", operation="server_marker_probe", returncode=marker.returncode, server=server)
             return None
@@ -255,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             return clipboard.paste_image()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"letee: image paste failed: {error}", file=sys.stderr)
+            print(f"mux15: image paste failed: {error}", file=sys.stderr)
             return 1
     if args.command == "paste-bridge":
         from . import clipboard
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
             return clipboard.attach(args.session, args.tmux_base_json, args.attach_command)
         except (OSError, ValueError, subprocess.SubprocessError):
             # Helper subprocess arguments and metadata can contain the token.
-            print("letee: image paste bridge failed. Check private directories and concurrent attachments.", file=sys.stderr)
+            print("mux15: image paste bridge failed. Check private directories and concurrent attachments.", file=sys.stderr)
             return 1
     if args.command == "version":
         print(__version__)
@@ -330,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "kill-server":
         server = normalize_server(args.server)
         if _server_attached(server) is None:
-            raise SystemExit(f"Not a running letee server: {server}")
+            raise SystemExit(f"Not a running mux15 server: {server}")
         result = _run_server_tmux(server, "kill-server")
         if result.returncode != 0:
             raise subprocess.CalledProcessError(
@@ -383,18 +383,18 @@ def run_cli(argv: list[str] | None = None) -> int:
         diagnostics.error(error, handling="reported", operation="cli")
         command = Path(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)).name
         reason = (error.stderr or error.stdout or "").strip() or f"exit status {error.returncode}"
-        print(f"letee: {command} failed: {reason}", file=sys.stderr)
+        print(f"mux15: {command} failed: {reason}", file=sys.stderr)
     except OSError as error:
         diagnostics.error(error, handling="reported", operation="cli")
         reason = error.strerror or str(error)
         detail = f"{error.filename}: {reason}" if error.filename else reason
-        print(f"letee: {detail}", file=sys.stderr)
+        print(f"mux15: {detail}", file=sys.stderr)
     except UnicodeError as error:
         diagnostics.error(error, handling="reported", operation="cli")
-        print(f"letee: text decoding failed: {error}", file=sys.stderr)
+        print(f"mux15: text decoding failed: {error}", file=sys.stderr)
     except subprocess.SubprocessError as error:
         diagnostics.error(error, handling="reported", operation="cli")
-        print(f"letee: subprocess failed: {error}", file=sys.stderr)
+        print(f"mux15: subprocess failed: {error}", file=sys.stderr)
     except BaseException as error:
         if isinstance(error, SystemExit) and error.code in (None, 0):
             diagnostics.log("cli_exit", outcome="completed", exit_code=0)

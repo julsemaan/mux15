@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from letee import pane_log
-from letee.config import Timing
+from mux15 import pane_log
+from mux15.config import Timing
 
 R = pane_log._RESET
 
@@ -83,7 +83,7 @@ class PaneLogTestCase(unittest.TestCase):
         tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(tempdir.cleanup)
         self.dir = Path(tempdir.name)
-        timing = patch("letee.pane_log.load_timing", return_value=Timing(session_restore_timeout=42))
+        timing = patch("mux15.pane_log.load_timing", return_value=Timing(session_restore_timeout=42))
         timing.start()
         self.addCleanup(timing.stop)
         self.server = FakeServer()

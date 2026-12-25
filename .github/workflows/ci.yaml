@@ -79,30 +79,30 @@ jobs:
       - name: shellcheck
         if: runner.os == 'Linux'
         run: shellcheck install.sh
-      - name: Install leaves a foreign letee alone
+      - name: Install leaves a foreign mux15 alone
         run: |
           mkdir -p ~/.local/bin
-          printf '#!/bin/sh\necho foreign\n' > ~/.local/bin/letee
-          chmod +x ~/.local/bin/letee
-          if sh install.sh; then echo "installer overwrote a foreign letee"; exit 1; fi
-          [ "$(~/.local/bin/letee)" = foreign ]
-          rm ~/.local/bin/letee
+          printf '#!/bin/sh\necho foreign\n' > ~/.local/bin/mux15
+          chmod +x ~/.local/bin/mux15
+          if sh install.sh; then echo "installer overwrote a foreign mux15"; exit 1; fi
+          [ "$(~/.local/bin/mux15)" = foreign ]
+          rm ~/.local/bin/mux15
       - name: Install
         run: sh install.sh
       - name: Run installed commands
         run: |
-          ~/.local/bin/letee version
+          ~/.local/bin/mux15 version
           ~/.local/bin/agent-status --help
-      - name: Login shell finds letee
-        run: "\"$SHELL\" -lic 'command -v letee'"
-      - name: Re-run leaves a foreign letee alone
+      - name: Login shell finds mux15
+        run: "\"$SHELL\" -lic 'command -v mux15'"
+      - name: Re-run leaves a foreign mux15 alone
         run: |
-          rm ~/.local/bin/letee
-          printf '#!/bin/sh\necho foreign\n' > ~/.local/bin/letee
-          chmod +x ~/.local/bin/letee
-          if sh install.sh; then echo "installer overwrote a foreign letee"; exit 1; fi
-          [ "$(~/.local/bin/letee)" = foreign ]
-          rm ~/.local/bin/letee
+          rm ~/.local/bin/mux15
+          printf '#!/bin/sh\necho foreign\n' > ~/.local/bin/mux15
+          chmod +x ~/.local/bin/mux15
+          if sh install.sh; then echo "installer overwrote a foreign mux15"; exit 1; fi
+          [ "$(~/.local/bin/mux15)" = foreign ]
+          rm ~/.local/bin/mux15
       - name: Upgrade
         run: sh install.sh
       - name: Published to branch, changed same-version branch, and back
@@ -110,6 +110,6 @@ jobs:
       - name: Uninstall
         run: |
           sh install.sh --uninstall
-          for path in ~/.local/bin/letee ~/.local/bin/agent-status ~/.local/share/letee; do
+          for path in ~/.local/bin/mux15 ~/.local/bin/agent-status ~/.local/share/mux15; do
             if [ -e "$path" ] || [ -L "$path" ]; then echo "left behind: $path"; exit 1; fi
           done

@@ -8,23 +8,23 @@ from contextlib import redirect_stderr
 from io import StringIO
 from unittest.mock import Mock, patch
 
-from letee import config, cockpit, operations, sidebar
-from letee.discovery import SessionSnapshot, SourceSnapshot
-from letee.names import PaneTarget, Target
+from mux15 import config, cockpit, operations, sidebar
+from mux15.discovery import SessionSnapshot, SourceSnapshot
+from mux15.names import PaneTarget, Target
 
 
 class OperationBoundariesTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        environment = patch.dict(os.environ, LETEE_CONFIG_DIR=directory.name)
+        environment = patch.dict(os.environ, MUX15_CONFIG_DIR=directory.name)
         environment.start()
         self.addCleanup(environment.stop)
         self.work = Target("local", "work")
         config.save_sessions([self.work])
 
     def test_cli_preserves_subprocess_error_reporting(self):
-        from letee.__main__ import run_cli
+        from mux15.__main__ import run_cli
         output = StringIO()
         failure = subprocess.CalledProcessError(1, ["tmux"], stderr="cannot launch")
         with patch.object(cockpit, "require_cockpit"), patch.object(cockpit, "switch", side_effect=failure), redirect_stderr(output):
@@ -108,8 +108,8 @@ class OperationBoundariesTest(unittest.TestCase):
         self.assertEqual(config.load_sessions(), [third, second, added])
 
     def test_all_navigation_paths_hold_lock_through_preparation_and_respawn(self):
-        from letee.__main__ import main
-        pane = PaneTarget(self.work, "@1", "%2", "/tmp/letee.inner")
+        from mux15.__main__ import main
+        pane = PaneTarget(self.work, "@1", "%2", "/tmp/mux15.inner")
         paths = [lambda: main(["switch", self.work.format()]),
                  lambda: main(["switch-session", "1"]),
                  lambda: main(["create", "local", self.work.session]),

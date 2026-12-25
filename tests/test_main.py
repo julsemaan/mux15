@@ -10,11 +10,11 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-import letee.sessions as sessions
-from letee import __version__, diagnostics
-from letee.__main__ import _tmux_socket_dir, main
-from letee.discovery import SessionSnapshot, SourceSnapshot
-from letee.names import Target
+import mux15.sessions as sessions
+from mux15 import __version__, diagnostics
+from mux15.__main__ import _tmux_socket_dir, main
+from mux15.discovery import SessionSnapshot, SourceSnapshot
+from mux15.names import Target
 from tests import disable_session_restore
 
 
@@ -26,19 +26,19 @@ def setUpModule():
         unittest.addModuleCleanup(patcher.stop)
 
 
-MAIN_MODULE = importlib.import_module("letee.__main__")
+MAIN_MODULE = importlib.import_module("mux15.__main__")
 
 
 class MainTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.environment = patch.dict(os.environ, LETEE_CONFIG_DIR=directory.name)
+        self.environment = patch.dict(os.environ, MUX15_CONFIG_DIR=directory.name)
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
     def tearDown(self):
-        from letee import config, tmux
+        from mux15 import config, tmux
 
         config.set_server(None)
         tmux.set_server(None)
@@ -110,7 +110,7 @@ class MainTest(unittest.TestCase):
             patch.object(MAIN_MODULE.sys, "stderr", output),
         ):
             self.assertEqual(MAIN_MODULE.run_cli([]), 1)
-        self.assertEqual(output.getvalue(), "letee: tmux: No such file\n")
+        self.assertEqual(output.getvalue(), "mux15: tmux: No such file\n")
         audit.assert_called_once_with(error, handling="reported", operation="cli")
 
     def test_successful_help_exit_is_not_reported_as_failure(self):
@@ -175,8 +175,8 @@ class MainTest(unittest.TestCase):
         output = StringIO()
         with (
             redirect_stdout(output),
-            patch("letee.__main__._configure_server") as configure_server,
-            patch("letee.__main__.cockpit.cockpit") as cockpit,
+            patch("mux15.__main__._configure_server") as configure_server,
+            patch("mux15.__main__.cockpit.cockpit") as cockpit,
         ):
             self.assertEqual(main(["version"]), 0)
 
@@ -188,10 +188,10 @@ class MainTest(unittest.TestCase):
         for action in ("restore", "save", "forget"):
             with (
                 self.subTest(action=action),
-                patch("letee.__main__._configure_server") as configure_server,
-                patch("letee.__main__.resurrect.ensure_restored", return_value="restored") as restore,
-                patch("letee.__main__.resurrect.save", return_value="saved") as save,
-                patch("letee.__main__.resurrect.forget", return_value="kept") as forget,
+                patch("mux15.__main__._configure_server") as configure_server,
+                patch("mux15.__main__.resurrect.ensure_restored", return_value="restored") as restore,
+                patch("mux15.__main__.resurrect.save", return_value="saved") as save,
+                patch("mux15.__main__.resurrect.forget", return_value="kept") as forget,
             ):
                 self.assertEqual(main(["resurrect", action]), 0)
             self.assertEqual(
@@ -205,7 +205,7 @@ class MainTest(unittest.TestCase):
             for extra, expected in (([], True), (["--no-pane-contents"], False)):
                 with (
                     self.subTest(action=action, extra=extra),
-                    patch(f"letee.__main__.resurrect.{function}", return_value="saved") as call,
+                    patch(f"mux15.__main__.resurrect.{function}", return_value="saved") as call,
                 ):
                     main(["resurrect", action, *extra])
                 call.assert_called_once_with(pane_contents=expected)
@@ -217,24 +217,24 @@ class MainTest(unittest.TestCase):
         for action, outcome in cases:
             with (
                 self.subTest(action=action, outcome=outcome),
-                patch("letee.__main__.resurrect.ensure_restored", return_value=outcome),
-                patch("letee.__main__.resurrect.save", return_value=outcome),
-                patch("letee.__main__.resurrect.forget", return_value=outcome),
+                patch("mux15.__main__.resurrect.ensure_restored", return_value=outcome),
+                patch("mux15.__main__.resurrect.save", return_value=outcome),
+                patch("mux15.__main__.resurrect.forget", return_value=outcome),
             ):
                 self.assertEqual(main(["resurrect", action]), 1)
 
     def test_socket_dir_matches_tmux_default_when_tmpdir_is_unset(self):
         with (
-            patch.dict("letee.__main__.os.environ", {"TMPDIR": "/wrong"}, clear=True),
-            patch("letee.__main__.os.getuid", return_value=1000),
+            patch.dict("mux15.__main__.os.environ", {"TMPDIR": "/wrong"}, clear=True),
+            patch("mux15.__main__.os.getuid", return_value=1000),
         ):
             self.assertEqual(_tmux_socket_dir(), Path("/tmp/tmux-1000"))
 
     def test_global_server_option_configures_named_cockpit(self):
         with (
-            patch("letee.__main__.config.set_server", return_value="work") as set_config,
-            patch("letee.__main__.tmux.set_server") as set_tmux,
-            patch("letee.__main__.cockpit.cockpit", return_value=0) as cockpit,
+            patch("mux15.__main__.config.set_server", return_value="work") as set_config,
+            patch("mux15.__main__.tmux.set_server") as set_tmux,
+            patch("mux15.__main__.cockpit.cockpit", return_value=0) as cockpit,
         ):
             self.assertEqual(main(["-L", "work"]), 0)
 
@@ -244,9 +244,9 @@ class MainTest(unittest.TestCase):
 
     def test_sidebar_is_internal_command_and_accepts_named_server(self):
         with (
-            patch("letee.__main__.config.set_server", return_value="work") as set_config,
-            patch("letee.__main__.tmux.set_server") as set_tmux,
-            patch("letee.sidebar.main", return_value=0) as sidebar,
+            patch("mux15.__main__.config.set_server", return_value="work") as set_config,
+            patch("mux15.__main__.tmux.set_server") as set_tmux,
+            patch("mux15.sidebar.main", return_value=0) as sidebar,
         ):
             self.assertEqual(main(["-L", "work", "sidebar"]), 0)
 
@@ -255,23 +255,23 @@ class MainTest(unittest.TestCase):
         sidebar.assert_called_once_with()
 
     def test_install_remote_dispatches_target(self):
-        with patch("letee.remote_install.main", return_value=0) as install:
+        with patch("mux15.remote_install.main", return_value=0) as install:
             self.assertEqual(main(["install-remote", "dev", "work"]), 0)
         install.assert_called_once_with(Target("ssh", "work", "dev"))
 
     def test_install_remote_accepts_dash_prefixed_session_after_terminator(self):
-        with patch("letee.remote_install.main", return_value=0) as install:
+        with patch("mux15.remote_install.main", return_value=0) as install:
             self.assertEqual(main(["install-remote", "--", "dev", "-V"]), 0)
         install.assert_called_once_with(Target("ssh", "-V", "dev"))
 
     def test_toggle_sidebar_dispatches_with_named_server(self):
-        with patch("letee.__main__.cockpit.toggle_sidebar", return_value=0) as toggle:
+        with patch("mux15.__main__.cockpit.toggle_sidebar", return_value=0) as toggle:
             self.assertEqual(main(["-L", "work", "toggle-sidebar"]), 0)
         toggle.assert_called_once_with()
         self.assertEqual(MAIN_MODULE.tmux.SERVER, "work")
 
     def test_focus_sidebar_defaults_to_sessions_and_accepts_all_actions(self):
-        with patch("letee.__main__.cockpit.focus_sidebar") as focus_sidebar:
+        with patch("mux15.__main__.cockpit.focus_sidebar") as focus_sidebar:
             main(["focus-sidebar"])
             main(["focus-sidebar", "agents"])
             main(["focus-sidebar", "add"])
@@ -302,7 +302,7 @@ class MainTest(unittest.TestCase):
     def test_session_cycle_actions_accept_named_server(self):
         for action in ("previous_session", "next_session"):
             with self.subTest(action=action), patch(
-                "letee.__main__.cockpit.focus_sidebar", return_value=0
+                "mux15.__main__.cockpit.focus_sidebar", return_value=0
             ) as focus_sidebar:
                 self.assertEqual(main(["-L", "work", "focus-sidebar", action]), 0)
                 self.assertEqual(MAIN_MODULE.tmux.SERVER, "work")
@@ -317,10 +317,10 @@ class MainTest(unittest.TestCase):
         ]
         target = Target("local", "zeta")
         with (
-            patch("letee.config.load_sessions", return_value=favorites),
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.operations.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.config.load_sessions", return_value=favorites),
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.operations.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
             main(["switch-session", "2"])
 
@@ -407,8 +407,8 @@ class MainTest(unittest.TestCase):
 
     def test_switch_session_rejects_empty_slot_without_switching(self):
         with (
-            patch("letee.config.load_sessions", return_value=[Target("local", "work")]),
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.config.load_sessions", return_value=[Target("local", "work")]),
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
             with self.assertRaisesRegex(SystemExit, "^No session in slot 2$"):
                 main(["switch-session", "2"])
@@ -417,7 +417,7 @@ class MainTest(unittest.TestCase):
 
     def test_switch_session_rejects_slots_outside_one_to_nine(self):
         for slot in ("0", "10", "x"):
-            with self.subTest(slot=slot), patch("letee.__main__.cockpit.switch") as switch:
+            with self.subTest(slot=slot), patch("mux15.__main__.cockpit.switch") as switch:
                 with self.assertRaises(SystemExit):
                     main(["switch-session", slot])
                 switch.assert_not_called()
@@ -425,9 +425,9 @@ class MainTest(unittest.TestCase):
     def test_switch_defers_attach_command_preparation_to_cockpit(self):
         target = Target("ssh", "work", "dev")
         with (
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.operations.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.operations.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
             main(["switch", target.format()])
 
@@ -442,11 +442,11 @@ class MainTest(unittest.TestCase):
 
     def test_switch_without_cockpit_fails_before_building_attach_command(self):
         with (
-            patch("letee.cockpit.right_pane", return_value=None),
-            patch("letee.operations.sessions.attach_command") as attach_command,
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.cockpit.right_pane", return_value=None),
+            patch("mux15.operations.sessions.attach_command") as attach_command,
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
-            with self.assertRaisesRegex(SystemExit, "^No valid letee"):
+            with self.assertRaisesRegex(SystemExit, "^No valid mux15"):
                 main(["switch", "ssh:dev:work"])
 
         attach_command.assert_not_called()
@@ -458,13 +458,13 @@ class MainTest(unittest.TestCase):
         for active in (False, True):
             with (
                 self.subTest(active=active),
-                patch("letee.operations.sessions.kill") as kill,
-                patch("letee.config.load_sessions", return_value=[target, other]),
-                patch("letee.config.save_sessions") as save,
-                patch("letee.cockpit.current_target", return_value=target if active else other),
-                patch("letee.cockpit.set_expected_right_pane_death") as expect_death,
-                patch("letee.cockpit.resolve_expected_right_pane_death") as resolve_death,
-                patch("letee.cockpit.reset_to_help") as reset,
+                patch("mux15.operations.sessions.kill") as kill,
+                patch("mux15.config.load_sessions", return_value=[target, other]),
+                patch("mux15.config.save_sessions") as save,
+                patch("mux15.cockpit.current_target", return_value=target if active else other),
+                patch("mux15.cockpit.set_expected_right_pane_death") as expect_death,
+                patch("mux15.cockpit.resolve_expected_right_pane_death") as resolve_death,
+                patch("mux15.cockpit.reset_to_help") as reset,
             ):
                 self.assertEqual(main(["kill", target.format()]), 0)
 
@@ -483,13 +483,13 @@ class MainTest(unittest.TestCase):
         target = Target("local", "untracked")
         other = Target("local", "other")
         with (
-            patch("letee.operations.sessions.kill") as kill,
-            patch("letee.config.load_sessions", return_value=[other]),
-            patch("letee.config.save_sessions") as save,
-            patch("letee.cockpit.current_target", return_value=other),
-            patch("letee.cockpit.set_expected_right_pane_death") as expect_death,
-            patch("letee.cockpit.resolve_expected_right_pane_death") as resolve_death,
-            patch("letee.__main__.cockpit.reset_to_help") as reset,
+            patch("mux15.operations.sessions.kill") as kill,
+            patch("mux15.config.load_sessions", return_value=[other]),
+            patch("mux15.config.save_sessions") as save,
+            patch("mux15.cockpit.current_target", return_value=other),
+            patch("mux15.cockpit.set_expected_right_pane_death") as expect_death,
+            patch("mux15.cockpit.resolve_expected_right_pane_death") as resolve_death,
+            patch("mux15.__main__.cockpit.reset_to_help") as reset,
         ):
             self.assertEqual(main(["kill", target.format()]), 0)
 
@@ -506,12 +506,12 @@ class MainTest(unittest.TestCase):
         for active in (False, True):
             with (
                 self.subTest(active=active),
-                patch("letee.config.load_sessions", return_value=[target, other]),
-                patch("letee.operations.sessions.rename", return_value=renamed) as rename,
-                patch("letee.config.save_sessions") as save,
-                patch("letee.cockpit.current_target", return_value=target if active else other),
-                patch("letee.cockpit.rename_target") as rename_target,
-                patch("letee.cockpit.switch") as switch,
+                patch("mux15.config.load_sessions", return_value=[target, other]),
+                patch("mux15.operations.sessions.rename", return_value=renamed) as rename,
+                patch("mux15.config.save_sessions") as save,
+                patch("mux15.cockpit.current_target", return_value=target if active else other),
+                patch("mux15.cockpit.rename_target") as rename_target,
+                patch("mux15.cockpit.switch") as switch,
             ):
                 self.assertEqual(main(["rename", target.format(), "new"]), 0)
 
@@ -528,9 +528,9 @@ class MainTest(unittest.TestCase):
     def test_rename_rejects_untracked_target_without_touching_tmux(self):
         target = Target("local", "work")
         with (
-            patch("letee.config.load_sessions", return_value=[]),
-            patch("letee.operations.sessions.rename") as rename,
-            patch("letee.config.save_sessions") as replace,
+            patch("mux15.config.load_sessions", return_value=[]),
+            patch("mux15.operations.sessions.rename") as rename,
+            patch("mux15.config.save_sessions") as replace,
         ):
             with self.assertRaisesRegex(SystemExit, r"^Session not tracked: local:work$"):
                 main(["rename", target.format(), "new"])
@@ -539,7 +539,7 @@ class MainTest(unittest.TestCase):
         replace.assert_not_called()
 
     def test_invalid_session_mutations_leave_tracked_state_unchanged(self):
-        from letee import config
+        from mux15 import config
 
         for kind, host in (("local", None), ("ssh", "dev.example")):
             target = Target(kind, "work.one", host)
@@ -550,10 +550,10 @@ class MainTest(unittest.TestCase):
                             ["create", kind, *([host] if host else []), name])
                     with (
                         self.subTest(kind=kind, name=name, command=command),
-                        patch("letee.sessions.subprocess.run") as run,
-                        patch("letee.config.save_sessions") as save,
-                        patch("letee.config.save_operations") as save_operations,
-                        patch("letee.cockpit.switch") as switch,
+                        patch("mux15.sessions.subprocess.run") as run,
+                        patch("mux15.config.save_sessions") as save,
+                        patch("mux15.config.save_operations") as save_operations,
+                        patch("mux15.cockpit.switch") as switch,
                         self.assertRaisesRegex(SystemExit, "Invalid session"),
                     ):
                         main(args)
@@ -566,12 +566,12 @@ class MainTest(unittest.TestCase):
     def test_failed_rename_does_not_replace_tracked_target(self):
         target = Target("local", "old")
         with (
-            patch("letee.config.load_sessions", return_value=[target]),
-            patch("letee.operations.sessions.rename", side_effect=SystemExit("rename failed")) as rename,
-            patch("letee.cockpit.current_target", return_value=target),
-            patch("letee.cockpit.rename_target") as rename_target,
-            patch("letee.cockpit.switch") as switch,
-            patch("letee.config.save_sessions") as replace,
+            patch("mux15.config.load_sessions", return_value=[target]),
+            patch("mux15.operations.sessions.rename", side_effect=SystemExit("rename failed")) as rename,
+            patch("mux15.cockpit.current_target", return_value=target),
+            patch("mux15.cockpit.rename_target") as rename_target,
+            patch("mux15.cockpit.switch") as switch,
+            patch("mux15.config.save_sessions") as replace,
         ):
             with self.assertRaisesRegex(SystemExit, "^rename failed$"):
                 main(["rename", target.format(), "new"])
@@ -584,16 +584,16 @@ class MainTest(unittest.TestCase):
     def test_create_ssh_rejects_option_like_hosts(self):
         for host in ("-V", "-F", "--help"):
             with self.subTest(host=host):
-                with patch("letee.operations.sessions.create") as create:
+                with patch("mux15.operations.sessions.create") as create:
                     with self.assertRaisesRegex(SystemExit, rf"Invalid host: {host!r}"):
                         main(["create", "ssh", "--", host, "work"])
                     create.assert_not_called()
 
     def test_create_ssh_accepts_user_at_host(self):
         with (
-            patch("letee.operations.sessions.create", side_effect=SystemExit("stop")) as create,
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.__main__.cockpit.switch"),
+            patch("mux15.operations.sessions.create", side_effect=SystemExit("stop")) as create,
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.__main__.cockpit.switch"),
         ):
             with self.assertRaisesRegex(SystemExit, "stop"):
                 main(["create", "ssh", "julien@example.com", "work"])
@@ -603,10 +603,10 @@ class MainTest(unittest.TestCase):
     def test_create_local_keeps_option_like_session_support(self):
         target = Target("local", "-V")
         with (
-            patch("letee.operations.sessions.create") as create,
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.operations.sessions.attach_command", return_value="attach") as attach_command,
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.operations.sessions.create") as create,
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.operations.sessions.attach_command", return_value="attach") as attach_command,
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
             main(["create", "local", "--", "-V"])
 
@@ -628,7 +628,7 @@ class MainTest(unittest.TestCase):
                 "off": SourceSnapshot(False, (), frozenset(), "offline"),
             },
         )
-        with patch("letee.__main__.discover", return_value=snapshot), patch("builtins.print") as print_:
+        with patch("mux15.__main__.discover", return_value=snapshot), patch("builtins.print") as print_:
             main(["list"])
 
         self.assertEqual(
@@ -640,21 +640,21 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"
             socket_dir.mkdir()
-            for name in ("letee@v1", "letee@v1-personal", "letee@v1-stale", "other"):
+            for name in ("mux15@v1", "mux15@v1-personal", "mux15@v1-stale", "other"):
                 (socket_dir / name).touch()
 
             def run(command, **kwargs):
                 socket = command[2]
-                if socket == "letee@v1-stale":
+                if socket == "mux15@v1-stale":
                     return subprocess.CompletedProcess(command, 1, "", "stale socket")
                 if command[3:6] == ["show-options", "-v", "-t"]:
                     return subprocess.CompletedProcess(command, 0, "1\n", "")
-                clients = "client\n" if socket == "letee@v1" else ""
+                clients = "client\n" if socket == "mux15@v1" else ""
                 return subprocess.CompletedProcess(command, 0, clients, "")
 
             with (
-                patch("letee.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch("letee.__main__.subprocess.run", side_effect=run),
+                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
+                patch("mux15.__main__.subprocess.run", side_effect=run),
                 patch("builtins.print") as print_,
             ):
                 main(["list-servers"])
@@ -668,27 +668,27 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"
             socket_dir.mkdir()
-            for name in ("letee-v1", "letee-v1-work"):
+            for name in ("mux15-v1", "mux15-v1-work"):
                 (socket_dir / name).touch()
 
             with (
-                patch("letee.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch("letee.__main__._legacy_socket_present", return_value=True),
+                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
+                patch("mux15.__main__._legacy_socket_present", return_value=True),
                 patch(
-                    "letee.__main__._run_legacy_tmux",
+                    "mux15.__main__._run_legacy_tmux",
                     return_value=subprocess.CompletedProcess([], 0, "1\n", ""),
                 ) as run_legacy,
-                patch("letee.__main__._server_attached") as server_attached,
+                patch("mux15.__main__._server_attached") as server_attached,
             ):
                 self.assertEqual(MAIN_MODULE.list_servers(), [])
 
         self.assertEqual(
             run_legacy.call_args_list,
             [
-                unittest.mock.call("letee-v1", "show-options", "-v", "-t", "letee", "@letee_cockpit"),
-                unittest.mock.call("letee-v1", "kill-server"),
-                unittest.mock.call("letee-v1-work", "show-options", "-v", "-t", "letee", "@letee_cockpit"),
-                unittest.mock.call("letee-v1-work", "kill-server"),
+                unittest.mock.call("mux15-v1", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"),
+                unittest.mock.call("mux15-v1", "kill-server"),
+                unittest.mock.call("mux15-v1-work", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"),
+                unittest.mock.call("mux15-v1-work", "kill-server"),
             ],
         )
         server_attached.assert_not_called()
@@ -697,7 +697,7 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"
             socket_dir.mkdir()
-            legacy_path = socket_dir / "letee-work"
+            legacy_path = socket_dir / "mux15-work"
             legacy = socket.socket(socket.AF_UNIX)
             legacy.bind(str(legacy_path))
             self.addCleanup(legacy.close)
@@ -708,16 +708,16 @@ class MainTest(unittest.TestCase):
                 calls.append((server_socket, args))
                 return subprocess.CompletedProcess([], 0, "1\n", "")
 
-            with patch("letee.__main__._tmux_socket_dir", return_value=socket_dir), patch(
-                "letee.__main__._run_legacy_tmux", side_effect=run
+            with patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir), patch(
+                "mux15.__main__._run_legacy_tmux", side_effect=run
             ):
                 MAIN_MODULE._cleanup_legacy_server("work")
 
         self.assertEqual(
             calls,
             [
-                ("letee-work", ("show-options", "-v", "-t", "letee", "@letee_cockpit")),
-                ("letee-work", ("kill-server",)),
+                ("mux15-work", ("show-options", "-v", "-t", "mux15", "@mux15_cockpit")),
+                ("mux15-work", ("kill-server",)),
             ],
         )
 
@@ -725,11 +725,11 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"
             socket_dir.mkdir()
-            legacy_path = socket_dir / "letee-work"
+            legacy_path = socket_dir / "mux15-work"
             legacy_path.touch()
             with (
-                patch("letee.__main__._tmux_socket_dir", return_value=socket_dir),
-                patch("letee.__main__._run_legacy_tmux") as run,
+                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
+                patch("mux15.__main__._run_legacy_tmux") as run,
             ):
                 MAIN_MODULE._cleanup_legacy_server("work")
             run.assert_not_called()
@@ -739,8 +739,8 @@ class MainTest(unittest.TestCase):
             target.touch()
             legacy_path.symlink_to(target)
             with (
-                patch("letee.__main__._run_legacy_tmux") as run,
-                patch("letee.__main__._tmux_socket_dir", return_value=socket_dir),
+                patch("mux15.__main__._run_legacy_tmux") as run,
+                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
             ):
                 MAIN_MODULE._cleanup_legacy_server("work")
             run.assert_not_called()
@@ -749,60 +749,60 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"
             socket_dir.mkdir()
-            legacy_path = socket_dir / "letee-work"
+            legacy_path = socket_dir / "mux15-work"
             legacy = socket.socket(socket.AF_UNIX)
             legacy.bind(str(legacy_path))
             self.addCleanup(legacy.close)
             self.addCleanup(legacy_path.unlink, missing_ok=True)
             with (
-                patch("letee.__main__._tmux_socket_dir", return_value=socket_dir),
+                patch("mux15.__main__._tmux_socket_dir", return_value=socket_dir),
                 patch(
-                    "letee.__main__._run_legacy_tmux",
+                    "mux15.__main__._run_legacy_tmux",
                     return_value=subprocess.CompletedProcess([], 0, "0\n", ""),
                 ) as run,
             ):
                 MAIN_MODULE._cleanup_legacy_server("work")
 
         run.assert_called_once_with(
-            "letee-work", "show-options", "-v", "-t", "letee", "@letee_cockpit"
+            "mux15-work", "show-options", "-v", "-t", "mux15", "@mux15_cockpit"
         )
 
     def test_server_commands_use_configured_local_deadline(self):
         with (
-            patch("letee.__main__.config.load_timing", return_value=MAIN_MODULE.config.Timing(local_command_timeout=0.25)),
-            patch("letee.__main__.subprocess.run") as run,
+            patch("mux15.__main__.config.load_timing", return_value=MAIN_MODULE.config.Timing(local_command_timeout=0.25)),
+            patch("mux15.__main__.subprocess.run") as run,
         ):
             MAIN_MODULE._run_server_tmux("work", "list-clients")
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
-            MAIN_MODULE._run_legacy_tmux("letee-work", "list-clients")
+            MAIN_MODULE._run_legacy_tmux("mux15-work", "list-clients")
             self.assertEqual(run.call_args.kwargs["timeout"], 0.25)
 
-    def test_kill_server_requires_verified_letee_server_and_uses_selected_socket(self):
+    def test_kill_server_requires_verified_mux15_server_and_uses_selected_socket(self):
         with (
-            patch("letee.__main__.config.load_timing", return_value=MAIN_MODULE.config.Timing()),
-            patch("letee.__main__._server_attached", return_value=False) as status,
-            patch("letee.__main__.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run,
+            patch("mux15.__main__.config.load_timing", return_value=MAIN_MODULE.config.Timing()),
+            patch("mux15.__main__._server_attached", return_value=False) as status,
+            patch("mux15.__main__.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run,
         ):
             main(["-L", "work", "kill-server"])
 
         status.assert_called_once_with("work")
         run.assert_called_once_with(
-            [MAIN_MODULE.tmux.tmux_executable(), "-L", "letee@v1-work", "kill-server"],
+            [MAIN_MODULE.tmux.tmux_executable(), "-L", "mux15@v1-work", "kill-server"],
             text=True, capture_output=True, check=False, timeout=2,
         )
 
-    def test_kill_server_refuses_missing_or_non_letee_server(self):
-        with patch("letee.__main__._server_attached", return_value=None), patch("letee.__main__.subprocess.run") as run:
-            with self.assertRaisesRegex(SystemExit, "Not a running letee server: work"):
+    def test_kill_server_refuses_missing_or_non_mux15_server(self):
+        with patch("mux15.__main__._server_attached", return_value=None), patch("mux15.__main__.subprocess.run") as run:
+            with self.assertRaisesRegex(SystemExit, "Not a running mux15 server: work"):
                 main(["-L", "work", "kill-server"])
 
         run.assert_not_called()
 
     def test_failed_create_never_switches(self):
         with (
-            patch("letee.operations.sessions.create", side_effect=SystemExit("create failed")),
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.__main__.cockpit.switch") as switch,
+            patch("mux15.operations.sessions.create", side_effect=SystemExit("create failed")),
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.__main__.cockpit.switch") as switch,
         ):
             with self.assertRaisesRegex(SystemExit, "create failed"):
                 main(["create", "local", "work"])
@@ -811,11 +811,11 @@ class MainTest(unittest.TestCase):
 
     def test_create_flows_overlay_setting_into_session_commands(self):
         with (
-            patch("letee.sessions.load_tmux_config_overlay", return_value=False) as overlay,
-            patch("letee.tmux.tmux_executable", return_value="tmux"),
-            patch("letee.sessions.subprocess.run") as run,
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.cockpit.switch") as switch,
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=False) as overlay,
+            patch("mux15.tmux.tmux_executable", return_value="tmux"),
+            patch("mux15.sessions.subprocess.run") as run,
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.cockpit.switch") as switch,
         ):
             main(["create", "local", "work"])
             switch.assert_called_once()
@@ -824,16 +824,16 @@ class MainTest(unittest.TestCase):
             command = switch.call_args.args[1]()
 
         overlay.assert_called_with()
-        self.assertEqual(run.call_args.args[0], ("tmux", "-L", "letee.inner", "new-session", "-d", "-s", "work"))
-        self.assertEqual(command, "env -u TMUX tmux -L letee.inner -T clipboard new-session -A -s work")
+        self.assertEqual(run.call_args.args[0], ("tmux", "-L", "mux15.inner", "new-session", "-d", "-s", "work"))
+        self.assertEqual(command, "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work")
 
     def test_create_sources_packaged_overlay_when_enabled(self):
         with (
-            patch("letee.sessions.load_tmux_config_overlay", return_value=True),
-            patch("letee.tmux.tmux_executable", return_value="tmux"),
-            patch("letee.sessions.subprocess.run") as run,
-            patch("letee.cockpit.right_pane", return_value="pane"),
-            patch("letee.cockpit.switch") as switch,
+            patch("mux15.sessions.load_tmux_config_overlay", return_value=True),
+            patch("mux15.tmux.tmux_executable", return_value="tmux"),
+            patch("mux15.sessions.subprocess.run") as run,
+            patch("mux15.cockpit.right_pane", return_value="pane"),
+            patch("mux15.cockpit.switch") as switch,
         ):
             main(["create", "local", "work"])
             switch.assert_called_once()
@@ -841,8 +841,8 @@ class MainTest(unittest.TestCase):
             self.assertEqual(switch.call_args.kwargs, {"launch_id": MAIN_MODULE.operations.launch_identity()})
             command = switch.call_args.args[1]()
 
-        self.assertEqual(run.call_args_list[0].args[0], ("tmux", "-L", "letee.inner", "new-session", "-d", "-s", "work"))
-        self.assertEqual(run.call_args_list[1].args[0], ("tmux", "-L", "letee.inner", "source-file", str(sessions.OVERLAY_FILE)))
+        self.assertEqual(run.call_args_list[0].args[0], ("tmux", "-L", "mux15.inner", "new-session", "-d", "-s", "work"))
+        self.assertEqual(run.call_args_list[1].args[0], ("tmux", "-L", "mux15.inner", "source-file", str(sessions.OVERLAY_FILE)))
         self.assertIn("\\; source-file", command)
 
 
@@ -852,7 +852,7 @@ class MainDiagnosticsTest(unittest.TestCase):
         tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(tempdir.cleanup)
         self.log_path = Path(tempdir.name) / "main.jsonl"
-        env = patch.dict(os.environ, {"LETEE_DEBUG_LOG": str(self.log_path)})
+        env = patch.dict(os.environ, {"MUX15_DEBUG_LOG": str(self.log_path)})
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(diagnostics.close)
@@ -935,7 +935,7 @@ class MainDiagnosticsTest(unittest.TestCase):
             self.assertEqual(record["returncode"], 7)
 
     def test_invalid_socket_server_names_are_skipped_and_audited(self):
-        for prefix, operation in (("letee@v1", "server_name_parse"), ("letee", "legacy_server_name_parse")):
+        for prefix, operation in (("mux15@v1", "server_name_parse"), ("mux15", "legacy_server_name_parse")):
             with (
                 self.subTest(prefix=prefix),
                 patch.object(Path, "iterdir", return_value=iter([Path(prefix + "-PRIVATE_FAILURE!")])),
@@ -964,7 +964,7 @@ class MainDiagnosticsTest(unittest.TestCase):
             ):
                 self.assertEqual(MAIN_MODULE.run_cli([]), 1)
             flush.assert_called_once_with()
-            self.assertTrue(output.getvalue().startswith("letee: "))
+            self.assertTrue(output.getvalue().startswith("mux15: "))
             self.assert_handled("cli", type(error).__name__, "reported")
 
     def test_cli_propagation_flushes_and_retains_original_exception_privately(self):

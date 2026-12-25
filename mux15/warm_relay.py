@@ -24,7 +24,7 @@ DESTINATION = {'session_id', 'socket_path', 'window_id', 'pane_id'}
 
 
 def _root() -> Path:
-    return private_directory(Path(f'/tmp/letee-relay-{os.getuid()}'))
+    return private_directory(Path(f'/tmp/mux15-relay-{os.getuid()}'))
 
 
 @contextmanager
@@ -75,9 +75,9 @@ def control(attachment: str, op: str, **fields) -> bool:
 class Relay:
     def __init__(self, target: Target):
         self.target = target
-        self.attachment = os.environ['LETEE_ATTACHMENT_ID']
-        self.launch = os.environ['LETEE_LAUNCH_ID']
-        self.transport = (os.environ['LETEE_SCOPE'], target.host, os.environ['LETEE_MASTER'])
+        self.attachment = os.environ['MUX15_ATTACHMENT_ID']
+        self.launch = os.environ['MUX15_LAUNCH_ID']
+        self.transport = (os.environ['MUX15_SCOPE'], target.host, os.environ['MUX15_MASTER'])
         self.state = 'cold'  # Cold login may need interactive authentication.
         self.verified = False
         self.available = True

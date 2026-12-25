@@ -94,7 +94,7 @@ def serve() -> int:
 
 
 def _path(scope: str, master: str) -> Path:
-    root = private_directory(Path(f'/tmp/letee-control-{os.getuid()}'))
+    root = private_directory(Path(f'/tmp/mux15-control-{os.getuid()}'))
     return root / hashlib.sha256(json.dumps([scope, master]).encode()).hexdigest()[:32]
 
 
@@ -102,7 +102,7 @@ def _start(path: Path, host: str, master: str) -> None:
     from . import sessions
 
     command = sessions.ssh_command('-T', '-o', 'BatchMode=yes', '-S', master, '--', host,
-                                   'exec ' + sessions.remote_letee_command('warm-control'),
+                                   'exec ' + sessions.remote_mux15_command('warm-control'),
                                    persistent_ssh=True, interactive=True)
     with socket.socket(socket.AF_UNIX) as listener:
         path.unlink(missing_ok=True)
@@ -110,7 +110,7 @@ def _start(path: Path, host: str, master: str) -> None:
         listener.listen()
         fd = listener.fileno()
         process = subprocess.Popen(
-            [sys.executable, '-m', 'letee.broker', str(fd), *command], pass_fds=(fd,),
+            [sys.executable, '-m', 'mux15.broker', str(fd), *command], pass_fds=(fd,),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )

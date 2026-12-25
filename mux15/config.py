@@ -138,10 +138,10 @@ def current_server() -> str:
 
 
 def config_dir() -> Path:
-    override = os.environ.get("LETEE_CONFIG_DIR")
+    override = os.environ.get("MUX15_CONFIG_DIR")
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".config" / "letee"
+    return Path.home() / ".config" / "mux15"
 
 
 def paths() -> tuple[Path, Path]:

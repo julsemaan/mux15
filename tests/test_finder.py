@@ -2,9 +2,9 @@ from dataclasses import FrozenInstanceError, replace
 import unittest
 
 from tests.finder_fixtures import sample_workspace
-from letee.finder import FILTER_CATEGORIES, Finder, SCOPES
-from letee.names import Target
-from letee.workspace import Session, Window, Workspace
+from mux15.finder import FILTER_CATEGORIES, Finder, SCOPES
+from mux15.names import Target
+from mux15.workspace import Session, Window, Workspace
 
 
 class FinderTest(unittest.TestCase):
@@ -28,8 +28,8 @@ class FinderTest(unittest.TestCase):
                 self.assertEqual(bool(finder.rows), scope in ("All", "Agents"))
 
     def test_category_membership_and_attention_parity(self):
-        from letee.discovery import SUPPORTED_TASK_STATES
-        from letee.workspace import ATTENTION_STATES
+        from mux15.discovery import SUPPORTED_TASK_STATES
+        from mux15.workspace import ATTENTION_STATES
 
         session = self.workspace.sessions[0]
         window = session.windows[1]
@@ -167,7 +167,7 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(SCOPES, ("All", "Sessions", "Windows", "Agents"))
         self.assertEqual([r.key for r in rows], [s.key for s in self.workspace.sessions])
         self.assertEqual(self.finder.selected, self.workspace.sessions[0].key)
-        self.assertEqual(rows[0].label, "letee @localhost")
+        self.assertEqual(rows[0].label, "mux15 @localhost")
         self.assertTrue(rows[0].has_children)
         self.assertFalse(rows[0].expanded)
         self.assertTrue(rows[0].available)
@@ -177,7 +177,7 @@ class FinderTest(unittest.TestCase):
             rows[0].label = "changed"
         self.finder.toggle()
         self.assertEqual([r.label for r in self.finder.rows[:3]],
-                         ["letee @localhost", "0: editor", "1: fix/123"])
+                         ["mux15 @localhost", "0: editor", "1: fix/123"])
         self.finder.toggle(self.workspace.sessions[0].key + ("@2",))
         agent = self.finder.rows[3]
         self.assertEqual(agent.key, self.workspace.current)
@@ -185,22 +185,22 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(agent.label, "1: Claude [input-required]")
         self.assertEqual(agent.depth, 2)
         self.assertIsNotNone(agent.agent)
-        self.assertIn("letee @localhost", agent.path)
+        self.assertIn("mux15 @localhost", agent.path)
         self.assertIn("1: fix/123", agent.path)
 
     def test_path_terms_in_either_order_and_abbreviations(self):
-        for query in ("dev letee fix/123", "fix/123 letee dev", "dv lt f13"):
+        for query in ("dev mux15 fix/123", "fix/123 mux15 dev", "dv lt f13"):
             with self.subTest(query=query):
                 self.finder.set_query(query)
                 self.assertEqual([r.label for r in self.finder.rows],
-                                 ["letee @dev", "0: fix/123", "1: Codex [working]"])
+                                 ["mux15 @dev", "0: fix/123", "1: Codex [working]"])
                 self.assertEqual(self.finder.selected_row.kind, "window")
                 self.assertEqual(self.finder.selected_row.session.target.host, "dev")
         self.finder.set_query("dev codex")
         self.assertEqual(self.finder.selected_row.kind, "agent")
 
     def test_terms_cannot_cross_fields_siblings_or_search_metadata(self):
-        for query in ("editor Claude", "deploy Codex", "leteefix", "input-required", "@1", "edtorx"):
+        for query in ("editor Claude", "deploy Codex", "mux15fix", "input-required", "@1", "edtorx"):
             with self.subTest(query=query):
                 self.finder.set_query(query)
                 self.assertEqual(self.finder.rows, [])
@@ -213,8 +213,8 @@ class FinderTest(unittest.TestCase):
         self.finder.set_query("tools")
         self.assertEqual([r.kind for r in self.finder.rows], ["session", "window", "agent"])
         self.assertEqual(self.finder.selected_row.kind, "session")
-        self.finder.set_query("letee editor")
-        self.assertEqual([r.label for r in self.finder.rows], ["letee @localhost", "0: editor"])
+        self.finder.set_query("mux15 editor")
+        self.assertEqual([r.label for r in self.finder.rows], ["mux15 @localhost", "0: editor"])
         self.assertEqual(self.finder.selected_row.kind, "window")
 
     def test_exact_substring_gapped_ranking_and_tree_branch_sort(self):
@@ -337,7 +337,7 @@ class FinderTest(unittest.TestCase):
         self.assertNotEqual(windows[0].key, windows[1].key)
         self.assertEqual(self.finder.selected, windows[0].key)
         self.assertEqual([r.label for r in self.finder.rows if r.kind == "session"],
-                         ["letee @localhost", "letee @dev"])
+                         ["mux15 @localhost", "mux15 @dev"])
 
     def test_new_matching_paths_are_revealed_on_update(self):
         session = self.workspace.sessions[0]
@@ -370,7 +370,7 @@ class FinderTest(unittest.TestCase):
 
     def test_pending_session_selection_resolves_first_discovered_identity(self):
         session = self.workspace.sessions[1]
-        pending = replace(session, session_id="missing:letee", socket_path="", windows=(), available=False, pending=True)
+        pending = replace(session, session_id="missing:mux15", socket_path="", windows=(), available=False, pending=True)
         finder = Finder(Workspace((pending,), current=pending.key, loading=True))
         self.assertEqual(finder.selected, pending.key)
         finder.update(Workspace((session,)))

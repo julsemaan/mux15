@@ -1,4 +1,4 @@
-"""Stage letee's pinned tmux binaries, downloading archives missing from the local cache."""
+"""Stage mux15's pinned tmux binaries, downloading archives missing from the local cache."""
 
 from __future__ import annotations
 
@@ -292,7 +292,7 @@ def _replace_vendor(stage: Path, vendor_root: Path) -> None:
 def fetch(root: Path = PROJECT_ROOT) -> None:
     root = Path(root)
     release_dir = root / "release-assets"
-    vendor_root = root / "letee" / "_vendor" / "tmux"
+    vendor_root = root / "mux15" / "_vendor" / "tmux"
     _ensure_directory(release_dir, "release-assets directory")
     archives = tuple(ARTIFACTS)
     archive_paths = {artifact.filename: release_dir / artifact.filename for artifact in archives}

@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import patch
 
-from letee import diagnostics, names
+from mux15 import diagnostics, names
 
-from letee.names import (
+from mux15.names import (
     INNER_SERVER_SOCKET,
     PaneTarget,
     Target,
@@ -76,9 +76,9 @@ class SessionNameTest(unittest.TestCase):
 class ServerNameTest(unittest.TestCase):
     def test_default_and_named_servers_map_to_private_outer_socket_names(self):
         self.assertEqual(normalize_server(None), "default")
-        self.assertEqual(server_socket("default"), "letee@v1")
-        self.assertEqual(server_socket("work"), "letee@v1-work")
-        self.assertEqual(INNER_SERVER_SOCKET, "letee.inner")
+        self.assertEqual(server_socket("default"), "mux15@v1")
+        self.assertEqual(server_socket("work"), "mux15@v1-work")
+        self.assertEqual(INNER_SERVER_SOCKET, "mux15.inner")
 
     def test_generated_socket_names_do_not_overlap_legacy_server_names(self):
         for server, legacy_server in (("default", "v1"), ("work", "v1-work")):
@@ -86,8 +86,8 @@ class ServerNameTest(unittest.TestCase):
                 self.assertNotEqual(server_socket(server), legacy_server_socket(legacy_server))
 
     def test_legacy_server_socket_names_remain_available_for_cleanup(self):
-        self.assertEqual(legacy_server_socket("default"), "letee")
-        self.assertEqual(legacy_server_socket("work"), "letee-work")
+        self.assertEqual(legacy_server_socket("default"), "mux15")
+        self.assertEqual(legacy_server_socket("work"), "mux15-work")
 
     def test_server_names_use_safe_name_format(self):
         for value in ("work", "personal_1", "prod.dev-2"):

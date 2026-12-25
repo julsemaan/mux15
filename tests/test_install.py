@@ -58,7 +58,7 @@ event = {"kind": "uv", "args": args, "locked": os.environ.get("UV_LOCKED")}
 if args[:2] == ["tool", "install"]:
     source = Path(args[-1])
     event["source"] = str(source)
-    event["prepared"] = (source / "letee" / "_bundled" / "tmux").is_file()
+    event["prepared"] = (source / "mux15" / "_bundled" / "tmux").is_file()
     event["project"] = (source / "pyproject.toml").is_file()
 with open(os.environ["TEST_LOG"], "a") as log:
     log.write(json.dumps(event) + "\n")
@@ -79,7 +79,7 @@ with open(os.environ["TEST_LOG"], "a") as log:
     log.write(json.dumps({"kind": "fetch", "cwd": os.getcwd()}) + "\n")
 if os.environ.get("TEST_FAIL") in ("fetch", "checksum"):
     sys.exit("checksum mismatch" if os.environ["TEST_FAIL"] == "checksum" else "fetch failed")
-target = Path(__file__).resolve().parents[1] / "letee" / "_bundled" / "tmux"
+target = Path(__file__).resolve().parents[1] / "mux15" / "_bundled" / "tmux"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(b"fake bundled tmux")
 '''
@@ -87,7 +87,7 @@ target.write_bytes(b"fake bundled tmux")
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="letee-install-test-")
+        self.temp = tempfile.TemporaryDirectory(prefix="mux15-install-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.home = self.root / "home"
@@ -105,18 +105,18 @@ class InstallTests(unittest.TestCase):
         with tarfile.open(self.archive, "w:gz") as archive:
             for name, content in {
                 "tools/fetch_tmux.py": FAKE_FETCH,
-                "pyproject.toml": '[project]\nname = "letee"\nversion = "1.0.0"\n',
+                "pyproject.toml": '[project]\nname = "mux15"\nversion = "1.0.0"\n',
             }.items():
                 payload = content.encode()
-                info = tarfile.TarInfo("letee-test-source/" + name)
+                info = tarfile.TarInfo("mux15-test-source/" + name)
                 info.size = len(payload)
                 archive.addfile(info, io.BytesIO(payload))
         self.env = {
             "PATH": f"{self.fake_bin}{os.pathsep}{os.defpath}",
             "HOME": str(self.home),
             "XDG_DATA_HOME": str(self.data),
-            "LETEE_BIN_DIR": str(self.bin),
-            "LETEE_NO_MODIFY_PATH": "1",
+            "MUX15_BIN_DIR": str(self.bin),
+            "MUX15_NO_MODIFY_PATH": "1",
             "TMPDIR": str(self.scratch),
             "TEST_LOG": str(self.log),
             "TEST_UV": str(self.uv),
@@ -149,7 +149,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(list(self.scratch.iterdir()), [], "installer left temporary files")
 
     def test_rejects_all_invalid_arguments_before_side_effects(self):
-        installed = self.data / "letee"
+        installed = self.data / "mux15"
         installed.mkdir(parents=True)
         marker = installed / "keep"
         marker.write_text("existing install")
@@ -165,7 +165,7 @@ class InstallTests(unittest.TestCase):
             (("--uninstall", "extra"), {}),
             (("",), {}),
             (("unexpected",), {}),
-            (("--branch", "main"), {"LETEE_VERSION": "1.2.3"}),
+            (("--branch", "main"), {"MUX15_VERSION": "1.2.3"}),
         ]
         for args, env in cases:
             with self.subTest(args=args, env=env):
@@ -180,10 +180,10 @@ class InstallTests(unittest.TestCase):
                 self.assert_cleaned()
 
     def test_release_default_and_pinned_use_force(self):
-        for version, package in (("", "letee"), ("1.2.3", "letee==1.2.3")):
+        for version, package in (("", "mux15"), ("1.2.3", "mux15==1.2.3")):
             with self.subTest(version=version):
                 self.log.unlink(missing_ok=True)
-                result = self.run_installer(LETEE_VERSION=version)
+                result = self.run_installer(MUX15_VERSION=version)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 installs = self.installs()
                 self.assertEqual(len(installs), 1)
@@ -197,12 +197,12 @@ class InstallTests(unittest.TestCase):
                 self.assert_cleaned()
 
     def test_branch_prepares_extracted_source_before_noneditable_install(self):
-        result = self.run_installer("--branch", "feature/image paste", LETEE_VERSION="", UV_LOCKED="1")
+        result = self.run_installer("--branch", "feature/image paste", MUX15_VERSION="", UV_LOCKED="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         downloads = [event for event in self.events("curl") if event["url"].startswith("https://github.com/")]
         self.assertEqual(len(downloads), 1)
         download = downloads[0]
-        self.assertEqual(download["url"], "https://github.com/julsemaan/letee/archive/refs/heads/feature%2Fimage%20paste.tar.gz")
+        self.assertEqual(download["url"], "https://github.com/julsemaan/mux15/archive/refs/heads/feature%2Fimage%20paste.tar.gz")
         self.assertTrue(any(arg in ("-o", "--output") or arg.startswith("--output=") for arg in download["args"]))
         runs = [event for event in self.events("uv") if event["args"][0] == "run"]
         self.assertEqual(len(runs), 2)
@@ -245,7 +245,7 @@ class InstallTests(unittest.TestCase):
         self.bin.mkdir()
         foreign = self.root / "foreign"
         foreign.write_text("foreign executable")
-        for command in ("letee", "agent-status"):
+        for command in ("mux15", "agent-status"):
             for kind in ("file", "symlink", "dangling"):
                 with self.subTest(command=command, kind=kind):
                     self.log.unlink(missing_ok=True)
@@ -264,17 +264,17 @@ class InstallTests(unittest.TestCase):
                     self.assert_cleaned()
 
     def test_uninstall_removes_only_owned_links_without_downloads(self):
-        installed = self.data / "letee"
+        installed = self.data / "mux15"
         installed.mkdir(parents=True)
         self.bin.mkdir()
-        (self.bin / "letee").symlink_to(installed / "tools" / "letee")
+        (self.bin / "mux15").symlink_to(installed / "tools" / "mux15")
         foreign = self.root / "foreign"
         foreign.write_text("keep")
         (self.bin / "agent-status").symlink_to(foreign)
         result = self.run_installer("--uninstall")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(installed.exists())
-        self.assertFalse((self.bin / "letee").is_symlink())
+        self.assertFalse((self.bin / "mux15").is_symlink())
         self.assertEqual((self.bin / "agent-status").resolve(), foreign)
         self.assertEqual(foreign.read_text(), "keep")
         self.assertEqual(self.events(), [])

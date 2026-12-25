@@ -9,10 +9,10 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from letee import runtime, tmux
-from letee.discovery import SessionSnapshot, SourceSnapshot
-from letee.names import Target
-from letee.workspace import Session, Workspace, workspace_to_json
+from mux15 import runtime, tmux
+from mux15.discovery import SessionSnapshot, SourceSnapshot
+from mux15.names import Target
+from mux15.workspace import Session, Workspace, workspace_to_json
 
 
 def workspace(name="work"):
@@ -236,7 +236,7 @@ class WorkspaceTransportTests(unittest.TestCase):
                 option[0] = command[-1]
             return subprocess.CompletedProcess(command, 0, option[0], "")
 
-        with patch.object(tmux, "SERVER", "named"), patch.object(tmux, "SOCKET", "letee-named"), patch.object(
+        with patch.object(tmux, "SERVER", "named"), patch.object(tmux, "SOCKET", "mux15-named"), patch.object(
             tmux, "tmux_executable", return_value="tmux"
         ), patch.object(tmux.subprocess, "run", side_effect=run):
             publisher = runtime.WorkspacePublisher()
@@ -248,7 +248,7 @@ class WorkspaceTransportTests(unittest.TestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), workspace_to_json(large))
                 self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-                self.assertIn("letee-named", path.parent.name)
+                self.assertIn("mux15-named", path.parent.name)
                 for invalid in ("{", ""):
                     path.write_text(invalid, encoding="utf-8")
                     time.sleep(0.15)
@@ -266,9 +266,9 @@ class WorkspaceTransportTests(unittest.TestCase):
                 reader._thread.join(1)
         self.assertFalse(path.parent.exists())
         self.assertTrue(all(sum(len(arg.encode()) + 1 for arg in call) < 1024 for call in calls))
-        self.assertEqual(runtime.WORKSPACE_OPTION, "@letee_workspace")
+        self.assertEqual(runtime.WORKSPACE_OPTION, "@mux15_workspace")
         for call in calls:
-            self.assertEqual(call[:3], ["tmux", "-L", "letee-named"])
+            self.assertEqual(call[:3], ["tmux", "-L", "mux15-named"])
             self.assertIn(runtime.WORKSPACE_OPTION, call)
             self.assertIn(tmux.SESSION, call)
             self.assertIn(call[3], ("show-options", "set-option"))
@@ -288,11 +288,11 @@ class WorkspaceTransportTests(unittest.TestCase):
 
     def test_runtime_does_not_import_sidebar(self):
         result = subprocess.run(
-            [sys.executable, "-c", "import sys; import letee.runtime; assert 'letee.sidebar' not in sys.modules"],
+            [sys.executable, "-c", "import sys; import mux15.runtime; assert 'mux15.sidebar' not in sys.modules"],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIs(importlib.import_module("letee.runtime"), runtime)
+        self.assertIs(importlib.import_module("mux15.runtime"), runtime)
 
 
 if __name__ == "__main__":

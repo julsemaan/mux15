@@ -4,8 +4,8 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from letee import sessions
-from letee.names import PaneTarget, Target
+from mux15 import sessions
+from mux15.names import PaneTarget, Target
 
 
 class AttachmentFeaturesTest(unittest.TestCase):

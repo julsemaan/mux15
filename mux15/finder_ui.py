@@ -19,10 +19,10 @@ from .finder import FILTER_CATEGORIES, SCOPES, Finder, Row
 from .names import WindowTarget
 from .workspace import Identity, Workspace
 
-FINDER_SCOPE_OPTION = "@letee_finder_scope"
+FINDER_SCOPE_OPTION = "@mux15_finder_scope"
 Commit = Callable[[Callable[[], bool]], None]
 T = TypeVar("T")
-FINDER_FILTERS_OPTION = "@letee_finder_filters"
+FINDER_FILTERS_OPTION = "@mux15_finder_filters"
 
 
 def _load_filters(value: str) -> frozenset[str]:
@@ -233,7 +233,7 @@ class _Popup:
             else:
                 self.results.put((commit, None))
 
-        Thread(target=worker, name="letee-finder-open", daemon=True).start()
+        Thread(target=worker, name="mux15-finder-open", daemon=True).start()
 
     def mouse(self, prepare_open: Callable[[Row], Commit]) -> None:
         try:
@@ -422,7 +422,7 @@ def run(
                 popup.error = "Unavailable"
             elif error is None:
                 committing = True
-                Thread(target=commit_worker, args=(commit,), name="letee-finder-commit", daemon=True).start()
+                Thread(target=commit_worker, args=(commit,), name="mux15-finder-commit", daemon=True).start()
                 continue
             else:
                 popup.error = "Open failed: " + (str(error) or type(error).__name__)

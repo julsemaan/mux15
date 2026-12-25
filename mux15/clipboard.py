@@ -25,14 +25,14 @@ from .names import Target
 from .paste_paths import KEY_RE, paste_root, private_directory, server_socket, tmux_base
 from .paste_paths import prepare as prepare
 
-DIRECTORY_RE = re.compile(r"/tmp/letee-paste-[0-9]+/[a-f0-9]{32}")
+DIRECTORY_RE = re.compile(r"/tmp/mux15-paste-[0-9]+/[a-f0-9]{32}")
 SOCKET_RE = re.compile(r"b-[a-f0-9]{16}\.sock")
 SETUP_TIMEOUT = 5
 STOP_TIMEOUT = 1
 ATTACHED_POLL = 1
 PASTE_MAX_BYTES = 20 * 1024 * 1024
 PASTE_TIMEOUT = 10
-PASTE_IMAGE_DIR = Path(f"/tmp/letee-paste-images-{os.getuid()}")
+PASTE_IMAGE_DIR = Path(f"/tmp/mux15-paste-images-{os.getuid()}")
 PASTE_IMAGE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 
 
@@ -64,7 +64,7 @@ def connection_key(target: Target) -> str:
 
 def validate_remote_directory(value: str) -> Path:
     path = Path(value)
-    if str(path) != value or path.parent != Path(f"/tmp/letee-paste-{os.getuid()}") or not KEY_RE.fullmatch(path.name):
+    if str(path) != value or path.parent != Path(f"/tmp/mux15-paste-{os.getuid()}") or not KEY_RE.fullmatch(path.name):
         raise ValueError("Invalid image paste directory")
     private_directory(path.parent)
     return private_directory(path)
@@ -85,8 +85,8 @@ def paste_image() -> int:
         data, extension = _request_paste_image(directory)
     elif os.environ.get("SSH_CONNECTION"):
         if os.environ.get("TMUX") and os.environ.get("TMUX_PANE"):
-            raise ValueError("No clipboard bridge in this tmux session. Reattach through Letee")
-        raise ValueError("No clipboard bridge. Run this command in a remote Letee pane")
+            raise ValueError("No clipboard bridge in this tmux session. Reattach through mux15")
+        raise ValueError("No clipboard bridge. Run this command in a remote mux15 pane")
     else:
         data, extension = _local_paste_image()
     print(_save_pasted_image(data, extension))
@@ -129,7 +129,7 @@ def _local_paste_image() -> tuple[bytes, str]:
 
 
 def _request_paste_image(directory: Path) -> tuple[bytes, str]:
-    # Only letee-paste-<uid>/<key> are letee-owned; the temp root may be an alias (macOS /tmp -> /private/tmp).
+    # Only mux15-paste-<uid>/<key> are mux15-owned; the temp root may be an alias (macOS /tmp -> /private/tmp).
     canonical = os.path.join(os.path.realpath(directory.parent.parent), *directory.parts[-2:])
     if not directory.is_absolute() or os.path.realpath(directory, strict=True) != canonical:
         raise ValueError("Paste directory must be absolute and non-symlink")
@@ -409,7 +409,7 @@ def connection(target: Target, argv: list[str]):
         return
     from . import sessions
     envelope = shlex.split(argv[-1])
-    if (len(envelope) != 4 or envelope[0] != "env" or not envelope[1].startswith("LETEE_PASTE_TMUX_BASE=")
+    if (len(envelope) != 4 or envelope[0] != "env" or not envelope[1].startswith("MUX15_PASTE_TMUX_BASE=")
             or any(not command or "\0" in command for command in envelope[2:])):
         raise ValueError("Invalid image paste attachment metadata")
     base_json = envelope[1].split("=", 1)[1]
@@ -440,7 +440,7 @@ def connection(target: Target, argv: list[str]):
                 with diagnostics.operation("clipboard.remote_prepare"):
                     persistent = config.load_persistent_ssh()
                     prepared = subprocess.run(
-                        sessions.ssh_command("-o", "BatchMode=yes", argv[-2], sessions.remote_letee_command("paste-bridge", "prepare", key, base_json),
+                        sessions.ssh_command("-o", "BatchMode=yes", argv[-2], sessions.remote_mux15_command("paste-bridge", "prepare", key, base_json),
                                              persistent_ssh=persistent),
                         capture_output=True, text=True, timeout=SETUP_TIMEOUT, check=False,
                     )
@@ -454,7 +454,7 @@ def connection(target: Target, argv: list[str]):
                     _wait_daemon(child, local_socket, deadline)
                 remote_socket = f"{directory}/b-{secrets.token_hex(8)}.sock"
                 env = shlex.join(["env", f"PI_PASTE_DIR={directory}", f"PI_PASTE_TOKEN={token}", f"PI_PASTE_SOCKET={remote_socket}"])
-                command = sessions.remote_letee_command("paste-bridge", "attach", target.session, base_json, envelope[3])
+                command = sessions.remote_mux15_command("paste-bridge", "attach", target.session, base_json, envelope[3])
                 forwarding = f"{remote_socket}:{local_socket}"
                 if persistent:
                     stage = "forwarding"

@@ -7,19 +7,19 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tests.finder_fixtures import sample_workspace
-from letee import cockpit, config, finder_ui, operations, tmux
-from letee.finder import Finder
-from letee.names import WindowTarget
-from letee.discovery import SessionSnapshot, SourceSnapshot
-from letee.sidebar import SessionReconciler
-from letee.workspace import Workspace
+from mux15 import cockpit, config, finder_ui, operations, tmux
+from mux15.finder import Finder
+from mux15.names import WindowTarget
+from mux15.discovery import SessionSnapshot, SourceSnapshot
+from mux15.sidebar import SessionReconciler
+from mux15.workspace import Workspace
 
 
 class FinderWorkerTest(unittest.TestCase):
     def rows(self):
         workspace = sample_workspace()
         finder = Finder(workspace)
-        finder.set_query("letee")
+        finder.set_query("mux15")
         return workspace, finder.rows
 
     def test_prepare_does_not_navigate_and_commit_uses_shared_opening(self):
@@ -58,7 +58,7 @@ class FinderWorkerTest(unittest.TestCase):
                 row = replace(row, agent=replace(row.agent, pane_target=replace(
                     row.agent.pane_target, session_id=row.session.session_id)))
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory, \
-                    patch.dict(os.environ, LETEE_CONFIG_DIR=directory), \
+                    patch.dict(os.environ, MUX15_CONFIG_DIR=directory), \
                     patch.object(cockpit, "require_cockpit"), \
                     patch.object(cockpit, "current_target", return_value=target), \
                     patch.object(cockpit, "reset_to_help"), \
@@ -142,7 +142,7 @@ class FinderWorkerTest(unittest.TestCase):
         renamed = replace(target, session="renamed")
         for mutation in ("rename", "kill"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory, \
-                    patch.dict(os.environ, LETEE_CONFIG_DIR=directory), \
+                    patch.dict(os.environ, MUX15_CONFIG_DIR=directory), \
                     patch.object(cockpit, "require_cockpit"), \
                     patch.object(cockpit, "current_target", return_value=None), \
                     patch.object(cockpit, "rename_target"), \
@@ -242,13 +242,13 @@ class FinderWorkerTest(unittest.TestCase):
             self.assertEqual(finder_ui.main(), 130)
             self.assertEqual(popup.finder.scope, "Agents")
             self.assertEqual(read.call_count, 2)
-            for option in ("@letee_finder_scope", "@letee_finder_filters"):
+            for option in ("@mux15_finder_scope", "@mux15_finder_filters"):
                 read.assert_any_call("show-options", "-qv", "-t", tmux.SESSION, option)
             self.assertEqual(save.call_count, 2)
             save.assert_any_call(
-                "set-option", "-t", tmux.SESSION, "@letee_finder_scope", "Agents", capture=True)
+                "set-option", "-t", tmux.SESSION, "@mux15_finder_scope", "Agents", capture=True)
             save.assert_any_call(
-                "set-option", "-t", tmux.SESSION, "@letee_finder_filters",
+                "set-option", "-t", tmux.SESSION, "@mux15_finder_filters",
                 '{"categories": []}', capture=True)
             reader.close.assert_called_once()
 

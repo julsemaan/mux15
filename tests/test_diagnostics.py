@@ -7,13 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from letee.diagnostics import Diagnostics
+from mux15.diagnostics import Diagnostics
 
 
 class DiagnosticsTest(unittest.TestCase):
     def test_relay_uses_the_enclosing_named_cockpit(self):
-        from letee import diagnostics
-        with patch.dict(os.environ, LETEE_ATTACHMENT_ID="a" * 32, LETEE_COCKPIT="work"):
+        from mux15 import diagnostics
+        with patch.dict(os.environ, MUX15_ATTACHMENT_ID="a" * 32, MUX15_COCKPIT="work"):
             self.assertEqual(diagnostics._server_name(), "work")
 
     def test_logging_is_inert_without_environment_path(self):
@@ -27,9 +27,9 @@ class DiagnosticsTest(unittest.TestCase):
             self.assertFalse(diagnostics.enabled)
 
     def test_empty_environment_path_reuses_disabled_singleton(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
-        with patch.dict(os.environ, {"LETEE_DEBUG_LOG": ""}), patch.object(module, "_DEFAULT", None):
+        with patch.dict(os.environ, {"MUX15_DEBUG_LOG": ""}), patch.object(module, "_DEFAULT", None):
             logger = module.get_diagnostics()
             self.addCleanup(logger.close)
 
@@ -39,7 +39,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_enabled_logging_writes_jsonl_with_metadata(self):
         with tempfile.TemporaryDirectory() as tempdir, patch.dict(
-            os.environ, {"LETEE_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
+            os.environ, {"MUX15_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
         ):
             diagnostics = Diagnostics(server="work")
             diagnostics.emit("test_event", value=1)
@@ -60,7 +60,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_concurrent_events_and_shutdown_flush_are_complete(self):
         with tempfile.TemporaryDirectory() as tempdir, patch.dict(
-            os.environ, {"LETEE_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
+            os.environ, {"MUX15_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
         ):
             diagnostics = Diagnostics()
             with ThreadPoolExecutor(max_workers=4) as workers:
@@ -80,7 +80,7 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertEqual(len({record["event_id"] for record in records}), 100)
 
     def test_operation_captures_failure_without_sensitive_messages(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.jsonl"
@@ -102,7 +102,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_expected_exit_and_future_cancellation_are_not_failed_operations(self):
         from concurrent.futures import CancelledError
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         with tempfile.TemporaryDirectory() as directory:
             logger = Diagnostics(Path(directory) / "trace.jsonl")
@@ -138,7 +138,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_initialization_failure_warns_without_recursion(self):
         with patch("os.open", side_effect=OSError("SECRET")), patch("sys.stderr") as stderr:
-            logger = Diagnostics("/tmp/letee-unavailable-test.jsonl")
+            logger = Diagnostics("/tmp/mux15-unavailable-test.jsonl")
             logger.emit("ignored")
             logger.close()
         self.assertFalse(logger.enabled)
@@ -146,7 +146,7 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertNotIn("SECRET", str(stderr.write.call_args))
 
     def test_disabled_operation_does_not_capture_or_format_exceptions(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         logger = Diagnostics("")
         with patch.object(module, "get_diagnostics", return_value=logger), patch.object(module, "error") as capture:
@@ -156,7 +156,7 @@ class DiagnosticsTest(unittest.TestCase):
         capture.assert_not_called()
 
     def test_decorator_is_reusable_and_context_is_restored(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         with tempfile.TemporaryDirectory() as directory:
             logger = Diagnostics(Path(directory) / "trace.jsonl")
@@ -204,7 +204,7 @@ class DiagnosticsTest(unittest.TestCase):
             self.assertEqual(stderr.write.call_count, 1)
 
     def test_error_chain_ids_link_translation_without_messages_or_source(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.jsonl"
@@ -231,7 +231,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_slow_sink_bounds_flush_shutdown_and_queue_growth(self):
         import threading
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
         from unittest.mock import Mock
 
         with tempfile.TemporaryDirectory() as directory:
@@ -263,7 +263,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_unexpected_thread_capture_delegates_to_original_hook(self):
         from types import SimpleNamespace
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
         from unittest.mock import Mock
 
         with tempfile.TemporaryDirectory() as directory:
@@ -291,7 +291,7 @@ class DiagnosticsTest(unittest.TestCase):
                 self.assertNotIn("SECRET", str(stderr.write.call_args))
 
     def test_recording_and_error_capture_failures_never_replace_application_error(self):
-        from letee import diagnostics as module
+        from mux15 import diagnostics as module
 
         with tempfile.TemporaryDirectory() as directory:
             logger = Diagnostics(Path(directory) / "trace.jsonl")
@@ -318,7 +318,7 @@ class DiagnosticsTest(unittest.TestCase):
         sink = Mock()
         sink.close.side_effect = OSError("SECRET cleanup")
         with patch("os.open", return_value=123), patch("os.fchmod"), patch("os.fdopen", return_value=sink), patch("threading.Thread.start", side_effect=RuntimeError("SECRET thread")), patch("sys.stderr") as stderr:
-            logger = Diagnostics("/tmp/letee-test.jsonl")
+            logger = Diagnostics("/tmp/mux15-test.jsonl")
             logger.close()
         self.assertFalse(logger.enabled)
         sink.close.assert_called_once_with()
@@ -351,12 +351,12 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_warning_failure_does_not_escape(self):
         with patch("os.open", side_effect=OSError("SECRET")), patch("sys.stderr.write", side_effect=OSError("SECRET")):
-            logger = Diagnostics("/tmp/unavailable-letee.jsonl")
+            logger = Diagnostics("/tmp/unavailable-mux15.jsonl")
             logger.close()
 
     def test_log_file_is_owner_only(self):
         with tempfile.TemporaryDirectory() as tempdir, patch.dict(
-            os.environ, {"LETEE_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
+            os.environ, {"MUX15_DEBUG_LOG": str(Path(tempdir) / "trace.jsonl")}, clear=True
         ):
             diagnostics = Diagnostics()
             diagnostics.emit("test_event")

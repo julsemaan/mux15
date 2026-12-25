@@ -11,8 +11,8 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from tests import disable_session_restore, use_bare_inner_tmux
-from letee import config, cockpit, errors, operations
-from letee.names import PaneTarget, Target
+from mux15 import config, cockpit, errors, operations
+from mux15.names import PaneTarget, Target
 
 
 
@@ -23,7 +23,7 @@ def setUpModule():
 class OperationsTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.env = patch.dict(os.environ, LETEE_CONFIG_DIR=self.directory.name)
+        self.env = patch.dict(os.environ, MUX15_CONFIG_DIR=self.directory.name)
         self.env.start()
         self.addCleanup(self.directory.cleanup)
         self.addCleanup(self.env.stop)
@@ -35,7 +35,7 @@ class OperationsTest(unittest.TestCase):
         config.save_sessions([self.work])
 
     def test_latest_remote_selection_supersedes_running_and_queued_navigation(self):
-        from letee import sidebar
+        from mux15 import sidebar
 
         entered, release = threading.Event(), threading.Event()
         remote = Target("ssh", "remote", "dev")
@@ -74,7 +74,7 @@ class OperationsTest(unittest.TestCase):
                 runner.close()
 
     def test_explicit_remote_switch_does_not_wait_for_background_restores(self):
-        from letee import sidebar
+        from mux15 import sidebar
 
         release = threading.Event()
         restoring = [Target("ssh", f"work{index}", "a") for index in range(8)]
@@ -182,7 +182,7 @@ class OperationsTest(unittest.TestCase):
             command = switch.call_args.args[1]
             self.assertIn("attach-session", command)
             self.assertNotIn("new-session", command)
-            self.assertIn("@letee-resurrect-ready", command)
+            self.assertIn("@mux15-resurrect-ready", command)
             self.assertNotIn("resurrect restore", command)
 
     def test_ready_remote_skips_restore_and_progress_without_caching(self):
@@ -291,7 +291,7 @@ class OperationsTest(unittest.TestCase):
                  patch("sys.stderr", new_callable=io.StringIO) as stderr:
                 call()
                 switch.assert_called_once()
-                self.assertIn("letee: Remote restore failed: boom", stderr.getvalue())
+                self.assertIn("mux15: Remote restore failed: boom", stderr.getvalue())
 
     def test_navigate_reports_busy_lock_as_transient(self):
         with config.sessions_lock(), patch.object(cockpit, "switch") as switch:
@@ -538,13 +538,13 @@ class OperationsTest(unittest.TestCase):
              patch.object(cockpit, "show_reconnecting") as show, \
              patch.object(cockpit, "switch_reconnecting") as switch:
             automatic = operations.perform(operations.capture(
-                operations.Effect("show_reconnecting", target, automatic=True, message="letee missing")), ())
-            explicit = operations.perform(operations.Effect("show_reconnecting", target, message="letee missing"), ())
+                operations.Effect("show_reconnecting", target, automatic=True, message="mux15 missing")), ())
+            explicit = operations.perform(operations.Effect("show_reconnecting", target, message="mux15 missing"), ())
         self.assertFalse(automatic.error or explicit.error)
-        show.assert_called_once_with(target, "letee missing")
-        self.assertEqual(switch.call_args.args, (target, "letee missing"))
+        show.assert_called_once_with(target, "mux15 missing")
+        self.assertEqual(switch.call_args.args, (target, "mux15 missing"))
 
-    def test_create_on_letee_missing_host_only_tracks_and_shows_install_screen(self):
+    def test_create_on_mux15_missing_host_only_tracks_and_shows_install_screen(self):
         target = Target("ssh", "new", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "create") as create, \
@@ -552,12 +552,12 @@ class OperationsTest(unittest.TestCase):
              patch.object(operations.sessions, "restore_remote") as restore_remote, \
              patch.object(cockpit, "switch") as switch, \
              patch.object(cockpit, "switch_reconnecting") as switch_reconnecting:
-            result = operations.perform(operations.Effect("create", target, message=operations.sessions.LETEE_MISSING), ())
+            result = operations.perform(operations.Effect("create", target, message=operations.sessions.MUX15_MISSING), ())
         self.assertFalse(result.error)
         for mock in (create, remote_state, restore_remote, switch):
             mock.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work, target])
-        self.assertEqual(switch_reconnecting.call_args.args, (target, "letee missing"))
+        self.assertEqual(switch_reconnecting.call_args.args, (target, "mux15 missing"))
         self.assertEqual(switch_reconnecting.call_args.kwargs, {"launch_id": result.launch_id})
 
     def test_same_target_relaunch_invalidates_old_overlay(self):
@@ -604,8 +604,8 @@ class OperationsTest(unittest.TestCase):
         script = """
 import sys
 from unittest.mock import patch
-from letee import cockpit, operations
-from letee.names import Target
+from mux15 import cockpit, operations
+from mux15.names import Target
 work = Target('local', 'work')
 with patch.object(cockpit, 'current_target', return_value=None), \\
      patch.object(cockpit, 'reset_to_help'), \\
@@ -645,8 +645,8 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertCountEqual(config.load_sessions(), [self.work, other])
 
     def test_obsolete_completion_releases_only_its_own_pending_work(self):
-        from letee.sidebar import SessionReconciler
-        from letee.discovery import SessionSnapshot, SourceSnapshot
+        from mux15.sidebar import SessionReconciler
+        from mux15.discovery import SessionSnapshot, SourceSnapshot
         from unittest.mock import Mock
 
         reconciler = SessionReconciler()
@@ -670,7 +670,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertIs(reconciler._completed[self.work], snapshot.local)
 
     def test_slow_attachment_preparation_keeps_transaction_off_ui_thread(self):
-        from letee.sidebar import EffectRunner
+        from mux15.sidebar import EffectRunner
 
         entered, release, removed = threading.Event(), threading.Event(), threading.Event()
         def prepare(target):
@@ -709,11 +709,11 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
                 remover.join(2)
             runner.close()
 
-    @patch("letee.sidebar.load_timing", return_value=config.Timing(ssh_auth_timeout=10))
+    @patch("mux15.sidebar.load_timing", return_value=config.Timing(ssh_auth_timeout=10))
     @patch.object(operations, "clear_startup")
     def test_observed_launch_keeps_completion_based_discovery_wait(self, _clear, _timing):
-        from letee.sidebar import SessionReconciler
-        from letee.discovery import SessionSnapshot, SourceSnapshot
+        from mux15.sidebar import SessionReconciler
+        from mux15.discovery import SessionSnapshot, SourceSnapshot
         from unittest.mock import Mock
 
         remote = Target("ssh", "work", "dev")
@@ -785,8 +785,8 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertIn(target.format(), config.load_operations()["invalidated"])
 
     def test_rename_preparation_failure_retries_even_when_renamed_session_is_present(self):
-        from letee.discovery import SessionSnapshot, SourceSnapshot
-        from letee.sidebar import SessionReconciler
+        from mux15.discovery import SessionSnapshot, SourceSnapshot
+        from mux15.sidebar import SessionReconciler
         from unittest.mock import Mock
 
         renamed = Target("local", "other")
@@ -795,7 +795,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
 
         def prepare(target, **kwargs):
             self.assertEqual(target, renamed)
-            self.assertIn(f"set-option -t letee {cockpit.STARTUP_LAUNCH_OPTION} {operations.launch_identity()}", calls[0][-1])
+            self.assertIn(f"set-option -t mux15 {cockpit.STARTUP_LAUNCH_OPTION} {operations.launch_identity()}", calls[0][-1])
             raise failure
 
         with patch.object(cockpit, "current_target", return_value=self.work), \
