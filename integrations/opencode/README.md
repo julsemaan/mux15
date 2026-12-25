@@ -1,27 +1,14 @@
-# agent-status OpenCode plugin
+# mux15-opencode
 
-Dependency-free OpenCode plugin that writes local [agent-status](https://github.com/julsemaan/agent-status) snapshots.
+Shows your [OpenCode](https://opencode.ai) sessions and what they are doing in [mux15](https://github.com/julsemaan/mux15).
 
-## Install
-
-Add package name to `opencode.json`:
+`mux15 agents install` sets it up. To install it yourself, add it to `opencode.json` and restart OpenCode:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["agent-status-opencode"]
+  "plugin": ["mux15-opencode"]
 }
 ```
 
-Start OpenCode. Plugin reports working, input-required, submitted, failed, and idle states under `${AGENT_STATUS_DIR:-${XDG_STATE_HOME:-~/.local/state}/agent-status}`.
-
-Install Python CLI separately to inspect snapshots:
-
-```bash
-pip install agent-status
-agent-status watch
-```
-
-## License
-
-Apache-2.0
+It writes [agent status files](https://github.com/julsemaan/mux15/blob/main/docs/agent-reporting.md) and has no dependencies.

@@ -1,29 +1,13 @@
-# agent-status Pi extension
+# mux15-pi
 
-Pi package for `agent-status/v1alpha1`.
+Shows your [Pi](https://pi.dev) sessions and what they are doing in [mux15](https://github.com/julsemaan/mux15).
 
-## Install
-
-Preferred npm package:
+`mux15 agents install` sets it up. To install it yourself:
 
 ```bash
-pi install npm:agent-status-pi
+pi install npm:mux15-pi
 ```
 
-Git alternative:
+Then run `/reload` or restart Pi.
 
-```bash
-pi install git:github.com/julsemaan/agent-status
-```
-
-For local development from a checkout, install the repository root:
-
-```bash
-pi install /path/to/agent-status
-```
-
-After install in a running pi session, run `/reload` or restart pi.
-
-The extension supports durable `goal` persistence plus optional bridge override via `agent-status:profile`. Bridge producer is not shipped in this repo.
-
-When pi starts inside tmux, the extension automatically emits paired `x_meta.tmux_socket` and `x_meta.tmux_pane` values from `TMUX` and `TMUX_PANE`. Missing or malformed values omit both fields. After installing or upgrading the extension, run `/reload` or restart pi so new emitter code loads.
+Another extension can override the reported task by emitting `mux15:profile` on `pi.events` with `{ task, x_meta }`. The fields are described in [agent status files](https://github.com/julsemaan/mux15/blob/main/docs/agent-reporting.md).

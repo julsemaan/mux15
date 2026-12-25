@@ -10,7 +10,7 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 make dev-install
 ```
 
-This creates `.venv` with the dev tools and links the working copy's `mux15` and `agent-status` into `~/.local/bin`. uv won't overwrite an existing `mux15` or `agent-status`, so remove an earlier install first with `sh install.sh --uninstall` or `pip uninstall mux15 agent-status`.
+This creates `.venv` with the dev tools and links the working copy's `mux15` into `~/.local/bin`. uv won't overwrite an existing `mux15`, so remove an earlier install first with `sh install.sh --uninstall` or `pip uninstall mux15`.
 
 Dev dependencies live in the `dev` group in `pyproject.toml`. After changing dependencies, run `uv lock` and commit `uv.lock`. CI fails on a stale lock.
 
@@ -22,11 +22,12 @@ Run the checks that match your change:
 make test          # unit tests
 make lint          # Ruff
 make coverage      # branch coverage (85% minimum)
+make test-node     # Pi and OpenCode integrations (needs Node)
 make build-check   # build distributions and validate metadata
 make check         # all quality gates
 ```
 
-Unit tests are safe to run next to a live mux15: `tests/__init__.py` points `TMUX_TMPDIR`, the config dir and the agent-status dir at a throwaway directory. That only works when tests load as the `tests` package, so use `make test` or `python -m unittest` from the repo root, not `discover -s tests` without `-t .`.
+Unit tests are safe to run next to a live mux15: `tests/__init__.py` points `TMUX_TMPDIR`, the config dir and the agents dir at a throwaway directory. That only works when tests load as the `tests` package, so use `make test` or `python -m unittest` from the repo root, not `discover -s tests` without `-t .`.
 
 ## OSC 7501 discovery investigation
 
@@ -417,17 +418,44 @@ The append-only sink has a 4096-item queue. Enqueue never waits for capacity: ex
 
 Error capture retains at most 64 exception-object references for ID reuse, cleared on close; an evicted object can receive a new ID. Each record limits chains to eight exceptions and the last 24 frames per exception, using basenames without messages, source text or locals. These bounds do not limit arbitrary event fields or bytes retained by an individual exception.
 
+## Agent integrations
+
+`integrations/plugin` is the Claude Code and Codex plugin. Its hooks run `mux15 agent-hook`, implemented in `mux15/agent_emitter.py`. `integrations/pi` and `integrations/opencode` are the npm packages `mux15-pi` and `mux15-opencode`. All of them write the files described in [agent status files](docs/agent-reporting.md). `mux15/agent_records.py` holds the schema version, directory and staleness limit for the Python side.
+
+To try a local change:
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `claude --plugin-dir integrations/plugin`, then `/reload-plugins` after a change |
+| Codex | `codex plugin marketplace add .` and `codex plugin add mux15@mux15`. Remove and add it again after a change, then trust it in `/hooks` |
+| Pi | `pi -e ./integrations/pi/index.js` |
+| OpenCode | `"plugin": ["file:///path/to/mux15/integrations/opencode"]` in `opencode.json` |
+
+`claude plugin validate .` checks the marketplace file. Use `mux15 agents list` to see what an agent reports.
+
+How agent events map to states:
+
+- **Working.** A prompt, tool use or retry.
+- **Input required.** A question tool, a permission request, or a final message ending in `?`.
+- **Submitted.** Claude Code stopped with background work, or OpenCode is idle with open todos.
+- **No task.** The turn ended. In Pi that is `agent_settled`, because `agent_end` can come before retries.
+- **File deleted.** The session ended.
+
+The goal is the first prompt. It survives resume and compact, and a clear resets it.
+
 ## Preparing a release
 
-Use GitHub UI to create release PR:
+PyPI, npm and the GitHub release share one version. `tools/version.py` lists every file that holds it, and `make check-versions` fails if they differ.
 
-1. Open **Actions → Prepare release**.
-2. Select `main` as workflow branch and click **Run workflow**.
-3. Leave **Version** blank for next patch version, or enter explicit `MAJOR.MINOR.PATCH` version.
-4. Click **Run workflow**.
+1. Open **Actions → Prepare release** and run it on `main`. Leave the version blank for the next patch. It opens a pull request from `release/v<version>`.
+2. Merge that pull request. `build-publish.yaml` runs `make check`, publishes `mux15` to PyPI and both npm packages, then creates the tag and the GitHub release.
 
-Workflow creates `release/v<version>`, commits `pyproject.toml` and `mux15/__init__.py`, pushes branch, and opens PR to `main`.
+GitHub doesn't run CI on pull requests opened by the workflow token, so `make check` in the publish run is the gate.
 
-Enable **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** so workflow can open PRs with built-in `GITHUB_TOKEN`.
+If the build fails before anything is published, rerun it or fix `main` and prepare the next patch. After a registry has published, never reuse the version. Rerun the failed jobs, or release a new patch.
 
-Merging release PR starts build, PyPI publication, and GitHub release automatically.
+Repository setup:
+
+- Under **Settings → Actions → General**, allow GitHub Actions to create and approve pull requests.
+- PyPI and npm trusted publishers point at `build-publish.yaml`, with environments `pypi` and `npm`. Don't restrict those environments to tags or `main`, because release runs use the pull request ref. Don't store registry tokens in secrets.
+- A `v*` tag ruleset must let GitHub Actions create tags.

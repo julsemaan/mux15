@@ -1,50 +1,22 @@
-<h1 align="center">mux15</h1>
+# mux15
 
-<p align="center">
-  mux15 is a tmux cockpit for local and remote tmux sessions and coding agents.
-</p>
+[![xkcd 927: Standards](https://imgs.xkcd.com/comics/standards.png)](https://xkcd.com/927/)
 
-It adds a persistent sidebar to an existing terminal. Your sessions remain ordinary tmux sessions, with your terminal, keybindings, plugins, and workflows unchanged. mux15 keeps managed sessions on a dedicated inner server named `mux15.inner` on each local or remote host, and does not discover or change sessions on tmux's ordinary default server. By default, mux15 applies a server-wide tmux configuration overlay to each `mux15.inner` server. It changes styles, mouse, clipboard, passthrough, and bell settings. Set `tmux_config_overlay = false` to opt out.
+There are 14 competing ways to run terminal sessions and coding agents side by side. mux15 is the 15th. The difference is that it isn't a new multiplexer. It's a sidebar on top of tmux, and every session in it is a tmux session you can attach to without it.
 
-## Why mux15?
+- **It feels like your tmux.** The server your sessions run on loads your `~/.tmux.conf` first, so your prefix, keybindings and plugins work as usual. mux15 then adds its own colors, a new-window button, `mouse on`, `set-clipboard on`, `allow-passthrough on` and bell monitoring. Set `tmux_config_overlay = false` to leave all of that out.
+- **It can't break what you already have running.** Your mux15 sessions live on a separate tmux server, `mux15.inner`, on each machine. mux15 doesn't list or change sessions on your default tmux server.
+- **It behaves the same on every machine.** mux15 ships its own tmux, so local and remote sessions run on the same version whatever the machine has installed.
 
-- **Keep your setup.** mux15 builds on tmux instead of replacing it. There is no new terminal app or replacement tmux setup.
-- **See local and remote work together.** Sessions and their agents share one sidebar.
-- **Find work that needs attention.** Agent states, alerts, and tmux bells point to sessions that need you.
-- **Jump to the right pane.** Select a session or go directly to an agent's exact tmux window and pane.
+## Install
 
-## Requirements
-
-Install mux15 on every machine where mux15 runs sessions, local or remote. mux15 runs those sessions on its bundled tmux. Platforms without a bundle need tmux on PATH.
-
-If you want to connect to machines remotely, you need OpenSSH (or SSH equivalent on your machine)
-
-## Install and launch
-
-If you installed mux15 with pip or `uv tool install` before, uninstall it first (`pip uninstall mux15 agent-status` or `uv tool uninstall mux15`). The script won't replace commands it didn't install.
-
-Run the install script:
+You need Linux or macOS, and OpenSSH to reach other machines. mux15 bundles tmux for x86_64 and arm64. Other platforms need tmux on PATH.
 
 ```sh
-# Install mux15
 curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh
-
-# Restart your shell or run the following:
-export PATH="$HOME/.local/bin:$PATH"
-
-# Now start mux15
-mux15
 ```
 
-Run the same install command on each remote host you connect to. To upgrade, run the same commands again.
-
-To install the current contents of a remote branch:
-
-```sh
-curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --branch tmux-preview-plus-image-paste
-```
-
-Run the normal install command without `--branch` to return to the latest release. Branch selection is not saved. `--branch` cannot be combined with `MUX15_VERSION` or `--uninstall`.
+Restart your shell, or run `export PATH="$HOME/.local/bin:$PATH"`. Install mux15 the same way on each remote machine where you want sessions. Run the command again to upgrade.
 
 To uninstall:
 
@@ -52,52 +24,38 @@ To uninstall:
 curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --uninstall
 ```
 
-If you already use [uv](https://docs.astral.sh/uv/) 0.8.5 or newer:
+If you already use [uv](https://docs.astral.sh/uv/) 0.8.5 or newer, `uv tool install mux15` works too.
+
+Coming from letee? See [migrating from letee](https://github.com/julsemaan/mux15/blob/main/docs/migrating-from-letee.md).
+
+## Open your first session
+
+1. Run `mux15`. The sidebar is on the left and your session goes on the right.
+2. Click `+ add`, or press `C-s +`.
+3. Pick this machine, or `add host` for an SSH alias or `user@host`.
+4. Type a name and press `Enter`. An existing session with that name opens. Otherwise mux15 creates it.
+
+`C-s` is the sidebar's prefix. Your own tmux prefix still works inside the session.
+
+Closing mux15 leaves your sessions running. After a reboot, mux15 [brings them back](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart) with their windows, layout, working directories and pane contents. To attach to one without the sidebar, run `mux15 tmux -L mux15.inner attach -t NAME`.
+
+## See your coding agents
+
+mux15 shows what Claude Code, Codex, Pi and OpenCode are doing in your sessions, and beeps when one needs you. Run this on each machine where your agents run:
 
 ```sh
-uv tool install mux15 --with-executables-from agent-status
+mux15 agents install
 ```
 
-Upgrade with `uv tool upgrade mux15` and remove with `uv tool uninstall mux15`.
+Restart your agents. In Codex, open `/hooks` and trust the mux15 hooks.
 
-mux15 opens an outer tmux cockpit with the sidebar on the left and the selected session, or a startup pane, on the right. The default outer prefix is `C-s`. Your tmux prefix and keybindings stay the same if you have any. Use your mouse if that's what you're most comfortable with.
-
-## How it works
-
-mux15 creates or attaches to a dedicated outer tmux server. Bare `mux15` uses the `mux15` outer socket; `-L NAME` uses `mux15-NAME`. Reopening the same name uses `attach -d`, moving the cockpit to the newest terminal.
-
-Inner local and remote sessions use `mux15.inner`, one shared server per host. Named outer cockpits on the same host share those inner sessions. The ordinary tmux default server is outside mux15's scope. Sessions there stay running but are not discovered or changed.
-
-After a reboot or a crash of `mux15.inner`, mux15 brings its sessions back with their windows, layout, working directories and pane contents. See [restore after a restart](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart).
-
-## Open or add a local tmux session
-
-1. Use your mouse and click "+ add" or use the keyboard equivalent:
-  1. Press `C-s +`, type a session name, and press `Enter`. mux15 searches every discovered session on the chosen host, including tracked sessions. Pressing `Enter` on a tracked match switches to it, an untracked match tracks and opens it, and a free name creates and tracks it.
+Press `C-s a` to list agents, and `Enter` to open the selected one's exact pane. `C-s j` jumps to the first agent that needs you. See [coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md) for states, alerts and troubleshooting.
 
 ## Paste a clipboard image
 
 With the [clipboard integration](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md#remote-image-paste)
 installed, copy an image on your laptop and run `mux15 paste-image` in a local or
 remote mux15 pane. It saves the image and prints its path. Pi and Docker are not required.
-
-## Configure agent discovery
-
-Install the agent-status plugin into every supported coding agent on PATH (Claude Code, Codex, Pi, and OpenCode):
-
-```sh
-mux15 agents install
-```
-
-Run it on each machine where your agents run, then restart them. In Codex, open `/hooks` and trust the agent-status hooks. The [agent discovery guide](https://github.com/julsemaan/mux15/blob/main/docs/agent-discovery.md) has the manual steps for machines without mux15. It also explains where mux15 reads status files and how it matches agents to tmux panes.
-
-## Open the Agents view and jump to an agent
-
-Start an agent inside a session, then press `C-s a`. The selector starts on the active agent. Select another with `j` and `k` and press `Enter` to open its exact tmux pane. Agents outside tracked sessions do not appear.
-
-Use `C-s Left` and `C-s Right` to jump to the previous or next agent in displayed order across tracked sessions, wrapping at either end. With no active listed agent, Right opens the first and Left the last. `C-s s` focuses the active session without switching.
-
-Press `C-s j` to jump to the first agent in the current Agents ordering with a stored bell alert or an `input-required`, `auth-required`, `failed`, or `rejected` state. With no eligible agent, mux15 reports `no agents need attention`. See the [agent integration guide](https://github.com/julsemaan/mux15/blob/main/docs/agents.md) for alert states and termination behavior.
 
 ## Essential controls
 
@@ -135,15 +93,13 @@ For keyboard enthusiasts, these are the default keys.
 
 `C-s d` detaches the outer mux15 cockpit. Inner tmux sessions keep running. Returning to a running cockpit skips SSH preparation and keeps its sidebar running.
 
-## Looking for more?
+## More
 
-See:
-
-- [Configuration Guide](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md)
-- [Usage Reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md)
-- [Agent Integration Guide](https://github.com/julsemaan/mux15/blob/main/docs/agents.md)
-- [Development Guide](https://github.com/julsemaan/mux15/blob/main/DEVELOPMENT.md).
+- [Configuration](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md)
+- [Usage reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md)
+- [Coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md)
+- [Development guide](https://github.com/julsemaan/mux15/blob/main/DEVELOPMENT.md)
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/julsemaan/mux15/blob/main/LICENSE).
+[Apache License 2.0](https://github.com/julsemaan/mux15/blob/main/LICENSE)

@@ -1,99 +1,53 @@
-# Agent integrations
+# Coding agents
 
-## Requirement
+mux15 shows the coding agents running in your tracked sessions, what each one is doing, and which need you. It supports Claude Code, Codex, Pi and OpenCode.
 
-mux15 discovers coding agents by reading JSON status files written by the `agent-status` plugin. The plugin is required except for experimental native Codex discovery, which is enabled by default where supported. Install it in every other coding agent you want mux15 to discover, local or remote.
+## Set up
 
-The Claude Code and Codex plugin hooks run on the Python behind the `agent-status` command, which the mux15 install script provides. Without that command on PATH, they need `python3` 3.10 or newer.
-
-For a concise setup and discovery checklist, see the local [agent discovery guide](https://github.com/julsemaan/mux15/blob/main/docs/agent-discovery.md). The rest of this file documents how discovered agents are displayed and controlled.
-
-## Experimental native Codex
-
-Native OSC 7501 discovery is enabled by default. Set
-`experimental_native_codex = false` in mux15's TOML config to opt out.
-This requires an experimental tmux build on each reporting machine, tested at revision
-`b2a01282069146476ceca974ff255437ff00865e`, and a Codex that emits OSC 7501.
-It does not require Python or the plugin for native entries.
-
-Reports can remain stale indefinitely after exit, suspension, forced termination,
-or replacement by another foreground process. Real Codex shared-daemon,
-clean-exit and editor-handoff lifecycle behavior remains unverified.
-Native entries have no timestamps or working-duration estimate.
-The kill action targets the pane's current foreground job, not a verified Codex
-process. Check the pane before killing a native entry: a stale entry may refer
-to an unrelated replacement job.
-
-Native reports override plugin Codex only in the reporting pane. Other agents
-and unsupported servers retain plugin discovery. There is no reliable empty-pane
-capability probe, so clearing a report restores plugin fallback, which may show
-old plugin status. Unknown native states display as unknown, not idle.
-See [agent discovery](agent-discovery.md#experimental-native-codex) for mappings.
-
-## Set up a supported agent
-
-On each machine with mux15 installed, run:
+Run this on every machine where your agents run, local or remote:
 
 ```sh
 mux15 agents install
 ```
 
-It installs the plugin into every supported agent on PATH and is safe to re-run. Restart your agents afterwards. The sections below cover what each agent needs and the manual commands for machines without mux15.
+It installs the mux15 plugin into each supported agent on PATH, prints one line per agent, and is safe to re-run. Restart your agents afterwards. In Codex, open `/hooks` and trust the mux15 hooks. Codex asks again when an upgrade changes them.
 
-### Claude Code
+Start an agent inside a tracked session and press `C-s a` to see it. If one is missing, these help:
 
-```sh
-claude plugin marketplace add julsemaan/agent-status
-claude plugin install agent-status@agent-status
+- `mux15 agents list` prints every agent reporting on the current machine.
+- `mux15 agents prune` deletes status files that nothing has updated for a day.
+
+What each integration does:
+
+- **Claude Code and Codex.** The plugin only adds hooks, no model tools or MCP server. The hooks need `mux15` on PATH and do nothing without it. Codex appears after your first prompt.
+- **Pi.** An extension, `npm:mux15-pi`. Pi subagents with `PI_SUBAGENT=1` aren't reported.
+- **OpenCode.** A plugin, `mux15-opencode`, added to `~/.config/opencode/opencode.json`. If you use `opencode.jsonc`, add it to `plugin` yourself. Child sessions aren't reported.
+
+Claude Code sessions started through the Agent SDK aren't reported, because the app that embeds them already reports for the pane.
+
+## How discovery works
+
+Each agent writes a small JSON file that mux15 reads, over SSH for remote hosts. The first of these that is set decides where:
+
+1. `$MUX15_AGENTS_DIR`
+2. `$XDG_STATE_HOME/mux15/agents`
+3. `~/.local/state/mux15/agents`
+
+mux15 shows running agents updated in the last 60 seconds, and matches each one to its exact tmux socket and pane. When several agents report the same pane, such as subagents inside a parent, it shows the one that started first. You can't add, remove or reorder agents by hand.
+
+To report another agent, see [agent status files](https://github.com/julsemaan/mux15/blob/main/docs/agent-reporting.md).
+
+## Experimental native Codex
+
+Codex can also report its state through the terminal, with OSC 7501. mux15 uses that where the tmux on the reporting machine supports it, tested at tmux revision `b2a01282069146476ceca974ff255437ff00865e`. These entries need neither the plugin nor remote Python, and replace the plugin's Codex entry in the same pane. To turn it off:
+
+```toml
+experimental_native_codex = false
 ```
 
-Start or restart Claude Code. The plugin uses hooks only. It does not add model tools or an MCP server. It emits 20-second heartbeats while the session runs.
+Codex's `working`, `blocked`, `idle`, `done` and `error` show as `working`, `input-required`, `idle`, `idle` and `failed`. There is no working duration.
 
-### Codex
-
-```sh
-codex plugin marketplace add julsemaan/agent-status
-codex plugin add agent-status@agent-status
-```
-
-Start Codex in a repository, open `/hooks`, and trust the agent-status hooks. Codex asks again when an upgrade changes the hook command. The first prompt starts a detached sidecar that emits 20-second heartbeats.
-
-### Pi
-
-```sh
-pi install npm:agent-status-pi
-```
-
-Run `/reload` or restart pi.
-
-### OpenCode
-
-Add the agent-status plugin to `~/.config/opencode/opencode.json`:
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["agent-status-opencode"]
-}
-```
-
-Start or restart OpenCode. OpenCode installs the plugin from npm automatically.
-
-Run `mux15`. Agents appear in the Agents sidebar after their status files are available. Press `C-s a` to open that view. Only agents in tracked sessions appear.
-
-For the first-run workflow, see the [README](https://github.com/julsemaan/mux15/blob/main/README.md). For all navigation and session controls, see the [usage reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md).
-
-## Discovery
-
-mux15 reads agent-status JSON files from these locations, in order:
-
-1. `$AGENT_STATUS_DIR`
-2. `$XDG_STATE_HOME/agent-status`
-3. `~/.local/state/agent-status`
-
-Local and remote agents are considered active when their running status was updated within 60 seconds. mux15 correlates each agent with an exact tmux socket and pane ID. This keeps two agents with the same name or ID in different panes separate.
-
-Agents are discovered automatically, but only agents in tracked sessions appear. Agents cannot be added, removed, or reordered as favorites.
+tmux keeps the last report after Codex exits, is suspended or killed, or another program takes over the pane, so an entry can be stale indefinitely. Killing an agent targets the pane's current foreground job. Check the pane before killing a native Codex entry, because that job may be unrelated.
 
 ## Agent rows and ordering
 

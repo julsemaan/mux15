@@ -91,7 +91,10 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 list` | List discovered local and remote targets. |
 | `mux15 find-work` | Open Find in an existing cockpit. |
 | `mux15 list-servers` | List running verified mux15 outer servers. |
-| `mux15 agents install` | Install the agent-status plugin into supported coding agents on PATH. See [agent discovery](https://github.com/julsemaan/mux15/blob/main/docs/agent-discovery.md). |
+| `mux15 agents install` | Install the mux15 plugin into supported coding agents on PATH. See [coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md). |
+| `mux15 agents list` | List the agents reporting on this machine. |
+| `mux15 agents prune` | Delete agent status files not updated for a day. |
+| `mux15 migrate-letee` | Copy letee's settings and saved sessions. See [migrating from letee](https://github.com/julsemaan/mux15/blob/main/docs/migrating-from-letee.md). |
 | `mux15 focus-sidebar [region]` | Focus or reopen the sidebar and inject a sidebar action. With no region, focus Sessions. |
 | `mux15 switch <target>` | Switch the right pane to a target. |
 | `mux15 switch-session <1-9>` | Switch to a numbered tracked target. |
@@ -272,6 +275,6 @@ Restarting the sidebar resets its transient UI state. Reattaching updates the na
 
 Reproduce the problem, note the time, cockpit name, target and action, then preserve the log with the mux15 version and relevant timing settings. Detaching does not stop collection. Logs append across runs, so use a new path per reproduction. Include events before and after the failure, not just `error` records. Input, effects, discovery, status samples, rendering and attachments carry correlation IDs. Status results map each source's discovery request to the accepted snapshot; `sidebar_entry_draw` identifies visible entries. Error IDs link observations and exception chains. `attachment_started` means tmux accepted the respawn, not that SSH connected successfully. Mouse startup state and `mouse_recovery_candidate` events help diagnose missed clicks. An unpaired release inside the sidebar is recovered as a click, so it appears as an `activate` decision without a preceding press.
 
-Logs contain host/session names, agent IDs, sidebar keystrokes, mouse coordinates and terminal metadata. They omit raw subprocess output, attachment shell commands, agent-status payloads, exception messages and locals. Error records retain exception types and source coordinates. Review logs before sharing; they are not anonymous. Files are owner-readable/writable, but parent-directory permissions are not tightened.
+Logs contain host/session names, agent IDs, sidebar keystrokes, mouse coordinates and terminal metadata. They omit raw subprocess output, attachment shell commands, agent status payloads, exception messages and locals. Error records retain exception types and source coordinates. Review logs before sharing; they are not anonymous. Files are owner-readable/writable, but parent-directory permissions are not tightened.
 
 The asynchronous logger queues at most 4096 items and drops excess records rather than blocking the application. Later records report the cumulative `dropped_records` count. Flush and shutdown each wait at most one second. Capacity, timeout and sink failures share one warning per logger; records may be lost, including on abrupt termination. Logs have no rotation or file-size limit, so stop collection after reproducing. See [Development guide](../DEVELOPMENT.md#diagnostic-coverage) for event coverage and limits.
