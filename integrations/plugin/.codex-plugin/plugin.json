@@ -1,0 +1,31 @@
+{
+  "name": "agent-status",
+  "version": "0.1.38",
+  "description": "Emit Codex session state for local agent-status monitoring.",
+  "author": {
+    "name": "agent-status contributors",
+    "url": "https://github.com/julsemaan"
+  },
+  "homepage": "https://github.com/julsemaan/agent-status#readme",
+  "repository": "https://github.com/julsemaan/agent-status",
+  "license": "Apache-2.0",
+  "keywords": [
+    "agent-status",
+    "codex",
+    "monitoring"
+  ],
+  "interface": {
+    "displayName": "Agent Status",
+    "shortDescription": "Publish Codex session state locally.",
+    "longDescription": "Publishes Codex lifecycle and task state for agent-status watch without model tools or remote services.",
+    "developerName": "agent-status contributors",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Hooks"
+    ],
+    "defaultPrompt": [
+      "Show current local agent status."
+    ],
+    "websiteURL": "https://github.com/julsemaan/agent-status"
+  }
+}

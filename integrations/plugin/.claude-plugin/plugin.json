@@ -1,0 +1,17 @@
+{
+  "name": "agent-status",
+  "version": "0.1.38",
+  "description": "Publish Claude Code session state for local agent-status monitoring.",
+  "author": {
+    "name": "agent-status contributors",
+    "url": "https://github.com/julsemaan"
+  },
+  "homepage": "https://github.com/julsemaan/agent-status#readme",
+  "repository": "https://github.com/julsemaan/agent-status",
+  "license": "Apache-2.0",
+  "keywords": [
+    "agent-status",
+    "claude-code",
+    "monitoring"
+  ]
+}

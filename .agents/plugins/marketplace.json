@@ -1,0 +1,20 @@
+{
+  "name": "agent-status",
+  "interface": {
+    "displayName": "agent-status"
+  },
+  "plugins": [
+    {
+      "name": "agent-status",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
