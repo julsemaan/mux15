@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import plugin from "../tui.js";
+
+function harness({ messages = {}, roots = {}, status = {}, permissions = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-opencode-tui-"));
+  const old = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = dir;
+  let route = { type: "home" };
+  let handler;
+  const ctx = {
+    location: { directory: "/work/tree" },
+    ui: { router: { current: () => route } },
+    data: {
+      listen(fn) { handler = fn; return () => { handler = undefined; }; },
+      session: {
+        status: id => status[id] || "idle",
+        root: id => roots[id] || id,
+        permission: { list: id => permissions[id] },
+        message: { sync: async () => {}, list: id => messages[id] || [] },
+      },
+    },
+  };
+  const cleanup = plugin.setup(ctx);
+  return {
+    dir,
+    read() {
+      const files = fs.readdirSync(dir).filter(file => file.endsWith(".json"));
+      assert.equal(files.length, 1);
+      return JSON.parse(fs.readFileSync(path.join(dir, files[0]), "utf8"));
+    },
+    route(sessionID) { route = { type: "session", sessionID }; },
+    emit(type, data) { handler?.({ details: { type, data } }); },
+    done() {
+      cleanup();
+      if (old === undefined) delete process.env.MUX15_AGENTS_DIR;
+      else process.env.MUX15_AGENTS_DIR = old;
+    },
+  };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("exports the TUI plugin id", () => assert.equal(plugin.id, "mux15.tui"));
+
+test("home route writes an idle record", () => {
+  const h = harness();
+  try {
+    const record = h.read();
+    assert.equal(record.schema_version, "mux15/v1alpha1");
+    assert.match(record.agent_id, /^opencode-[0-9a-f-]+$/);
+    assert.equal(record.agent_name, "opencode");
+    assert.equal(record.runtime.workspace, path.resolve("/work/tree"));
+    assert.equal(record.runtime.pid, process.pid);
+    assert.equal("task" in record, false);
+    assert.equal("session_id" in record.x_meta.opencode, false);
+  } finally { h.done(); }
+});
+
+test("routing to a session restores the goal from messages", async () => {
+  const h = harness({ messages: { s1: [
+    { type: "assistant", text: "hi", time: { created: 0 } },
+    { type: "user", text: "Second", time: { created: 2 } },
+    { type: "user", text: "Original goal", time: { created: 1 } },
+  ] } });
+  try {
+    h.route("s1");
+    h.emit("noop", {});
+    await settle();
+    const record = h.read();
+    assert.equal(record.x_meta.opencode.session_id, "s1");
+    assert.deepEqual({ ...record.goal, updated_at: undefined }, { summary: "Original goal", updated_at: undefined, source: "initial-prompt" });
+  } finally { h.done(); }
+});
+
+test("prompt sets goal and working; success clears the task", () => {
+  const h = harness();
+  try {
+    h.route("s1");
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Build thing" } } });
+    let record = h.read();
+    assert.equal(record.goal.summary, "Build thing");
+    assert.deepEqual([record.task.state, record.task.summary, record.task.context_id], ["working", "Build thing", "s1"]);
+    assert.ok(record.runtime.last_activity_at);
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Then more" } } });
+    h.emit("session.execution.succeeded", { sessionID: "s1" });
+    record = h.read();
+    assert.equal(record.goal.summary, "Build thing");
+    assert.equal("task" in record, false);
+  } finally { h.done(); }
+});
+
+test("execution failure gives failed", () => {
+  const h = harness();
+  try {
+    h.route("s1");
+    h.emit("session.execution.failed", { sessionID: "s1", error: { type: "x", message: "boom" } });
+    assert.deepEqual([h.read().task.state, h.read().task.summary], ["failed", "boom"]);
+  } finally { h.done(); }
+});
+
+test("subagent question blocks the parent until replied", () => {
+  const h = harness({ roots: { child: "s1" } });
+  try {
+    h.route("s1");
+    h.emit("session.execution.started", { sessionID: "s1" });
+    h.emit("form.created", { form: { id: "f", sessionID: "child", title: "Q", fields: [{ key: "a", title: "A", description: "Pick one?" }] } });
+    assert.deepEqual([h.read().task.state, h.read().task.summary], ["input-required", "Pick one?"]);
+    h.emit("form.replied", { id: "f", sessionID: "child", answer: {} });
+    assert.equal(h.read().task.state, "working");
+    h.emit("permission.asked", { id: "p", sessionID: "s1" });
+    assert.equal(h.read().task.state, "input-required");
+    h.emit("permission.replied", { sessionID: "s1", requestID: "p", reply: "once" });
+    assert.equal(h.read().task.state, "working");
+  } finally { h.done(); }
+});
+
+test("route change keeps agent id and started_at and picks up live state", () => {
+  const h = harness({ status: { s2: "running" }, permissions: { s2: [{ id: "p" }] } });
+  try {
+    h.route("s1");
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "One" } } });
+    const first = h.read();
+    h.route("s2");
+    h.emit("noop", {});
+    const second = h.read();
+    assert.equal(second.agent_id, first.agent_id);
+    assert.equal(second.runtime.started_at, first.runtime.started_at);
+    assert.equal(second.x_meta.opencode.session_id, "s2");
+    assert.equal("goal" in second, false);
+    assert.equal(second.task.state, "input-required");
+  } finally { h.done(); }
+});
+
+test("events for other sessions are ignored", () => {
+  const h = harness();
+  try {
+    h.route("s1");
+    h.emit("session.execution.started", { sessionID: "other" });
+    h.emit("form.created", { form: { id: "f", sessionID: "other", title: "Q" } });
+    assert.equal("task" in h.read(), false);
+  } finally { h.done(); }
+});
+
+test("cleanup deletes the record", () => {
+  const h = harness();
+  h.done();
+  assert.deepEqual(fs.readdirSync(h.dir), []);
+});

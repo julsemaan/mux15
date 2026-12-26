@@ -21,7 +21,7 @@ What each integration does:
 
 - **Claude Code and Codex.** The plugin only adds hooks, no model tools or MCP server. The hooks need `mux15` on PATH and do nothing without it. Codex appears after your first prompt.
 - **Pi.** An extension, `npm:mux15-pi`. Pi subagents with `PI_SUBAGENT=1` aren't reported.
-- **OpenCode.** A plugin, `mux15-opencode`, added to `~/.config/opencode/opencode.json`. If you use `opencode.jsonc`, add it to `plugin` yourself. Child sessions aren't reported.
+- **OpenCode.** A plugin, `mux15-opencode`, added to the `plugins` key of `~/.config/opencode/opencode.json`. It requires OpenCode 2 and only reports terminal sessions. If you use `opencode.jsonc`, add it to `plugins` yourself. Child sessions aren't reported.
 
 Claude Code sessions started through the Agent SDK aren't reported, because the app that embeds them already reports for the pane.
 

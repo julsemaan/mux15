@@ -3,9 +3,13 @@
   "version": "0.5.1",
   "description": "OpenCode plugin that shows OpenCode sessions and their status in mux15",
   "type": "module",
-  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.js"
+  },
   "files": [
-    "index.js"
+    "index.js",
+    "tui.js"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
