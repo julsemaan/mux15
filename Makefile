@@ -1,7 +1,7 @@
 PYTHON ?= uv run python
 PEXPECT_DIR ?= /tmp/pexpect-pkg
 
-.PHONY: test lint coverage fetch-tmux build-check check-versions test-node check dev-install test-e2e test-e2e-docker bump-version
+.PHONY: test lint coverage fetch-tmux build-check check-versions test-node check dev-install test-e2e test-e2e-docker bump-version demo
 
 test:
 	$(PYTHON) -m unittest discover -s tests -t .
@@ -42,6 +42,10 @@ test-e2e-docker: fetch-tmux
 dev-install: fetch-tmux
 	uv sync
 	uv tool install --editable . --force
+
+# Render the demo video into tools/demo/out/.
+demo:
+	docker buildx build -f tools/demo/Dockerfile --target out --no-cache-filter render -o tools/demo/out .
 
 bump-version:
 	uv run --no-project python tools/version.py bump "$$VERSION"

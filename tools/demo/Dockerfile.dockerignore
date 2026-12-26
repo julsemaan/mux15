@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!mux15
+!integrations/pi
+!tools
+mux15/_vendor/tmux
+tools/demo/out
+**/__pycache__
+**/node_modules
