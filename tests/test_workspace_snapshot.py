@@ -5,8 +5,9 @@ import unittest
 
 from mux15.discovery import AgentEntry, SessionSnapshot, SourceSnapshot, UNAVAILABLE
 from mux15.names import PaneTarget, Target
+from mux15.sessions import MUX15_MISSING
 from mux15.workspace import (
-    AgentActivity, build_workspace, target_status, visible_agents,
+    AgentActivity, Host, build_workspace, target_status, visible_agents,
     workspace_from_json, workspace_to_json,
 )
 
@@ -95,6 +96,23 @@ class WorkspaceSnapshotTest(unittest.TestCase):
         self.assertFalse(result.sessions[1].pending)
         self.assertEqual(workspace_from_json(workspace_to_json(result)), result)
 
+    def test_hosts_list_every_source_in_order_and_round_trip(self):
+        snapshot = SessionSnapshot(SourceSnapshot(True, (Target("local", "main"),), frozenset()), {
+            "dev": SourceSnapshot(True, (self.target,), frozenset()),
+            "pending": None,
+            "bare": SourceSnapshot(False, (), frozenset(), status=MUX15_MISSING),
+            "down": SourceSnapshot(False, (), frozenset(), error="ssh: Permission denied (publickey)"),
+        })
+        workspace = build_workspace(snapshot, [])
+        self.assertEqual(workspace.hosts, (
+            Host("", True, True, None, ("main",)),
+            Host("dev", True, True, None, ("work",)),
+            Host("pending", False, False, "connecting…"),
+            Host("bare", False, True, MUX15_MISSING),
+            Host("down", False, False, "auth failed"),
+        ))
+        self.assertEqual(workspace_from_json(workspace_to_json(workspace)), workspace)
+
     def test_unknown_placeholder_is_not_tmux_id_and_tracked_order_only(self):
         missing = Target("local", "missing")
         workspace = build_workspace(self.snapshot(), [missing, self.target], bells={missing})
@@ -150,7 +168,14 @@ class WorkspaceSnapshotTest(unittest.TestCase):
     def test_rejects_malformed_shapes_types_ids_and_current(self):
         valid = json.loads(workspace_to_json(build_workspace(self.snapshot(), [self.target])))
         mutations = [
-            lambda d: d.update(version=2), lambda d: d.update(version=True),
+            lambda d: d.update(version=1), lambda d: d.update(version=True),
+            lambda d: d.pop("hosts"), lambda d: d.update(hosts={}),
+            lambda d: d["hosts"].append(d["hosts"][0]),
+            lambda d: d["hosts"][0].update(name=None),
+            lambda d: d["hosts"][0].update(status=3),
+            lambda d: d["hosts"][0].update(addable="yes"),
+            lambda d: d["hosts"][0].update(sessions=[1]),
+            lambda d: d["hosts"][0].pop("available"),
             lambda d: d.update(loading=1), lambda d: d.update(sessions={}),
             lambda d: d.update(current=["ssh", "dev", "/wrong", "$17"]),
             lambda d: d.update(current="wrong"),

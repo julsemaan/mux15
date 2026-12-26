@@ -12,8 +12,9 @@ import json
 import re
 import time
 
-from .discovery import AgentEntry, SessionSnapshot
-from .names import PaneTarget, Target
+from . import diagnostics
+from .discovery import AgentEntry, SessionSnapshot, SourceSnapshot
+from .names import PaneTarget, Target, validate_session_name
 from .sessions import MUX15_MISSING
 
 # Statuses of a tracked session whose source discovery keeps retrying.
@@ -66,11 +67,94 @@ class Session:
 
 
 @dataclass(frozen=True)
+class Host:
+    name: str  # "" is localhost
+    available: bool
+    addable: bool
+    status: str | None  # Short reason when unavailable
+    sessions: tuple[str, ...] = ()
+
+    @property
+    def label(self) -> str:
+        return self.name or "localhost"
+
+    def target(self, session: str) -> Target:
+        return Target("ssh", session, self.name) if self.name else Target("local", session)
+
+
+@dataclass(frozen=True)
 class Workspace:
     # Session order belongs to the sidebar. Windows arrive in tmux index order.
     sessions: tuple[Session, ...] = ()
     current: Identity | None = None
     loading: bool = False
+    # Every configured source, localhost first, with all sessions it offers.
+    hosts: tuple[Host, ...] = ()
+
+
+NAME_RULE = "Letters, numbers, _ -"  # names.SESSION_NAME_RE
+HOST_RULE = "SSH alias or user@host: letters, numbers, _ . - @"  # names.validate_host
+_ERROR_REASONS = (
+    ("permission denied", "auth failed"),
+    ("could not resolve", "unknown host"),
+    ("connection refused", "refused"),
+    ("no route to host", "unreachable"),
+    ("timed out", "timed out"),
+    ("host key verification failed", "host key changed"),
+    ("tmux: command not found", "tmux missing"),
+    ("tmux: not found", "tmux missing"),
+)
+
+
+def addable(source: SourceSnapshot | None) -> bool:
+    # Sessions on a host without mux15 are added now and created after installing mux15.
+    return source is not None and (source.available or source.status == MUX15_MISSING)
+
+
+def unavailable_reason(source: SourceSnapshot | None) -> str:
+    """A few words on why a host is unavailable; discovery errors are raw ssh/tmux stderr."""
+    if source is None:
+        return "connecting…"
+    if source.status:
+        return source.status
+    error = (source.error or "").strip()
+    lowered = error.lower()
+    reason = next((short for needle, short in _ERROR_REASONS if needle in lowered), None)
+    return reason or (error.splitlines()[-1] if error else "unavailable")
+
+
+def valid_session_name(name: str) -> bool:
+    try:
+        validate_session_name(name)
+    except SystemExit as error:
+        diagnostics.error(error, handling="validation", operation="validate_session_name")
+        return False
+    return True
+
+
+def name_conflicts(
+    name: str,
+    host: str,
+    existing_sessions: Iterable[Target],
+    ignore: Target | None = None,
+) -> bool:
+    kind = "local" if host == "" else "ssh"
+    return any(
+        target != ignore
+        and target.kind == kind
+        and target.host == (None if kind == "local" else host)
+        and target.session == name
+        for target in existing_sessions
+    )
+
+
+def build_hosts(snapshot: SessionSnapshot) -> tuple[Host, ...]:
+    def host(name: str, source: SourceSnapshot | None) -> Host:
+        available = bool(source and source.available)
+        return Host(name, available, addable(source), None if available else unavailable_reason(source),
+                    tuple(target.session for target in source.sessions) if available else ())
+
+    return (host("", snapshot.local), *(host(name, source) for name, source in snapshot.remotes.items()))
 
 
 def visible_agents(
@@ -170,14 +254,19 @@ def build_workspace(
                           if agent.pane_target == focused and agent.agent_id == current_agent), None)
             if match:
                 current += (focused.pane_id, match.agent_id)
-    return Workspace(tuple(sessions), current, any(source is None for source in snapshot.remotes.values()))
+    return Workspace(tuple(sessions), current, any(source is None for source in snapshot.remotes.values()),
+                     build_hosts(snapshot))
 
 
 def workspace_to_json(workspace: Workspace) -> str:
     """Encode the canonical workspace without repeating parent metadata."""
     return json.dumps({
-        "version": 1,
+        "version": 2,
         "loading": workspace.loading,
+        "hosts": [{
+            "name": host.name, "available": host.available, "addable": host.addable,
+            "status": host.status, "sessions": list(host.sessions),
+        } for host in workspace.hosts],
         "current": workspace.current,
         "sessions": [{
             "kind": session.target.kind, "host": session.target.host,
@@ -223,9 +312,22 @@ def workspace_from_json(text: str) -> Workspace:
     """Decode and validate external workspace data, raising ValueError on bad input."""
     try:
         data = json.loads(text)
-        if _json_field(data, "version", int) != 1:
+        if _json_field(data, "version", int) != 2:
             raise ValueError("Unsupported workspace version")
         loading = _json_field(data, "loading", bool)
+        hosts = []
+        for item in _json_field(data, "hosts", list):
+            name = _json_field(item, "name", str)
+            status = item["status"]
+            if status is not None and type(status) is not str:
+                raise ValueError("Invalid host status")
+            names = _json_field(item, "sessions", list)
+            if any(type(session) is not str for session in names):
+                raise ValueError("Invalid host session")
+            if name in (host.name for host in hosts):
+                raise ValueError("Duplicate host")
+            hosts.append(Host(name, _json_field(item, "available", bool), _json_field(item, "addable", bool),
+                              status, tuple(names)))
         sessions = []
         identities = set()
         for item in _json_field(data, "sessions", list):
@@ -291,7 +393,7 @@ def workspace_from_json(text: str) -> Workspace:
             current = tuple(current)
             if current not in identities:
                 raise ValueError("Unknown current identity")
-        return Workspace(tuple(sessions), current, loading)
+        return Workspace(tuple(sessions), current, loading, tuple(hosts))
     except (SystemExit, KeyError, TypeError) as error:
         raise ValueError("Invalid workspace snapshot") from error
 
