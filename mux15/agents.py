@@ -20,6 +20,8 @@ PLUGIN = f"mux15@{MARKETPLACE_NAME}"
 PI_PACKAGE = "npm:mux15-pi"
 OPENCODE_PLUGIN = "mux15-opencode"
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
+# OpenCode 2 also reads the 1.x "plugin" key; listing the plugin under both errors with a duplicate plugin ID.
+OPENCODE_KEYS = ("plugins", "plugin")
 
 
 class InstallError(Exception):
@@ -89,8 +91,10 @@ def _pi_listed(output: str) -> bool:
     return any(entry == PI_PACKAGE or entry.startswith(f"{PI_PACKAGE}@") for entry in entries)
 
 
-def _opencode_listed(entry: str | list) -> bool:
-    specifier = entry[0] if isinstance(entry, list) else entry
+def _opencode_listed(entry: str | list | dict) -> bool:
+    if isinstance(entry, list):
+        entry = entry[0]
+    specifier = entry.get("package", "") if isinstance(entry, dict) else entry
     return specifier == OPENCODE_PLUGIN or specifier.startswith(f"{OPENCODE_PLUGIN}@")
 
 
@@ -105,7 +109,7 @@ class OpenCodeAgent(Agent):
         return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
 
     def _manual(self, reason: str) -> InstallError:
-        return InstallError(f"{reason}; add \"{OPENCODE_PLUGIN}\" to \"plugin\" in it by hand")
+        return InstallError(f"{reason}; add \"{OPENCODE_PLUGIN}\" to \"plugins\" in it by hand")
 
     def _load(self) -> tuple[Path, dict]:
         path = self.config_dir() / "opencode.json"
@@ -113,12 +117,12 @@ class OpenCodeAgent(Agent):
             jsonc = path.with_suffix(".jsonc")
             if jsonc.exists():
                 raise self._manual(f"{jsonc} is JSONC")
-            return path, {"$schema": OPENCODE_SCHEMA, "plugin": []}
+            return path, {"$schema": OPENCODE_SCHEMA, "plugins": []}
         try:
             config = json.loads(path.read_text())
         except ValueError:
             raise self._manual(f"{path} is not valid JSON") from None
-        if not isinstance(config, dict) or not isinstance(config.get("plugin", []), list):
+        if not isinstance(config, dict) or not all(isinstance(config.get(key, []), list) for key in OPENCODE_KEYS):
             raise self._manual(f"{path} has an unexpected layout")
         return path, config
 
@@ -127,11 +131,11 @@ class OpenCodeAgent(Agent):
             _, config = self._load()
         except InstallError:
             return False
-        return any(_opencode_listed(entry) for entry in config.get("plugin", []))
+        return any(_opencode_listed(entry) for key in OPENCODE_KEYS for entry in config.get(key, []))
 
     def install(self) -> None:
         path, config = self._load()
-        config.setdefault("plugin", []).append(OPENCODE_PLUGIN)
+        config.setdefault("plugins", []).append(OPENCODE_PLUGIN)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n")
 

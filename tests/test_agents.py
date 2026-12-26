@@ -153,26 +153,26 @@ class AgentsInstallTest(unittest.TestCase):
         self.assertEqual(lines[-1], "opencode: installed")
         self.assertEqual(
             json.loads(self.opencode_config.read_text()),
-            {"$schema": agents.OPENCODE_SCHEMA, "plugin": [agents.OPENCODE_PLUGIN]},
+            {"$schema": agents.OPENCODE_SCHEMA, "plugins": [agents.OPENCODE_PLUGIN]},
         )
 
     def test_opencode_appends_to_existing_config(self):
         self.on_path = {"opencode"}
         self.opencode_config.parent.mkdir(parents=True)
-        self.opencode_config.write_text(json.dumps({"model": "x", "plugin": ["other"]}))
+        self.opencode_config.write_text(json.dumps({"model": "x", "plugins": ["other"]}))
         self.install()
         self.assertEqual(
             json.loads(self.opencode_config.read_text()),
-            {"model": "x", "plugin": ["other", agents.OPENCODE_PLUGIN]},
+            {"model": "x", "plugins": ["other", agents.OPENCODE_PLUGIN]},
         )
         _, lines = self.install()
         self.assertEqual(lines[-1], "opencode: already installed")
-        self.assertEqual(json.loads(self.opencode_config.read_text())["plugin"], ["other", agents.OPENCODE_PLUGIN])
+        self.assertEqual(json.loads(self.opencode_config.read_text())["plugins"], ["other", agents.OPENCODE_PLUGIN])
 
-    def assert_opencode_entry_recognized(self, entry):
+    def assert_opencode_entry_recognized(self, entry, key="plugins"):
         self.on_path = {"opencode"}
         self.opencode_config.parent.mkdir(parents=True)
-        original = json.dumps({"plugin": [entry]})
+        original = json.dumps({key: [entry]})
         self.opencode_config.write_text(original)
         _, lines = self.install()
         self.assertEqual(lines[-1], "opencode: already installed")
@@ -183,6 +183,12 @@ class AgentsInstallTest(unittest.TestCase):
 
     def test_opencode_recognizes_entry_with_options(self):
         self.assert_opencode_entry_recognized([agents.OPENCODE_PLUGIN, {"x": 1}])
+
+    def test_opencode_recognizes_object_entry(self):
+        self.assert_opencode_entry_recognized({"package": agents.OPENCODE_PLUGIN})
+
+    def test_opencode_recognizes_legacy_plugin_key(self):
+        self.assert_opencode_entry_recognized(agents.OPENCODE_PLUGIN, key="plugin")
 
     def test_opencode_leaves_invalid_json_alone(self):
         self.on_path = {"opencode"}
