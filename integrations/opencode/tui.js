@@ -64,6 +64,16 @@ function setup(ctx) {
     } catch {}
   };
 
+  // Blocked state for the session and its subagents (family() includes the whole tree).
+  // `resolved` drops an ID just replied to, in case the store hasn't removed it yet.
+  const pendingBlock = (id, resolved) => {
+    const sessions = [id, ...ctx.data.session.family(id).filter(s => s !== id && ctx.data.session.root(s) === id)];
+    const pending = list => sessions.flatMap(s => list(s) ?? []).filter(x => x.id !== resolved);
+    const form = pending(s => ctx.data.session.form.list(s))[0];
+    if (form) return formSummary(form);
+    if (pending(s => ctx.data.session.permission.list(s)).length) return "Waiting for permission";
+  };
+
   const sync = () => {
     const route = ctx.ui.router.current();
     const id = route?.type === "session" ? route.sessionID : undefined;
@@ -72,11 +82,7 @@ function setup(ctx) {
     if (!id) return flush();
     state.sessionID = id;
     if (ctx.data.session.status(id) === "running") state.active = "Working";
-    // Same scope as onEvent: the session and its subagents. family() includes the whole tree.
-    const sessions = [id, ...ctx.data.session.family(id).filter(s => s !== id && ctx.data.session.root(s) === id)];
-    const form = sessions.flatMap(s => ctx.data.session.form.list(s) ?? [])[0];
-    if (form) state.blocked = formSummary(form);
-    else if (sessions.some(s => ctx.data.session.permission.list(s)?.length)) state.blocked = "Waiting for permission";
+    state.blocked = pendingBlock(id);
     flush();
     void restoreGoal(id);
   };
@@ -115,7 +121,8 @@ function setup(ctx) {
     if (type === "form.created") {
       state.blocked = formSummary(e.data.form);
     } else if (type === "permission.asked") state.blocked = "Waiting for permission";
-    else if (BLOCK_CLEARED.has(type)) state.blocked = undefined;
+    // form.replied/cancelled carry `id`; permission.replied carries `requestID`.
+    else if (BLOCK_CLEARED.has(type)) state.blocked = pendingBlock(cur, e.data.id ?? e.data.requestID);
     else return;
     flush();
   };

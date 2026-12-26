@@ -121,6 +121,30 @@ test("subagent question blocks the parent until replied", () => {
   } finally { h.done(); }
 });
 
+test("replying to one blocker keeps the parent blocked on the others", () => {
+  const forms = {};
+  const permissions = {};
+  const h = harness({ roots: { child: "s1" }, families: { s1: ["s1", "child"] }, forms, permissions });
+  try {
+    h.route("s1");
+    h.emit("session.execution.started", { sessionID: "s1" });
+    const f1 = { id: "f1", sessionID: "child", title: "Q1", fields: [{ description: "First?" }] };
+    const f2 = { id: "f2", sessionID: "child", title: "Q2", fields: [{ description: "Second?" }] };
+    forms.child = [f1, f2];
+    h.emit("form.created", { form: f1 });
+    h.emit("form.created", { form: f2 });
+    // Store not yet updated: the replied ID must still be excluded.
+    h.emit("form.replied", { id: "f1", sessionID: "child", answer: {} });
+    assert.deepEqual([h.read().task.state, h.read().task.summary], ["input-required", "Second?"]);
+    forms.child = [];
+    permissions.child = [{ id: "p", sessionID: "child" }];
+    h.emit("form.replied", { id: "f2", sessionID: "child", answer: {} });
+    assert.deepEqual([h.read().task.state, h.read().task.summary], ["input-required", "Waiting for permission"]);
+    h.emit("permission.replied", { sessionID: "child", requestID: "p", reply: "once" });
+    assert.equal(h.read().task.state, "working");
+  } finally { h.done(); }
+});
+
 test("route change keeps agent id and started_at and picks up live state", () => {
   const h = harness({ status: { s2: "running" }, permissions: { s2: [{ id: "p" }] } });
   try {
