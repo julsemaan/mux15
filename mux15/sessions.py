@@ -721,6 +721,15 @@ def _overlay_source(target: Target) -> str:
     return REMOTE_OVERLAY_PATH if target.kind == "ssh" else shlex.quote(str(OVERLAY_FILE))
 
 
+def _overlay_command(target: Target) -> str:
+    """The tmux command that applies the overlay, at most once per version on a local server."""
+    source = f"source-file {_overlay_source(target)}"
+    if target.kind == "ssh":
+        return source
+    key = OVERLAY_FILE.stat().st_mtime_ns
+    return shlex.join(("if-shell", "-F", f"#{{!=:#{{@mux15_overlay}},{key}}}", f"{source} ; set -g @mux15_overlay {key}"))
+
+
 def _remote_attach_command(
     target: Target, command: str, *, overlay: bool, tmux_base: tuple[str, ...] | None = None,
     paste_command: str | None = None,
@@ -772,6 +781,11 @@ def _attach_features() -> str:
     return "clipboard,hyperlinks" if "hyperlinks" in features.split(",") else "clipboard"
 
 
+def slow_to_attach(target: Target) -> bool:
+    """Whether preparing the attachment may wait on SSH or a session restore."""
+    return target.kind == "ssh" or (load_session_restore() and not resurrect.ready())
+
+
 @_session_operation("sessions.attach_command")
 def attach_command(
     target: Target, *, overlay: bool | None = None, attach_only: bool = False, require_ready: bool = False,
@@ -789,7 +803,7 @@ def attach_command(
     if target.kind == "ssh" and not attach_only and load_ssh_image_paste():
         commands.append(commands[0] + ' -e "PI_PASTE_DIR=$PI_PASTE_DIR"')
     if overlay:
-        commands = [f"{command} \\; source-file {_overlay_source(target)}" for command in commands]
+        commands = [f"{command} \\; {_overlay_command(target)}" for command in commands]
     if target.kind == "local":
         return f"env -u TMUX {commands[0]}"
     if require_ready:
@@ -811,7 +825,7 @@ def pane_attach_command(pane_target: PaneTarget, *, overlay: bool | None = None)
     target = pane_target.target
     parts = []
     if overlay:
-        parts.append(f"source-file {_overlay_source(target)}")
+        parts.append(_overlay_command(target))
     parts += (
         f"select-window -t {shlex.quote(target.session + ':' + pane_target.window_id)}",
         f"select-pane -t {shlex.quote(pane_target.pane_id)}",
@@ -847,7 +861,7 @@ def _existing_attach_command(
         prefix = f"env -u TMUX {prefix}"
     parts = []
     if overlay:
-        parts.append(f"source-file {_overlay_source(target)}")
+        parts.append(_overlay_command(target))
     if window_id:
         parts.append(f"select-window -t {shlex.quote(session_id + ':' + window_id)}")
     if pane_id:

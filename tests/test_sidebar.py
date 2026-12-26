@@ -2233,9 +2233,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                     tmux_command.assert_not_called()
                 else:
                     respawns = [c.args[:5] for c in tmux_command.call_args_list if c.args[0] == "respawn-pane"]
-                    self.assertEqual(len(respawns), 2)
-                    self.assertIn("Switching session", respawns[0][4])
-                    self.assertEqual(respawns[1], ("respawn-pane", "-k", "-t", "%2", "prepared attach"))
+                    self.assertEqual(respawns, [("respawn-pane", "-k", "-t", "%2", "prepared attach")])
 
     def test_queued_stale_absent_restore_does_not_mark_target(self):
         target = Target("local", "cached")
@@ -3576,7 +3574,7 @@ class AgentSidebarTest(OperationTestCase):
     def test_switch_effects_source_overlay_when_enabled(self):
         target = Target("local", "work")
         pane = PaneTarget(target, "@1", "%2", "/tmp/tmux")
-        source = shlex.quote(str(sidebar.sessions.OVERLAY_FILE))
+        overlay = sidebar.sessions._overlay_command(target)
         with (
             patch.object(sidebar.sessions, "load_tmux_config_overlay", return_value=True),
             patch("mux15.sidebar.cockpit.switch") as switch,
@@ -3585,8 +3583,8 @@ class AgentSidebarTest(OperationTestCase):
             _execute(Effect("switch_pane", pane, message="id"), SidebarState(), unittest.mock.Mock(), 5)
             attach, pane_attach = (call.args[1]() for call in switch.call_args_list)
 
-        self.assertIn(f"tmux -L mux15.inner -T clipboard new-session -A -s work \\; source-file {source}", attach)
-        self.assertIn(f"tmux -S /tmp/tmux -T clipboard source-file {source} \\; select-window -t work:@1", pane_attach)
+        self.assertIn(f"tmux -L mux15.inner -T clipboard new-session -A -s work \\; {overlay}", attach)
+        self.assertIn(f"tmux -S /tmp/tmux -T clipboard {overlay} \\; select-window -t work:@1", pane_attach)
 
     def test_kill_agent_refreshes_discovery_without_changing_favorites(self):
         target = Target("local", "work")

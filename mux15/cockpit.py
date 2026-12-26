@@ -1178,12 +1178,13 @@ def switch(
 
     deadline = stage("marker_update", "current_target_marker", update_markers)
     if callable(attach_command):
-        stage(
-            "respawn",
-            "switch_progress",
-            lambda: tmux.tmux("respawn-pane", "-k", "-t", pane, _switching_command(target)),
-        )
-        replaced()
+        if sessions.slow_to_attach(target):
+            stage(
+                "respawn",
+                "switch_progress",
+                lambda: tmux.tmux("respawn-pane", "-k", "-t", pane, _switching_command(target)),
+            )
+            replaced()
         try:
             attach_command = stage("prepare", "attach_command_preparation", attach_command)
         except BaseException as error:

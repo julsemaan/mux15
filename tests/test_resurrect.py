@@ -677,6 +677,25 @@ class SessionsGateTest(unittest.TestCase):
             sessions.attach_command(Target("local", "work"))
         self.assertEqual(ensure.call_args_list, [unittest.mock.call(pane_contents=True)] * 2)
 
+    def test_slow_to_attach_only_for_ssh_or_pending_local_restore(self):
+        def show(value):
+            return Mock(return_value=Mock(returncode=0, stdout=value))
+
+        timeout = Mock(side_effect=subprocess.TimeoutExpired("tmux", 1))
+        ssh, local = Target("ssh", "work", "dev"), Target("local", "work")
+        for target, restore, run, slow, queries in (
+            (ssh, True, show("1"), True, 0),
+            (local, False, show(""), False, 0),
+            (local, True, show("1"), False, 1),
+            (local, True, show(""), True, 1),
+            (local, True, timeout, True, 1),
+        ):
+            with self.subTest(target=target, restore=restore, slow=slow), \
+                 patch.object(sessions, "load_session_restore", return_value=restore), \
+                 patch("mux15.resurrect.subprocess.run", run):
+                self.assertEqual(sessions.slow_to_attach(target), slow)
+                self.assertEqual(run.call_count, queries)
+
     def test_remote_create_runs_guard_with_restore_timeout(self):
         with patch.object(sessions, "load_session_restore", return_value=True), \
              patch("mux15.sessions.subprocess.run", return_value=Mock(returncode=0, stdout="")) as run:

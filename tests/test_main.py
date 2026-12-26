@@ -723,7 +723,7 @@ class MainTest(unittest.TestCase):
 
         self.assertEqual(run.call_args_list[0].args[0], ("tmux", "-L", "mux15.inner", "new-session", "-d", "-s", "work"))
         self.assertEqual(run.call_args_list[1].args[0], ("tmux", "-L", "mux15.inner", "source-file", str(sessions.OVERLAY_FILE)))
-        self.assertIn("\\; source-file", command)
+        self.assertIn("\\; if-shell", command)
 
 
 class MainDiagnosticsTest(unittest.TestCase):
