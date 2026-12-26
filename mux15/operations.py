@@ -305,6 +305,9 @@ def _perform_unlocked(
                     sessions.create(target)
                 elif not remote_exists:
                     sessions.ensure_created(target)
+                if effect.navigation_current is not None and not effect.navigation_current():
+                    planned = favorites  # Cancelled during create: leave tracking and the right pane alone.
+                    return result(stale=True)
             if planned != favorites:
                 config.save_sessions(list(planned))
             # Ensure creation under the lock; delayed pane commands must not recreate renamed targets.

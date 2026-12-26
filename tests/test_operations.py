@@ -880,6 +880,19 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertFalse(current.error)
         ensure.assert_called_once_with(self.work)
 
+    def test_create_cancelled_during_create_does_not_track_or_switch(self):
+        target = Target("local", "new")
+        closed = []
+        with patch.object(operations.sessions, "create", side_effect=lambda _: closed.append(True)), \
+             patch.object(config, "save_sessions", wraps=config.save_sessions) as save, \
+             patch.object(cockpit, "switch") as switch:
+            result = operations.perform(operations.Effect("create", target, navigation_current=lambda: not closed))
+        self.assertTrue(result.stale_navigation)
+        self.assertEqual(result.favorites, (self.work,))
+        save.assert_not_called()
+        switch.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
     def test_cli_create_does_not_track(self):
         with patch.object(operations.sessions, "create"), patch.object(cockpit, "require_cockpit"), patch.object(cockpit, "switch"):
             operations.create_and_switch(Target("local", "new"))
