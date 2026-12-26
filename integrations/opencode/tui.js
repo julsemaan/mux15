@@ -139,6 +139,7 @@ function setup(ctx) {
     clearInterval(heartbeat);
     clearInterval(poll);
     process.removeListener("exit", cleanup);
+    delete state.sessionID;
     fs.rmSync(file, { force: true });
   };
   process.once("exit", cleanup);

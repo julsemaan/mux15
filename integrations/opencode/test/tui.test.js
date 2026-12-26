@@ -6,7 +6,7 @@ import path from "node:path";
 
 import plugin from "../tui.js";
 
-function harness({ messages = {}, roots = {}, status = {}, permissions = {}, forms = {}, families = {} } = {}) {
+function harness({ messages = {}, roots = {}, status = {}, permissions = {}, forms = {}, families = {}, sync = async () => {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-opencode-tui-"));
   const old = process.env.MUX15_AGENTS_DIR;
   process.env.MUX15_AGENTS_DIR = dir;
@@ -23,7 +23,7 @@ function harness({ messages = {}, roots = {}, status = {}, permissions = {}, for
         family: id => families[id] || [id],
         permission: { list: id => permissions[id] },
         form: { list: id => forms[id] },
-        message: { sync: async () => {}, list: id => messages[id] || [] },
+        message: { sync, list: id => messages[id] || [] },
       },
     },
   };
@@ -215,5 +215,17 @@ test("events for other sessions are ignored", () => {
 test("cleanup deletes the record", () => {
   const h = harness();
   h.done();
+  assert.deepEqual(fs.readdirSync(h.dir), []);
+});
+
+test("cleanup during a pending message sync leaves no record", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const h = harness({ sync: () => pending, messages: { s1: [{ type: "user", text: "Goal", time: { created: 1 } }] } });
+  h.route("s1");
+  h.emit("noop", {});
+  h.done();
+  release();
+  await settle();
   assert.deepEqual(fs.readdirSync(h.dir), []);
 });
