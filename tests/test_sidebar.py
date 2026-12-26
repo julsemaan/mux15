@@ -1361,14 +1361,13 @@ class AutomaticSessionEffectTest(OperationTestCase):
         self.assertIsNone(marker)
         submit.assert_called_once_with(sidebar.Effect("switch", target, automatic=True))
 
-    def test_automatic_switch_preserves_selection_and_filter(self):
+    def test_automatic_switch_preserves_selection(self):
         active, selected = Target("local", "active"), Target("local", "selected")
-        state = SidebarState(selected_target=selected, filter_text="selected", selected_index=2)
+        state = SidebarState(selected_target=selected, selected_index=2)
         sidebar._apply_effect(sidebar.EffectResult(
             sidebar.Effect("switch", active, automatic=True), (active, selected),
         ), state, unittest.mock.Mock(), 5)
-        self.assertEqual((state.selected_target, state.filter_text, state.selected_index),
-                         (selected, "selected", 2))
+        self.assertEqual((state.selected_target, state.selected_index), (selected, 2))
 
     def test_stale_manual_addition_is_not_applied(self):
         existing, target = Target("local", "existing"), Target("ssh", "new", "devbox")
@@ -1402,7 +1401,7 @@ class AutomaticSessionEffectTest(OperationTestCase):
         favorites = (selected, target)
         effect = sidebar.Effect("ensure_created", target, automatic=True)
         state = SidebarState(favorites=list(favorites), selected_target=selected,
-                             filter_text="selected", status="unchanged", add_view="search")
+                             status="unchanged", add_view="name")
         before = vars(state).copy()
         poller = unittest.mock.Mock(launch_id=None, )
 
@@ -2742,7 +2741,6 @@ from mux15.sidebar import (
     _read_key,
     _reset_selection,
     _rename_key,
-    _search_key,
     _selected_index,
     _start_rename,
     _sync_agent_selection,
@@ -3058,7 +3056,7 @@ class CompactSidebarTest(OperationTestCase):
                 screen = FakeScreen(size=(10, 5))
                 with patch.object(sidebar, "_color", return_value=0), patch.object(sidebar, "_ascii", return_value=True):
                     sidebar._draw(
-                        screen, sessions, 0, "", "", agent_entries=agents, focused_region=focused_region,
+                        screen, sessions, 0, "", agent_entries=agents, focused_region=focused_region,
                         pane_active=pane_active, compact=True,
                     )
                 rows = [call for call in screen.calls if call[0] == "addnstr" and call[1] > 0 and "-" not in call[3]]
@@ -3081,7 +3079,7 @@ class CompactSidebarTest(OperationTestCase):
         pane = PaneTarget(target, "@1", "%1", "/tmp/tmux-test")
         agent = sidebar.Entry("e\u0301cole", "agent", target, pane_target=pane, agent_id="a", status="idle")
         with patch.object(sidebar, "_color", return_value=0), patch.object(sidebar, "_ascii", return_value=False):
-            sidebar._draw(screen, [], 0, "", "", agent_entries=[agent], agent_alerts={(pane, "a")}, compact=True)
+            sidebar._draw(screen, [], 0, "", agent_entries=[agent], agent_alerts={(pane, "a")}, compact=True)
         row = next(call for call in screen.calls if call[0] == "addnstr" and call[3].startswith("○"))
         rendered = row[3][:row[4]]
         self.assertEqual(rendered, "○ e\u0301c!")
@@ -3099,7 +3097,7 @@ class CompactSidebarTest(OperationTestCase):
 
             screen.addnstr = write
             with patch.object(sidebar, "_color", return_value=0):
-                sidebar._draw(screen, [], 0, "", "", agent_entries=[sidebar.Entry("Pi", "agent")], compact=True)
+                sidebar._draw(screen, [], 0, "", agent_entries=[sidebar.Entry("Pi", "agent")], compact=True)
 
     def test_section_allocation_keeps_both_sections_at_percentage_limits(self):
         sessions = [sidebar.Entry(str(i), "session") for i in range(8)]
@@ -3125,7 +3123,7 @@ class CompactSidebarTest(OperationTestCase):
                 screen = FakeScreen(size=(10, 5))
                 with patch.object(sidebar, "_entry_attr", side_effect=lambda entry, active, dimmed=False: int(active)):
                     sidebar._draw(
-                        screen, [], 0, "", "", agent_entries=agents,
+                        screen, [], 0, "", agent_entries=agents,
                         active_agent_id="shared", active_agent_pane=active_pane, compact=True,
                     )
                 rows = [call for call in screen.calls if call[0] == "addnstr" and "Pi" in call[3]]
@@ -3138,7 +3136,7 @@ class CompactSidebarTest(OperationTestCase):
         sessions = [sidebar.Entry("work", "session", target, tracked=True)]
         agents = [sidebar.Entry("", "order"), sidebar.Entry("Pi agent", "agent", target, pane_target=pane, agent_id="a", status="working")]
         with patch.object(sidebar, "_color", return_value=0), patch.object(sidebar, "_ascii", return_value=False):
-            sidebar._draw(screen, sessions, 0, "", "", agent_entries=agents, agent_selected=1, active_agent_id="a", spinner_frame="⠋", compact=True)
+            sidebar._draw(screen, sessions, 0, "", agent_entries=agents, agent_selected=1, active_agent_id="a", spinner_frame="⠋", compact=True)
         lines = [call[3] for call in screen.calls if call[0] == "addnstr"]
         self.assertIn("  »  ", lines)
         # The agent is labelled with its session's number in the strip above.
@@ -3486,7 +3484,7 @@ class AgentSidebarTest(OperationTestCase):
     def test_draw_shows_agent_divider_and_empty_state(self):
         screen = FakeScreen(size=(10, 40))
 
-        _draw(screen, [], 0, "", "", agent_entries=[])
+        _draw(screen, [], 0, "", agent_entries=[])
 
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         self.assertTrue(any(line.startswith("AGENTS ") for line in text))
@@ -3498,7 +3496,7 @@ class AgentSidebarTest(OperationTestCase):
     def test_empty_agent_message_stays_inside_narrow_pane(self):
         screen = FakeScreen(size=(10, 12))
 
-        _draw(screen, [], 0, "", "", agent_entries=[])
+        _draw(screen, [], 0, "", agent_entries=[])
 
         message = next(
             call for call in screen.calls
@@ -3514,7 +3512,6 @@ class AgentSidebarTest(OperationTestCase):
             [],
             0,
             "failed\n" + "界" * 20,
-            "",
             agent_entries=[Entry("", "order")],
             status_region="agents",
         )
@@ -3533,7 +3530,7 @@ class AgentSidebarTest(OperationTestCase):
         agent = Entry("pi", "agent", target, pane_target=pane, agent_id="id", status="idle")
         screen = FakeScreen(size=(10, 40))
 
-        _draw(screen, [], 0, "", "", agent_entries=[agent])
+        _draw(screen, [], 0, "", agent_entries=[agent])
 
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         self.assertIn("○ pi · idle", text)
@@ -3541,7 +3538,7 @@ class AgentSidebarTest(OperationTestCase):
 
     def test_too_short_terminal_shows_resize_notice_instead_of_partial_agent(self):
         screen = FakeScreen(size=(9, 40))
-        _draw(screen, [], 0, "", "", agent_entries=[Entry("pi", "agent")])
+        _draw(screen, [], 0, "", agent_entries=[Entry("pi", "agent")])
         text = [call[3] for call in screen.calls if call[0] == "addnstr"]
         self.assertTrue(any("Terminal too short" in line for line in text))
         self.assertFalse(any("pi" in line for line in text))
@@ -3553,11 +3550,6 @@ class AgentSidebarTest(OperationTestCase):
         self.assertEqual(sidebar._entry_height(entries[0]), 2)
         self.assertEqual(_entry_at_row(entries, 0, 4, 8, 0, top=4), 0)
         self.assertEqual(_entry_at_row(entries, 0, 5, 8, 0, top=4), 0)
-
-    def test_add_menu_entries_can_be_selected_with_mouse(self):
-        for kind in ("create", "location"):
-            with self.subTest(kind=kind):
-                self.assertEqual(_entry_at_row([Entry("Add", kind)], 0, 2, 4, 0, top=2), 0)
 
     def test_switch_pane_uses_exact_attach_command_and_agent_id(self):
         pane = PaneTarget(Target("local", "work"), "@1", "%2", "/tmp/tmux")
@@ -3803,93 +3795,6 @@ class AgentAlertTest(OperationTestCase):
 
 
 class AddFlowTest(OperationTestCase):
-    def test_unavailable_locations_show_a_short_reason(self):
-        snapshot = SessionSnapshot(SourceSnapshot(True, (), frozenset()), {
-            "auth": SourceSnapshot(False, (), frozenset(), "user@auth: Permission denied (publickey)."),
-            "slow": SourceSnapshot(False, (), frozenset(), "timed out"),
-            "odd": SourceSnapshot(False, (), frozenset(), "line one\nboom"),
-            "bare": SourceSnapshot(False, (), frozenset()),
-            "notmux": SourceSnapshot(False, (), frozenset(), "bash: tmux: command not found"),
-        })
-        labels = [entry.label for entry in sidebar._add_entries("location", "", snapshot, []) if entry.kind == "host_unavailable"]
-        self.assertEqual(labels, ["auth: auth failed", "slow: timed out", "odd: boom", "bare: unavailable", "notmux: tmux missing"])
-
-    def test_mux15_missing_host_is_a_plain_location(self):
-        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
-        data = snapshot(remotes={"dev": bare, "auth": source("ssh", host="auth", available=False, error="Permission denied")})
-        entries = sidebar._add_entries("location", "", data, [])
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in entries],
-            [("Select a location", "section"), ("localhost", "location"), ("dev", "location"),
-             ("auth: auth failed", "host_unavailable"), ("add host", "add_host")],
-        )
-
-    def test_mux15_missing_host_search_offers_create(self):
-        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
-        data = snapshot(remotes={"dev": bare})
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("dev", "", data, [])],
-            [("No sessions", "empty"), ("Type a session name to create", "hint")],
-        )
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("dev", "new", data, [])],
-            [("new", "create")],
-        )
-
-    def test_add_title_renders_back_and_returns_hit_column(self):
-        screen = FakeScreen(size=(6, 40))
-
-        _, back_col = _draw(
-            screen,
-            sidebar._add_entries("location", "", snapshot(), []),
-            0,
-            "",
-            "",
-            adding=True,
-        )
-
-        title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn(" ‹ back ", title)
-        self.assertEqual(back_col, 40 - sidebar._cell_width(" ‹ back "))
-
-    def test_add_title_shows_the_chosen_host(self):
-        screen = FakeScreen(size=(6, 40))
-
-        _draw(
-            screen,
-            sidebar._search_entries("dev", "", snapshot(remotes={"dev": source("ssh", host="dev")}), []),
-            0,
-            "",
-            "",
-            name_input=True,
-            adding=True,
-            creation_host="dev",
-        )
-
-        title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("Add session · dev", title)
-
-        local = FakeScreen(size=(6, 40))
-        _draw(
-            local,
-            sidebar._search_entries("", "", snapshot(), []),
-            0,
-            "",
-            "",
-            name_input=True,
-            adding=True,
-            creation_host="",
-        )
-        local_title = "".join(call[3] for call in local.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("Add session · localhost", local_title)
-
-    def test_search_footer_talks_about_create_or_switch(self):
-        screen = FakeScreen(size=(6, 40))
-
-        _draw(screen, [], 0, "", "wor", name_input=True, adding=True)
-
-        self.assertEqual(row_text(screen, 5), "↵ open/create  Esc back")
-
     def test_name_title_renders_back_and_returns_hit_column(self):
         screen = FakeScreen(size=(6, 40))
 
@@ -3899,348 +3804,21 @@ class AddFlowTest(OperationTestCase):
         self.assertIn(" ‹ back ", title)
         self.assertEqual(back_col, 40 - sidebar._cell_width(" ‹ back "))
 
-    def test_selected_add_title_uses_selection_pointer_for_back(self):
-        screen = FakeScreen(size=(6, 40))
-
-        _draw(
-            screen,
-            sidebar._add_entries("location", "", snapshot(), []),
-            0,
-            "",
-            "",
-            adding=True,
-            add_button_selected=True,
-        )
-
-        title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("› back", title)
-        self.assertNotIn("‹ back", title)
-
     def test_back_title_uses_ascii_label(self):
         screen = FakeScreen(size=(6, 40))
 
         with patch("mux15.sidebar._ascii", return_value=True):
-            _, back_col = _draw(
-                screen,
-                sidebar._add_entries("location", "", snapshot(), []),
-                0,
-                "",
-                "",
-                adding=True,
-            )
+            back_col = sidebar._draw_name(screen, SidebarState(add_view="name"))
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("< back", title)
         self.assertNotIn("‹ back", title)
         self.assertEqual(back_col, 40 - len(" < back "))
 
-    def test_narrow_add_title_has_no_invisible_back_target(self):
-        screen = FakeScreen(size=(6, 5))
-
-        _, back_col = _draw(
-            screen,
-            sidebar._add_entries("location", "", snapshot(), []),
-            0,
-            "",
-            "",
-            adding=True,
-        )
-
-        self.assertIsNone(back_col)
-        self.assertFalse(any("back" in call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0))
-
+    def test_narrow_name_title_has_no_invisible_back_target(self):
         name_screen = FakeScreen(size=(6, 5))
         self.assertIsNone(sidebar._draw_name(name_screen, SidebarState(add_view="name")))
         self.assertFalse(any("back" in call[3] for call in name_screen.calls if call[0] == "addnstr" and call[1] == 0))
-
-    def test_create_row_uses_the_create_icon_and_color(self):
-        create = Entry("fresh", "create", host="")
-
-        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
-            "mux15.sidebar._COLOR", {"create": 11}, clear=True
-        ):
-            self.assertEqual(_entry_lines(create, True, set(), None, 40), ["› ＋ fresh"])
-            self.assertEqual(_entry_lines(create, False, set(), None, 40), ["  ＋ fresh"])
-            self.assertEqual(_entry_attr(create, False), 11 | curses.A_BOLD)
-
-        with patch("mux15.sidebar._ascii", return_value=True):
-            self.assertEqual(_entry_lines(create, False, set(), None, 40), ["  + fresh"])
-
-        self.assertEqual(_entry_height(create), 1)
-
-    def test_locations_count_availability_not_sessions(self):
-        data = snapshot(local=("work",), remotes={"dev": source("ssh", ("chat",), host="dev")})
-        entries = sidebar._add_entries("location", "", data, [])
-        self.assertEqual(
-            [(entry.label, entry.host) for entry in entries],
-            [("Select a location", None), ("localhost", ""), ("dev", "dev"), ("add host", None)],
-        )
-
-    def test_location_picker_uses_icons_and_location_colors(self):
-        local = Entry("localhost", "location", host="")
-        remote = Entry("dev", "location", host="dev")
-
-        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
-            "mux15.sidebar._COLOR", {"local": 11, "remote": 22, "add_entry": 33}, clear=True
-        ):
-            self.assertEqual(_entry_lines(local, False, set(), None, 40), ["  ● localhost"])
-            self.assertEqual(_entry_lines(remote, True, set(), None, 40), ["› ◆ dev"])
-            self.assertEqual(_entry_attr(local, False), 11)
-            self.assertEqual(_entry_attr(remote, False), 22)
-
-    def test_unavailable_remote_is_selectable_but_unavailable_localhost_is_not(self):
-        data = snapshot(local_available=False, remotes={"dev": source("ssh", host="dev", available=False)})
-        entries = sidebar._add_entries("location", "", data, [])
-        self.assertEqual(
-            [(entries[index].kind, entries[index].host) for index in sidebar._selectable(entries)],
-            [("host_unavailable", "dev"), ("add_host", None)],
-        )
-        self.assertEqual(entries[1].kind, "unavailable")
-        self.assertTrue(any("No available locations" in entry.label for entry in entries))
-
-    def test_add_host_and_unavailable_host_rows_render_and_hit_test(self):
-        data = snapshot(remotes={"dev": source("ssh", host="dev", available=False, error="Permission denied")})
-        entries = sidebar._add_entries("location", "", data, [])
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in entries],
-            [("Select a location", "section"), ("localhost", "location"), ("dev: auth failed", "host_unavailable"), ("add host", "add_host")],
-        )
-        self.assertFalse(any(entry.kind == "hint" for entry in entries))
-        with patch("mux15.sidebar._ascii", return_value=False), patch.dict(
-            "mux15.sidebar._COLOR", {"create": 4, "unavailable": 5}, clear=True
-        ):
-            self.assertEqual(_entry_lines(entries[3], True, set(), None, 40), ["› ＋ add host"])
-            self.assertEqual(_entry_lines(entries[2], False, set(), None, 40), ["  ⚠ dev: auth failed"])
-            self.assertEqual(_entry_attr(entries[3], False), 4 | curses.A_BOLD)
-            self.assertEqual(_entry_attr(entries[2], False), 5)
-        with patch("mux15.sidebar._ascii", return_value=True):
-            self.assertEqual(_entry_lines(entries[3], False, set(), None, 40), ["  + add host"])
-        for row, index in ((2, 1), (3, 2), (4, 3), (1, None)):
-            with self.subTest(row=row):
-                self.assertEqual(sidebar._entry_at_row(entries, 1, row, 14, 1, top=1), index)
-
-    def test_location_view_draws_add_host_row_and_remove_hint(self):
-        data = snapshot(remotes={"dev": source("ssh", host="dev")})
-        entries = sidebar._add_entries("location", "", data, [])
-        screen = FakeScreen(size=(10, 40))
-
-        with patch("mux15.sidebar._ascii", return_value=True):
-            sidebar._draw(screen, entries, 2, "", "", adding=True)
-
-        rows = [row_text(screen, row) for row in range(10)]
-        self.assertIn("+ add host", rows)
-        self.assertEqual(rows[9], "Enter select  r remove host  Esc back")
-        screen = FakeScreen(size=(10, 40))
-        with patch("mux15.sidebar._ascii", return_value=True):
-            sidebar._draw(screen, entries, 1, "", "", adding=True)
-        self.assertEqual(row_text(screen, 9), "Enter select  Esc back")
-
-    def test_search_lists_all_discovered_sessions_on_chosen_host(self):
-        tracked = Target("local", "work")
-        tracked_remote = Target("ssh", "chat", "dev")
-        data = snapshot(
-            local=("work", "notes"),
-            remotes={"dev": source("ssh", ("chat", "build"), host="dev")},
-        )
-
-        local = sidebar._search_entries("", "", data, [tracked, tracked_remote])
-        self.assertEqual(
-            [(entry.target, entry.kind) for entry in local],
-            [(Target("local", "work"), "session"), (Target("local", "notes"), "session")],
-        )
-
-        remote = sidebar._search_entries("dev", "", data, [tracked, tracked_remote])
-        self.assertEqual(
-            [(entry.target, entry.kind) for entry in remote],
-            [
-                (Target("ssh", "chat", "dev"), "session"),
-                (Target("ssh", "build", "dev"), "session"),
-            ],
-        )
-
-    def test_search_shows_create_row_only_for_a_free_valid_name(self):
-        data = snapshot(local=("work",))
-
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("", "new", data, [])],
-            [("new", "create")],
-        )
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("", "work", data, [])],
-            [("work", "session")],
-        )
-
-        def entries_for(name, favorites=()):
-            return [
-                (entry.label, entry.kind)
-                for entry in sidebar._search_entries("", name, data, list(favorites))
-            ]
-
-        # A tracked name remains available as a switch target.
-        tracked_entries = sidebar._search_entries("", "work", data, [Target("local", "work")])
-        self.assertEqual([(entry.label, entry.kind) for entry in tracked_entries], [("work", "session")])
-        self.assertEqual(sidebar._selectable(tracked_entries), [0])
-        # Invalid names never create, and the rule explains why.
-        self.assertEqual(entries_for("bad name"), [(sidebar.NAME_RULE, "hint")])
-        self.assertEqual(entries_for("zzz"), [("zzz", "create")])
-
-    def test_invalid_creation_names_keep_legacy_search_matches(self):
-        data = snapshot(local=("work.one",))
-        for name in ("work.one", "a:b", "a b", "a/b", "a\n", "café", "x" * 65):
-            with self.subTest(name=name):
-                entries = sidebar._search_entries("", name, data, [])
-                self.assertFalse(any(entry.kind == "create" for entry in entries))
-        entries = sidebar._search_entries("", "work.one", data, [])
-        self.assertEqual([(entry.label, entry.kind) for entry in entries], [("work.one", "session"), (sidebar.NAME_RULE, "hint")])
-        state = SidebarState(add_view="search", creation_host="", filter_text="work")
-        sidebar._search_key(state, ord("."), data)
-        self.assertEqual(state.filter_text, "work.")
-        self.assertIn("[A-Za-z0-9_-]{1,64}", state.status)
-
-    def test_search_sorts_exact_match_first_and_hides_create_row(self):
-        data = snapshot(local=("workshop", "work"))
-
-        entries = sidebar._search_entries("", "work", data, [])
-
-        self.assertEqual([entry.label for entry in entries], ["work", "workshop"])
-        self.assertFalse(any(entry.kind == "create" for entry in entries))
-
-    def test_search_keeps_connection_rows_for_unavailable_hosts(self):
-        data = snapshot(local_error="boom", local_available=False, remotes={"dev": None})
-
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("", "", data, [])],
-            [("reconnecting…: boom", "unavailable")],
-        )
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("dev", "", data, [])],
-            [("connecting…", "unavailable")],
-        )
-
-    def test_search_empty_state_suggests_creating(self):
-        entries = sidebar._search_entries("", "", snapshot(), [])
-
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in entries],
-            [("No sessions", "empty"), ("Type a session name to create", "hint")],
-        )
-        self.assertFalse(sidebar._selectable(entries))
-        empty = entries[0]
-        self.assertTrue(_entry_attr(empty, False) & curses.A_DIM)
-        self.assertEqual(_entry_lines(empty, False, set(), None, 40), ["    No sessions"])
-
-    def test_open_add_always_uses_location_picker(self):
-        single = SidebarState(focused_region="agents")
-
-        sidebar._open_add(single, snapshot(local=("work",)))
-
-        self.assertEqual(
-            (single.add_view, single.creation_host, single.focused_region),
-            ("location", None, "sessions"),
-        )
-        sidebar._select_location(single, "")
-
-        data = snapshot(local=("work",), remotes={"dev": source("ssh", host="dev")})
-        multiple = SidebarState()
-
-        sidebar._open_add(multiple, data)
-
-        self.assertEqual(
-            (multiple.add_view, multiple.creation_host),
-            ("location", None),
-        )
-
-        sidebar._select_location(multiple, "dev")
-        self.assertEqual(
-            (multiple.add_view, multiple.creation_host),
-            ("search", "dev"),
-        )
-
-        sidebar._add_back(multiple)
-        self.assertEqual(multiple.add_view, "location")
-
-        sidebar._add_back(single)
-        self.assertEqual(single.add_view, "location")
-        sidebar._add_back(single)
-        self.assertIsNone(single.add_view)
-
-    def test_add_host_view_goes_back_to_location_picker(self):
-        state = SidebarState(add_view="location")
-
-        sidebar._start_add_host(state)
-        state.creation_text = "dev"
-        state.focused_region = "agents"
-        self.assertEqual(state.add_view, "host")
-        sidebar._add_back(state)
-
-        self.assertEqual((state.add_view, state.creation_text), ("location", ""))
-        self.assertEqual(state.focused_region, "sessions")
-
-    def test_rename_back_still_closes_the_add_flow(self):
-        state = SidebarState()
-        sidebar._start_rename(state, Target("local", "work"))
-
-        sidebar._add_back(state)
-
-        self.assertIsNone(state.add_view)
-
-    def test_search_typing_allows_existing_names_and_reports_invalid_names(self):
-        data = snapshot(remotes={"dev": source("ssh", ("work",), host="dev")})
-        state = SidebarState(add_view="search", creation_host="dev")
-
-        self.assertFalse(_search_key(state, curses.KEY_DOWN, data))
-        self.assertFalse(_search_key(state, 10, data))
-        for letter in "work":
-            self.assertTrue(_search_key(state, ord(letter), data))
-
-        self.assertEqual(state.filter_text, "work")
-        self.assertEqual(state.status, "")
-
-        self.assertTrue(_search_key(state, ord(" "), data))
-        self.assertIn("[A-Za-z0-9_-]{1,64}", state.status)
-
-    def test_search_key_caps_name_length_and_clears_stale_status(self):
-        data = snapshot()
-        state = SidebarState(
-            add_view="search",
-            creation_host="",
-            filter_text="x" * 64,
-            status="agent failed",
-            status_region="agents",
-            status_deadline=123.0,
-        )
-
-        self.assertTrue(_search_key(state, ord("y"), data))
-        self.assertEqual(state.filter_text, "x" * 64)
-
-        self.assertTrue(_search_key(state, curses.KEY_BACKSPACE, data))
-
-        self.assertEqual(len(state.filter_text), 63)
-        self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
-
-    def test_back_navigation_clears_warning_and_deadline(self):
-        state = SidebarState(
-            add_view="search",
-            creation_host="dev",
-            filter_text="work",
-            status="stale",
-            status_region="agents",
-            status_deadline=123.0,
-        )
-
-        sidebar._add_back(state)
-
-        self.assertEqual((state.add_view, state.filter_text), ("location", ""))
-        self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
-
-    def test_opening_add_clears_prior_session_or_agent_status(self):
-        for region in ("sessions", "agents"):
-            with self.subTest(region=region):
-                state = SidebarState(status="stale", status_region=region, status_deadline=123.0)
-
-                sidebar._open_add(state, snapshot(local=("work",)))
-
-                self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
 
     def test_name_screen_uses_dedicated_row_and_cursor_at_narrow_width(self):
         screen = FakeScreen(size=(6, 16))
@@ -4280,95 +3858,6 @@ class AddFlowTest(OperationTestCase):
         self.assertTrue(any(line.startswith(" mux15 / Rename - dev") for line in lines))
         self.assertEqual(row_text(screen, 1), "Name: work")
         self.assertEqual(row_text(screen, 5), "Enter rename  Esc back")
-
-
-class AddMouseTest(OperationTestCase):
-    def _run_mouse(self, keys, data, events):
-        screen = FakeScreen(keys, size=(14, 40))
-        poller = unittest.mock.Mock(launch_id=None,
-            snapshot=data,
-            current_target=None,
-            bell_target=None,
-            current_agent=None,
-            pane_active=True,
-        )
-        poller.tick.return_value = False
-
-        with (
-            patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
-            patch("mux15.sidebar.DiscoveryPoller"),
-            patch("mux15.sidebar.load_hosts", return_value=[]),
-            patch("mux15.config.load_sessions", return_value=[]),
-            patch("mux15.cockpit.current_target", return_value=None),
-            patch("mux15.sidebar.curses.curs_set") as curs_set,
-            patch("mux15.sidebar.curses.mousemask"),
-            patch("mux15.sidebar.curses.getmouse", side_effect=events),
-            patch("mux15.sidebar._init_colors"),
-            patch.object(sidebar, "_add_back", wraps=sidebar._add_back) as add_back,
-        ):
-            run(screen)
-
-        return add_back, curs_set
-
-    @staticmethod
-    def _click_events():
-        return [
-            (0, 39, 0, 0, curses.BUTTON1_PRESSED),
-            (0, 39, 0, 0, curses.BUTTON1_RELEASED),
-        ]
-
-    def test_click_back_from_single_location_search_returns_to_location(self):
-        add_back, curs_set = self._run_mouse(
-            [curses.KEY_F11, curses.KEY_ENTER, curses.KEY_MOUSE, curses.KEY_MOUSE, STOP],
-            snapshot(),
-            self._click_events(),
-        )
-
-        add_back.assert_called_once()
-        self.assertEqual(add_back.call_args.args[0].add_view, "location")
-        self.assertEqual(curs_set.call_args, call(0))
-
-    def test_click_back_from_search_returns_to_location_with_multiple_locations(self):
-        data = snapshot(remotes={"dev": source("ssh", host="dev")})
-        add_back, curs_set = self._run_mouse(
-            [curses.KEY_F11, curses.KEY_ENTER, curses.KEY_MOUSE, curses.KEY_MOUSE, STOP],
-            data,
-            self._click_events(),
-        )
-
-        add_back.assert_called_once()
-        self.assertEqual(add_back.call_args.args[0].add_view, "location")
-        self.assertEqual(curs_set.call_args, call(0))
-
-    def test_click_back_from_location_returns_to_sessions(self):
-        data = snapshot(remotes={"dev": source("ssh", host="dev")})
-        add_back, _ = self._run_mouse(
-            [curses.KEY_F11, curses.KEY_MOUSE, curses.KEY_MOUSE, STOP],
-            data,
-            self._click_events(),
-        )
-
-        add_back.assert_called_once()
-        self.assertIsNone(add_back.call_args.args[0].add_view)
-
-    def test_mouse_press_goes_back_immediately(self):
-        add_back, _ = self._run_mouse(
-            [curses.KEY_F11, curses.KEY_MOUSE, STOP],
-            snapshot(),
-            [(0, 39, 0, 0, curses.BUTTON1_PRESSED)],
-        )
-
-        add_back.assert_called_once()
-
-    def test_up_selects_back_when_search_has_no_sessions(self):
-        add_back, _ = self._run_mouse(
-            [curses.KEY_F11, curses.KEY_ENTER, curses.KEY_UP, curses.KEY_ENTER, STOP],
-            snapshot(),
-            [],
-        )
-
-        add_back.assert_called_once()
-        self.assertEqual(add_back.call_args.args[0].add_view, "location")
 
 
 class HostsWatcherTest(OperationTestCase):
@@ -4439,71 +3928,6 @@ class AddRunLoopTest(OperationTestCase):
     def _text(screen):
         return " ".join(str(item[3]) for item in screen.calls if item[0] == "addnstr")
 
-    def test_add_host_row_opens_input_and_enter_writes_config(self):
-        screen = self._run_add_flow(
-            [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "dev"), curses.KEY_ENTER, STOP],
-            snapshot(local=("work",)),
-        )
-
-        self.assertEqual(config.load_hosts(), ["dev"])
-        text = self._text(screen)
-        self.assertIn("mux15 / Add host", text)
-        self.assertIn("added host dev", text)
-
-    def test_add_host_accepts_user_at_host(self):
-        self._run_add_flow(
-            [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "julien@dev"), curses.KEY_ENTER, STOP],
-            snapshot(local=("work",)),
-        )
-
-        self.assertEqual(config.load_hosts(), ["julien@dev"])
-
-    def test_invalid_or_duplicate_host_keeps_input_open_with_status(self):
-        config.ensure_config()
-        config.add_host("dev")
-        for typed, message in (("bad host", "Invalid host"), ("dev", "Host already configured: dev")):
-            with self.subTest(typed=typed):
-                screen = self._run_add_flow(
-                    [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, typed), curses.KEY_ENTER, STOP],
-                    snapshot(local=("work",)),
-                )
-
-                self.assertEqual(config.load_hosts(), ["dev"])
-                last_frame = screen.calls[max(i for i, item in enumerate(screen.calls) if item[0] == "erase"):]
-                frame_text = " ".join(str(item[3]) for item in last_frame if item[0] == "addnstr")
-                self.assertIn("mux15 / Add host", frame_text)
-                self.assertIn(message, frame_text)
-
-    def test_remove_key_confirms_before_removing_remote_host(self):
-        for available in (True, False):
-            for answer, remaining in ((ord("y"), []), (ord("n"), ["dev"])):
-                with self.subTest(available=available, answer=chr(answer)):
-                    config.ensure_config()
-                    if not config.load_hosts():
-                        config.add_host("dev")
-                    screen = self._run_add_flow(
-                        [curses.KEY_F11, curses.KEY_DOWN, ord("r"), answer, STOP],
-                        snapshot(local=("work",), remotes={"dev": source("ssh", host="dev", available=available)}),
-                    )
-
-                    self.assertEqual(config.load_hosts(), remaining)
-                    text = self._text(screen)
-                    self.assertIn("remove host dev? y/N", text)
-                    self.assertEqual("removed host dev" in text, not remaining)
-
-    def test_remove_key_ignores_localhost_row(self):
-        screen = self._run_add_flow([curses.KEY_F11, ord("r"), STOP], snapshot(local=("work",)))
-
-        self.assertNotIn("remove host", self._text(screen))
-
-    def test_enter_on_unavailable_remote_shows_its_reason(self):
-        screen = self._run_add_flow(
-            [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, STOP],
-            snapshot(remotes={"dev": source("ssh", host="dev", available=False, error="Permission denied")}),
-        )
-
-        self.assertIn("dev: auth failed; press r to remove", self._text(screen))
-
     def test_config_host_edit_is_sent_to_the_status_worker(self):
         watcher = unittest.mock.Mock(hosts=())
         watcher.changed_hosts.side_effect = [("dev",)] + [None] * 20
@@ -4528,203 +3952,8 @@ class AddRunLoopTest(OperationTestCase):
                 self.poller.set_hosts.assert_not_called()
                 self.assertIn(message, self._text(screen))
 
-    def test_typed_name_then_enter_creates_and_tracks(self):
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions") as save,
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
-            patch("mux15.sidebar.cockpit.switch"),
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
-                snapshot(local=("existing",)),
-            )
-
-        create.assert_called_once_with(Target("local", "new"))
-        save.assert_called_once_with([Target("local", "new")])
-
-    def test_create_on_mux15_missing_host_tracks_and_shows_install_screen(self):
-        bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
-        target = Target("ssh", "new", "dev")
-        with (
-            patch("mux15.config.load_session_restore", return_value=True),
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.sidebar.sessions.remote_state") as remote_state,
-            patch("mux15.sidebar.sessions.restore_remote") as restore_remote,
-            patch("mux15.config.save_sessions") as save,
-            patch("mux15.sidebar.cockpit.switch") as switch,
-            patch("mux15.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
-                snapshot(remotes={"dev": bare}),
-            )
-
-        for mock in (create, remote_state, restore_remote, switch):
-            mock.assert_not_called()
-        save.assert_called_once_with([target])
-        self.assertEqual(switch_reconnecting.call_args.args, (target, "mux15 missing"))
-
-    def test_create_on_reachable_host_creates_the_session(self):
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions"),
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
-            patch("mux15.sidebar.cockpit.switch"),
-            patch("mux15.sidebar.cockpit.switch_reconnecting") as switch_reconnecting,
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_DOWN, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
-                snapshot(remotes={"dev": source("ssh", host="dev")}),
-            )
-
-        create.assert_called_once_with(Target("ssh", "new", "dev"))
-        switch_reconnecting.assert_not_called()
-
-    def test_enter_on_untracked_match_tracks_and_switches_without_creating(self):
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions") as save,
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("mux15.sidebar.cockpit.switch") as switch,
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "existing"), curses.KEY_ENTER, STOP],
-                snapshot(local=("existing",)),
-            )
-            attach_command.assert_not_called()
-            _assert_deferred_switch(self, switch, Target("local", "existing"))
-            self.assertEqual(switch.call_args.args[1](), "attach")
-
-        create.assert_not_called()
-        save.assert_called_once_with([Target("local", "existing")])
-        attach_command.assert_called_once_with(Target("local", "existing"))
-
-    def test_enter_on_tracked_match_switches_without_creating_or_persisting(self):
-        target = Target("local", "existing")
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions") as save,
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("mux15.sidebar.cockpit.switch") as switch,
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "existing"), curses.KEY_ENTER, STOP],
-                snapshot(local=("existing",)),
-                favorites=[target],
-            )
-            attach_command.assert_not_called()
-            _assert_deferred_switch(self, switch, target)
-            self.assertEqual(switch.call_args.args[1](), "attach")
-
-        create.assert_not_called()
-        save.assert_not_called()
-        attach_command.assert_called_once_with(target)
-
-    def test_enter_on_location_immediately_lists_that_hosts_sessions(self):
-        data = snapshot(local=("work",), remotes={"dev": source("ssh", ("notes",), host="dev")})
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions"),
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,
-            patch("mux15.sidebar.cockpit.switch") as switch,
-        ):
-            self._run_add_flow(
-                [
-                    curses.KEY_F11,
-                    curses.KEY_DOWN,
-                    curses.KEY_ENTER,
-                    curses.KEY_DOWN,
-                    curses.KEY_ENTER,
-                    STOP,
-                ],
-                data,
-            )
-            attach_command.assert_not_called()
-            _assert_deferred_switch(self, switch, Target("ssh", "notes", "dev"))
-            self.assertEqual(switch.call_args.args[1](), "attach")
-
-        create.assert_not_called()
-        # The second Enter must act on the dev search list rebuilt right after
-        # selecting the location, before any new poll or keypress.
-        attach_command.assert_called_once_with(Target("ssh", "notes", "dev"))
-
-    def test_region_keys_do_not_steal_enter_from_the_add_search(self):
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions"),
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
-            patch("mux15.sidebar.cockpit.switch"),
-        ):
-            self._run_add_flow(
-                [
-                    curses.KEY_F11,
-                    curses.KEY_ENTER,
-                    curses.KEY_F7,
-                    *map(ord, "new"),
-                    curses.KEY_ENTER,
-                    STOP,
-                ],
-                snapshot(local=("existing",)),
-            )
-
-        create.assert_called_once_with(Target("local", "new"))
-
-    def test_full_search_consumes_navigation_key_at_max_length(self):
-        name = "x" * 64
-        draws = []
-
-        def draw(*args, **kwargs):
-            draws.append(kwargs)
-            return 1, None
-
-        with (
-            patch.object(sidebar, "load_sidebar_keybindings", return_value=config.DEFAULT_SIDEBAR_KEYBINDINGS),
-            patch.object(sidebar, "_draw", side_effect=draw),
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, name), ord("k"), STOP],
-                snapshot(local=(name,)),
-            )
-
-        self.assertFalse(draws[-1]["add_button_selected"])
-
-    def test_clicking_the_create_row_creates(self):
-        with (
-            patch("mux15.sidebar.sessions.create") as create,
-            patch("mux15.config.save_sessions"),
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
-            patch("mux15.sidebar.cockpit.switch"),
-        ):
-            self._run_add_flow(
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_MOUSE, STOP],
-                snapshot(local=("existing",)),
-                getmouse=[(0, 4, 3, 0, curses.BUTTON1_CLICKED)],
-            )
-
-        create.assert_called_once_with(Target("local", "new"))
-
-    def test_async_results_hide_cursor_after_add_editor_closes(self):
+    def test_async_results_hide_cursor_after_rename_editor_closes(self):
         cases = (
-            (
-                "create",
-                [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "new"), curses.KEY_ENTER, STOP],
-                snapshot(local=("existing",)),
-                (),
-                sidebar.EffectResult(Effect("create", Target("local", "new")), ()),
-                None,
-            ),
-            (
-                "add-switch",
-                [curses.KEY_F11, curses.KEY_ENTER, curses.KEY_ENTER, STOP],
-                snapshot(local=("existing",)),
-                (),
-                sidebar.EffectResult(
-                    Effect("add_switch", Target("local", "existing")),
-                    (Target("local", "existing"),),
-                ),
-                None,
-            ),
             (
                 "rename",
                 [ord("e"), *([curses.KEY_BACKSPACE] * 3), *map(ord, "new"), curses.KEY_ENTER, STOP],
@@ -4780,95 +4009,6 @@ class AddRunLoopTest(OperationTestCase):
 
 
 class SidebarStateTest(OperationTestCase):
-    def test_search_key_edits_the_name_and_ignores_navigation(self):
-        data = snapshot(remotes={"dev": source("ssh", host="dev")})
-        state = SidebarState(add_view="search", creation_host="dev")
-
-        self.assertTrue(_search_key(state, ord("w"), data))
-        self.assertTrue(_search_key(state, ord("o"), data))
-        self.assertTrue(_search_key(state, 127, data))
-        self.assertEqual(state.filter_text, "w")
-
-        self.assertFalse(_search_key(state, curses.KEY_DOWN, data))
-        self.assertFalse(_search_key(state, 10, data))
-        self.assertEqual(state.filter_text, "w")
-
-    def test_search_key_allows_existing_names_and_reports_invalid_names(self):
-        data = snapshot(remotes={"dev": source("ssh", ("work",), host="dev")})
-        state = SidebarState(add_view="search", creation_host="dev")
-
-        for letter in "work":
-            _search_key(state, ord(letter), data)
-
-        self.assertEqual(state.status, "")
-
-        state.filter_text = "bad name"
-        self.assertTrue(_search_key(state, ord("!"), data))
-        self.assertIn("[A-Za-z0-9_-]{1,64}", state.status)
-
-    def test_search_key_allows_same_name_on_different_host(self):
-        data = snapshot(local=("work",), remotes={"dev": source("ssh", host="dev")})
-        state = SidebarState(add_view="search", creation_host="dev")
-
-        for letter in "work":
-            self.assertTrue(_search_key(state, ord(letter), data))
-
-        self.assertEqual(state.status, "")
-        self.assertEqual(
-            [(entry.label, entry.kind) for entry in sidebar._search_entries("dev", state.filter_text, data, [])],
-            [("work", "create")],
-        )
-
-    def test_search_edit_resets_an_existing_match_selection(self):
-        data = snapshot(local=("existing",))
-        state = SidebarState(
-            add_view="search",
-            creation_host="",
-            filter_text="existing",
-            selected_target=Target("local", "existing"),
-        )
-
-        self.assertTrue(_search_key(state, curses.KEY_BACKSPACE, data))
-        self.assertEqual(
-            (state.selected_target, state.selected_index, state.selected_tracked, state.add_button_selected),
-            (None, 0, False, False),
-        )
-
-        entries = sidebar._search_entries("", state.filter_text, data, [])
-        _sync_selection(state, entries)
-        self.assertEqual(entries[state.selected_index].kind, "create")
-
-    def test_search_edit_resets_a_selected_back_button(self):
-        data = snapshot()
-        state = SidebarState(add_view="search", creation_host="", add_button_selected=True)
-
-        self.assertTrue(_search_key(state, ord("n"), data))
-        self.assertEqual(
-            (state.selected_target, state.selected_index, state.selected_tracked, state.add_button_selected),
-            (None, 0, False, False),
-        )
-
-        entries = sidebar._search_entries("", state.filter_text, data, [])
-        _sync_selection(state, entries)
-        self.assertEqual(entries[state.selected_index].kind, "create")
-
-    def test_search_key_caps_name_length_and_clears_stale_status(self):
-        state = SidebarState(
-            add_view="search",
-            creation_host="dev",
-            filter_text="x" * 64,
-            status="agent failed",
-            status_region="agents",
-            status_deadline=123.0,
-        )
-
-        self.assertTrue(_search_key(state, ord("y"), snapshot()))
-        self.assertEqual(state.filter_text, "x" * 64)
-
-        self.assertTrue(_search_key(state, curses.KEY_BACKSPACE, snapshot()))
-
-        self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
-
     def test_rename_editor_prefills_selected_session_name(self):
         target = Target("local", "old")
         state = SidebarState(selected_target=target, selected_tracked=True)
@@ -5426,7 +4566,7 @@ class SidebarStateTest(OperationTestCase):
 
     def test_add_switch_tracks_then_switches(self):
         target = Target("local", "work")
-        state = SidebarState(add_view="search", creation_host="")
+        state = SidebarState()
         poller = unittest.mock.Mock(launch_id=None, )
         with (
             patch.object(config, "load_sessions", return_value=[]),
@@ -5447,7 +4587,7 @@ class SidebarStateTest(OperationTestCase):
 
     def test_successful_create_tracks_after_creation(self):
         target = Target("local", "new")
-        state = SidebarState(add_view="search", creation_host="", filter_text="new")
+        state = SidebarState()
         poller = unittest.mock.Mock(launch_id=None, )
         with (
             patch.object(config, "load_sessions", return_value=[]),
@@ -5460,11 +4600,11 @@ class SidebarStateTest(OperationTestCase):
 
         create.assert_called_once_with(target)
         save.assert_called_once_with([target])
-        self.assertIsNone(state.add_view)
+        self.assertEqual(state.favorites, [target])
 
     def test_failed_create_neither_switches_nor_sets_pending_selection(self):
         target = Target("ssh", "new", "dev")
-        state = SidebarState(add_view="search", creation_host="dev", filter_text="new")
+        state = SidebarState()
         poller = unittest.mock.Mock(launch_id=None, )
         with (
             patch("mux15.sidebar.sessions.create", side_effect=SystemExit("create failed")),
@@ -5475,37 +4615,6 @@ class SidebarStateTest(OperationTestCase):
         switch.assert_not_called()
         self.assertIsNone(state.pending_selection)
         self.assertEqual(state.status, "create failed")
-        self.assertEqual((state.add_view, state.filter_text), ("search", "new"))
-
-    def test_create_error_does_not_leak_when_backing_out_of_add_flow(self):
-        target = Target("ssh", "new", "dev")
-        state = SidebarState(add_view="search", creation_host="dev", filter_text="new")
-        poller = unittest.mock.Mock(launch_id=None, )
-        with patch("mux15.sidebar.sessions.create", side_effect=SystemExit("create failed")):
-            _execute(Effect("create", target=target), state, poller, 5)
-
-        self.assertEqual(state.status, "create failed")
-        sidebar._add_back(state)
-
-        self.assertEqual(state.add_view, "location")
-        self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
-
-    def test_add_switch_error_does_not_leak_when_backing_out_of_add_flow(self):
-        target = Target("local", "work")
-        state = SidebarState(add_view="search", creation_host="")
-        poller = unittest.mock.Mock(launch_id=None, )
-        with (
-            patch("mux15.config.save_sessions"),
-            patch("mux15.sidebar.sessions.attach_command", return_value="attach"),
-            patch("mux15.sidebar.cockpit.switch", side_effect=SystemExit("add failed")),
-        ):
-            _execute(Effect("add_switch", target=target), state, poller, 5)
-
-        self.assertEqual(state.status, "add failed")
-        sidebar._add_back(state)
-
-        self.assertEqual(state.add_view, "location")
-        self.assertEqual((state.status, state.status_region, state.status_deadline), ("", "sessions", None))
 
     def test_pane_timeout_status_includes_action_and_session_target(self):
         pane = PaneTarget(Target("local", "work"), "@1", "%2", "/tmp/tmux")
@@ -6713,8 +5822,8 @@ class SidebarDrawTest(OperationTestCase):
                 with self.subTest(color=color, ascii=ascii_mode), patch.dict(sidebar._COLOR, {"title": color, "section": 456}, clear=True), patch.object(sidebar, "_ascii", return_value=ascii_mode):
                     expanded = FakeScreen(size=(10, 40))
                     compact = FakeScreen(size=(10, 7))
-                    _draw(expanded, [], 0, "", "")
-                    _draw(compact, [], 0, "", "", compact=True)
+                    _draw(expanded, [], 0, "")
+                    _draw(compact, [], 0, "", compact=True)
                     title = next(item for item in expanded.calls if item[0] == "addnstr" and item[1] == 0)
                     header = next(item for item in compact.calls if item[0] == "addnstr" and item[1] == 0)
                     self.assertEqual(header[5], title[5])
@@ -6722,23 +5831,23 @@ class SidebarDrawTest(OperationTestCase):
                     self.assertEqual(header[3], ("  >> " if ascii_mode else "  »  ").ljust(7))
                     self.assertEqual(header[4], 7)
 
-    def test_expanded_header_has_collapse_control_but_add_header_does_not(self):
+    def test_expanded_header_has_collapse_control(self):
         for ascii_mode in (False, True):
             with self.subTest(ascii=ascii_mode), patch.object(sidebar, "_ascii", return_value=ascii_mode):
-                for width, adding in ((10, False), (40, False), (40, True)):
+                for width in (10, 40):
                     screen = FakeScreen(size=(10, width))
-                    sidebar._draw_title(screen, width, [], "", adding=adding)
+                    sidebar._draw_title(screen, width)
                     header = next(item[3] for item in screen.calls if item[0] == "addnstr" and item[1] == 0)
                     control = "<" if ascii_mode else "«"
-                    self.assertEqual(header[1] == control, not adding)
-                    self.assertTrue(any(("back" if adding else "add") in item[3] for item in screen.calls if item[0] == "addnstr"))
+                    self.assertEqual(header[1], control)
+                    self.assertTrue(any("add" in item[3] for item in screen.calls if item[0] == "addnstr"))
 
     def test_inactive_sidebar_keeps_colors_and_hides_pointer(self):
         target = Target("local", "work")
         screen = FakeScreen(size=(7, 30))
 
         with patch.dict("mux15.sidebar._COLOR", {"local": 45}, clear=True):
-            _draw(screen, [Entry("work", "session", target)], 0, "", "", pane_active=False)
+            _draw(screen, [Entry("work", "session", target)], 0, "", pane_active=False)
 
         row = next(call for call in screen.calls if call[0] == "addnstr" and "work" in call[3])
         self.assertNotIn("›", row[3])
@@ -6746,7 +5855,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_default_agent_panel_uses_40_percent_of_available_height(self):
         entries = [Entry("", "order")]
-        layout = sidebar._agent_layout(24, 1, entries, 40, False, MANY_SESSIONS)
+        layout = sidebar._agent_layout(24, 1, entries, 40, MANY_SESSIONS)
         footer_top, session_top, _, separator = layout
         available = footer_top - session_top - 1
 
@@ -6755,31 +5864,31 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_tall_to_small_resize_keeps_percentage_instead_of_rows(self):
         entries = [Entry("", "order")]
-        tall = sidebar._agent_layout(30, 1, entries, 60, False, MANY_SESSIONS)
-        small = sidebar._agent_layout(12, 1, entries, 60, False, MANY_SESSIONS)
+        tall = sidebar._agent_layout(30, 1, entries, 60, MANY_SESSIONS)
+        small = sidebar._agent_layout(12, 1, entries, 60, MANY_SESSIONS)
 
         self.assertEqual(tall[0] - tall[3] - 1, 16)
         self.assertEqual(small[0] - small[3] - 1, 5)
 
     def test_small_to_tall_resize_expands_proportionally(self):
         entries = [Entry("", "order")]
-        small = sidebar._agent_layout(12, 1, entries, 40, False, MANY_SESSIONS)
-        tall = sidebar._agent_layout(30, 1, entries, 40, False, MANY_SESSIONS)
+        small = sidebar._agent_layout(12, 1, entries, 40, MANY_SESSIONS)
+        tall = sidebar._agent_layout(30, 1, entries, 40, MANY_SESSIONS)
 
         self.assertEqual(small[0] - small[3] - 1, 3)
         self.assertEqual(tall[0] - tall[3] - 1, 10)
 
     def test_small_screen_does_not_use_stale_tall_panel_rows(self):
         entries = [Entry("", "order")]
-        tall = sidebar._agent_layout(40, 1, entries, 80, False, MANY_SESSIONS)
-        small = sidebar._agent_layout(12, 1, entries, 80, False, MANY_SESSIONS)
+        tall = sidebar._agent_layout(40, 1, entries, 80, MANY_SESSIONS)
+        small = sidebar._agent_layout(12, 1, entries, 80, MANY_SESSIONS)
 
         self.assertGreater(tall[0] - tall[3] - 1, 20)
         self.assertEqual(small[0] - small[3] - 1, 6)
 
     def test_minimum_complete_agent_rows_remain_visible(self):
         entries = [Entry("", "order"), Entry("pi", "agent")]
-        footer_top, _, minimum_agent_rows, separator = sidebar._agent_layout(20, 1, entries, 0, False, MANY_SESSIONS)
+        footer_top, _, minimum_agent_rows, separator = sidebar._agent_layout(20, 1, entries, 0, MANY_SESSIONS)
 
         self.assertEqual(minimum_agent_rows, 5)
         self.assertGreaterEqual(footer_top - separator - 1, 5)
@@ -6787,7 +5896,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_agents_take_rows_sessions_leave_blank(self):
         agents = [Entry("", "order"), Entry("pi", "agent")]
         sessions = MANY_SESSIONS[:3]
-        footer_top, session_top, _, separator = sidebar._agent_layout(30, 1, agents, 40, False, sessions)
+        footer_top, session_top, _, separator = sidebar._agent_layout(30, 1, agents, 40, sessions)
 
         # Three one-row sessions plus one spare row; the percentage would have left 15.
         self.assertEqual(separator - session_top, 4)
@@ -6795,7 +5904,7 @@ class SidebarDrawTest(OperationTestCase):
 
     def test_maximum_panel_rows_leave_session_section_space(self):
         entries = [Entry("", "order"), Entry("pi", "agent")]
-        footer_top, session_top, _, separator = sidebar._agent_layout(20, 1, entries, 100, False, MANY_SESSIONS)
+        footer_top, session_top, _, separator = sidebar._agent_layout(20, 1, entries, 100, MANY_SESSIONS)
 
         self.assertGreaterEqual(separator - session_top, 1)
         self.assertLessEqual(footer_top - separator - 1, footer_top - session_top - 2)
@@ -7167,14 +6276,14 @@ class SidebarDrawTest(OperationTestCase):
             with self.subTest(ascii=ascii_mode), patch(
                 "mux15.sidebar._ascii", return_value=ascii_mode
             ):
-                _draw(screen, [entry], 0, "", "", agent_entries=[], move_source_entry=0)
+                _draw(screen, [entry], 0, "", agent_entries=[], move_source_entry=0)
 
             self.assertEqual(row_text(screen, 9), "click place  Esc cancel")
 
     def test_footer_fills_terminal_width(self):
         screen = FakeScreen(size=(7, 60))
 
-        _draw(screen, [], 0, "", "")
+        _draw(screen, [], 0, "")
 
         footer_last_columns = [call for call in screen.calls if call[0] == "chgat" and call[1] >= 5]
         self.assertEqual(footer_last_columns, [("chgat", 6, 59, 1, curses.A_BOLD | curses.A_REVERSE)])
@@ -7184,25 +6293,16 @@ class SidebarDrawTest(OperationTestCase):
     def test_status_renders_below_title_without_replacing_footer(self):
         screen = FakeScreen(size=(7, 30))
 
-        _draw(screen, [], 0, "killed local:work", "", agent_entries=[])
+        _draw(screen, [], 0, "killed local:work", agent_entries=[])
 
         status = next(call for call in screen.calls if call[0] == "addnstr" and "killed local:work" in call[3])
         self.assertEqual(status[1], 1)
         self.assertEqual(row_text(screen, 6), "↵ add")
 
-    def test_name_input_status_renders_below_name_input(self):
-        screen = FakeScreen(size=(7, 30))
-
-        _draw(screen, [], 0, "filter cleared", "work", name_input=True, adding=True)
-
-        status = next(call for call in screen.calls if call[0] == "addnstr" and "filter cleared" in call[3])
-        self.assertEqual(status[1], 2)
-
     def test_long_status_truncates_without_exceeding_terminal_width(self):
         screen = FakeScreen(size=(7, 12))
 
-        _draw(screen, [], 0, "failed: " + "界" * 20, "")
-
+        _draw(screen, [], 0, "failed: " + "界" * 20)
         status = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 1)
         self.assertLessEqual(sidebar._cell_width(status[3]), 12)
 
@@ -7237,37 +6337,29 @@ class SidebarDrawTest(OperationTestCase):
                 kwargs = {"entries": [], **kwargs}
                 screen = FakeScreen(size=(10, 60))
                 with self.subTest(ascii=ascii_mode, row=name), patch("mux15.sidebar._ascii", return_value=ascii_mode):
-                    _draw(screen, kwargs.pop("entries"), 0, "", "", agent_entries=agents, **kwargs)
+                    _draw(screen, kwargs.pop("entries"), 0, "", agent_entries=agents, **kwargs)
                 self.assertEqual(row_text(screen, 9), expected)
 
     def test_footer_drops_trailing_hints_that_do_not_fit(self):
         screen = FakeScreen(size=(10, 20))
-        _draw(screen, [Entry("work", "session", Target("local", "work"), tracked=True)], 0, "", "", agent_entries=[])
+        _draw(screen, [Entry("work", "session", Target("local", "work"), tracked=True)], 0, "", agent_entries=[])
         self.assertEqual(row_text(screen, 9), "↵ open  e rename")
 
     def test_footer_uses_configured_sidebar_keys(self):
         keys = dict(sidebar.DEFAULT_SIDEBAR_KEYBINDINGS, rename="n", remove="d", kill="X", resize_inc="C-Up", resize_dec="C-Down")
         screen = FakeScreen(size=(10, 60))
         entry = Entry("work", "session", Target("local", "work"), tracked=True)
-        _draw(screen, [entry], 0, "", "", agent_entries=[], sidebar_keys=keys)
+        _draw(screen, [entry], 0, "", agent_entries=[], sidebar_keys=keys)
         self.assertEqual(row_text(screen, 9), "↵ open  n rename  d remove  X kill")
         agent = Entry("pi", "agent", Target("local", "work"), agent_id="id", status="idle")
         screen = FakeScreen(size=(10, 60))
-        _draw(screen, [entry], 0, "", "", agent_entries=[agent], focused_region="agents", sidebar_keys=keys)
+        _draw(screen, [entry], 0, "", agent_entries=[agent], focused_region="agents", sidebar_keys=keys)
         self.assertEqual(row_text(screen, 9), "↵ jump  X kill  C-Up/C-Down resize")
-
-    def test_name_input_footer_has_ascii_fallback(self):
-        for ascii_mode, enter in ((False, "↵"), (True, "Enter")):
-            screen = FakeScreen(size=(7, 60))
-            with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
-                _draw(screen, [], 0, "ignored", "", name_input=True, adding=True)
-            self.assertEqual(row_text(screen, 6), f"{enter} open/create  Esc back")
-            self.assertEqual(row_text(screen, 5), "")
 
     def test_footer_keys_use_title_style_labels_use_footer_style_and_dim(self):
         screen = FakeScreen(size=(7, 60))
         with patch.dict("mux15.sidebar._COLOR", {"title": 123, "footer": 77}, clear=True):
-            _draw(screen, [], 0, "", "", dimmed=True)
+            _draw(screen, [], 0, "", dimmed=True)
         footer = {call[3]: call[5] for call in screen.calls if call[0] == "addnstr" and call[1] == 6}
         self.assertEqual(footer["↵"], _fade(123))
         self.assertEqual(footer["add"], _fade(77))
@@ -7275,7 +6367,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_footer_monochrome_fallback_is_bold_reverse_video(self):
         screen = FakeScreen(size=(7, 60))
         with patch.dict("mux15.sidebar._COLOR", {}, clear=True):
-            _draw(screen, [], 0, "", "")
+            _draw(screen, [], 0, "")
         footer = [call for call in screen.calls if call[0] == "addnstr" and call[1] >= 5]
         self.assertTrue(all(call[5] & curses.A_BOLD and call[5] & curses.A_REVERSE for call in footer))
 
@@ -7294,28 +6386,16 @@ class SidebarDrawTest(OperationTestCase):
         self.assertEqual(screen.calls[0], ("timeout", -1))
         self.assertEqual(screen.calls[-1], ("timeout", 50))
 
-    def test_read_key_places_confirmation_below_filter_and_truncates_safely(self):
-        screen = FakeScreen(size=(6, 12))
-
-        with patch("mux15.sidebar._ascii", return_value=False):
-            _read_key(screen, "kill session-with-a-long-name? y/N", name_input=True)
-
-        prompt = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 2 and call[3].strip())
-        self.assertLessEqual(sidebar._cell_width(prompt[3]), 12)
-        self.assertTrue(prompt[5] & curses.A_BOLD)
-
     def test_agent_confirmation_row_matches_agents_divider(self):
         entries = [Entry("pi", "agent", status="working")]
-        for name_input, agent_percentage in ((False, 40), (False, 80), (True, 40), (True, 50)):
-            with self.subTest(name_input=name_input, agent_percentage=agent_percentage):
+        for agent_percentage in (40, 50, 80):
+            with self.subTest(agent_percentage=agent_percentage):
                 screen = FakeScreen(size=(20, 40))
                 footer_height, _ = _draw(
                     screen,
                     [],
                     0,
                     "",
-                    "",
-                    name_input=name_input,
                     agent_entries=entries,
                     agent_percentage=agent_percentage,
                 )
@@ -7324,7 +6404,7 @@ class SidebarDrawTest(OperationTestCase):
                     if call[0] == "addnstr" and call[3].startswith("AGENTS ")
                 )
                 self.assertEqual(
-                    sidebar._agent_prompt_row(screen, footer_height, entries, agent_percentage, name_input, []),
+                    sidebar._agent_prompt_row(screen, footer_height, entries, agent_percentage, []),
                     divider[1] + 2,
                 )
 
@@ -7334,7 +6414,7 @@ class SidebarDrawTest(OperationTestCase):
         entries = [Entry("work", "session", target, host="localhost", tracked=True, shortcut_slot=1)]
 
         with patch("mux15.sidebar._ascii", return_value=True):
-            _draw(screen, entries, 0, "", "", add_button_selected=True)
+            _draw(screen, entries, 0, "", add_button_selected=True)
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         session_badge = next(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 2 and call[2] == 0)
@@ -7345,7 +6425,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(7, 40))
 
         with patch("mux15.sidebar._ascii", return_value=True):
-            _draw(screen, [], 0, "", "", add_button_selected=True, pane_active=False)
+            _draw(screen, [], 0, "", add_button_selected=True, pane_active=False)
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("add", title)
@@ -7355,20 +6435,20 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(5, 40))
 
         with patch("mux15.sidebar._ascii", return_value=False):
-            _draw(screen, [], 0, "ok", "")
+            _draw(screen, [], 0, "ok")
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertTrue(title[3].startswith(" « mux15"))
 
         screen = FakeScreen(size=(5, 40))
         with patch("mux15.sidebar._ascii", return_value=True):
-            _draw(screen, [], 0, "ok", "")
+            _draw(screen, [], 0, "ok")
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertTrue(title[3].startswith(" << mux15"))
 
     def test_draw_erases_without_forcing_full_repaint(self):
         screen = FakeScreen(size=(5, 40))
 
-        _draw(screen, [], 0, "ok", "")
+        _draw(screen, [], 0, "ok")
 
         self.assertEqual(screen.calls[0], ("erase",))
         self.assertNotIn(("clear",), screen.calls)
@@ -7376,7 +6456,7 @@ class SidebarDrawTest(OperationTestCase):
     def test_title_forces_terminal_line_redraw_after_count_changes(self):
         screen = FakeScreen(size=(5, 40))
 
-        _draw(screen, [Entry("work", "session", Target("local", "work"))], 0, "", "", dimmed=True)
+        _draw(screen, [Entry("work", "session", Target("local", "work"))], 0, "", dimmed=True)
 
         title = next(i for i, call in enumerate(screen.calls) if call[0] == "addnstr" and call[1] == 0)
         redraw = screen.calls.index(("redrawln", 0, 1))
@@ -7388,10 +6468,9 @@ class SidebarDrawTest(OperationTestCase):
             Entry("LOCAL", "header"),
             Entry("work", "session", Target("local", "work")),
             Entry("notes", "session", Target("local", "notes")),
-            Entry("new local", "create", host=""),
         ]
 
-        _draw(screen, entries, 1, "ok", "")
+        _draw(screen, entries, 1, "ok")
 
         title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("mux15", title_text)
@@ -7402,67 +6481,26 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(5, 40))
         entries = [Entry("work", "session", Target("local", "work"))]
 
-        _draw(screen, entries, 0, "ok", "")
+        _draw(screen, entries, 0, "ok")
         normal_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("mux15", normal_text)
         self.assertIn("＋ add", normal_text)
         self.assertNotIn("1 session", normal_text)
 
-        screen = FakeScreen(size=(6, 40))
-        _draw(screen, entries, 0, "filtering", "work", name_input=True, adding=True)
-        add_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("mux15", add_text)
-        self.assertNotIn("1 match", add_text)
-        self.assertEqual(row_text(screen, 1), "Name: work")
-
-    def test_name_input_uses_dedicated_full_width_row(self):
-        screen = FakeScreen(size=(6, 40))
-        entries = [Entry("work", "session", Target("local", "work"))]
-
-        _draw(screen, entries, 0, "filtering", "work", name_input=True, adding=True)
-
-        title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        filter_row = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 1)
-        self.assertNotIn("work", title[3])
-        self.assertEqual(row_text(screen, 1), "Name: work")
-        self.assertEqual(filter_row[4], 40)
-        self.assertIn(("move", 1, len(" Name: work")), screen.calls)
-
     def test_session_rows_use_last_available_column(self):
         screen = FakeScreen(size=(7, 20))
         entry = Entry("x" * 40, "session", Target("local", "work"))
 
-        _draw(screen, [entry], 0, "", "")
+        _draw(screen, [entry], 0, "")
 
         row = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 2)
         self.assertEqual(row[4], 20)
         self.assertEqual(sidebar._cell_width(row[3]), 20)
 
-    def test_empty_name_input_has_visible_input_position(self):
-        screen = FakeScreen(size=(6, 20))
-
-        _draw(screen, [], 0, "filtering", "", name_input=True, adding=True)
-
-        filter_row = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 1)
-        self.assertTrue(filter_row[3].startswith(" Name: "))
-        self.assertIn(("move", 1, len(" Name: ")), screen.calls)
-
-    def test_narrow_name_input_keeps_the_typed_tail_visible(self):
-        screen = FakeScreen(size=(5, 16))
-
-        _draw(screen, [Entry("work", "session", Target("local", "work"))], 0, "filtering", "abcdefghij", name_input=True, adding=True)
-
-        title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertNotIn("abcdefghij", title[3])
-        # Typed text clips from the left so the end near the cursor stays visible.
-        self.assertEqual(row_text(screen, 1), "Name: cdefghij")
-        cursor = next(call for call in screen.calls if call[0] == "move")
-        self.assertEqual(cursor, ("move", 1, 15))
-
     def test_title_colors_final_terminal_column(self):
         screen = FakeScreen(size=(5, 20))
 
-        _draw(screen, [], 0, "ok", "")
+        _draw(screen, [], 0, "ok")
 
         title_calls = [call for call in screen.calls if call[0] == "addnstr" and call[1] == 0]
         # The title fills the row, then the Find-less add pill covers the last eight cells.
@@ -7474,7 +6512,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(5, 20))
 
         with patch.dict("mux15.sidebar._COLOR", {"title": 123}, clear=True):
-            _draw(screen, [], 0, "ok", "", dimmed=True)
+            _draw(screen, [], 0, "ok", dimmed=True)
 
         title_calls = [call for call in screen.calls if call[0] == "addnstr" and call[1] == 0]
         main_title = title_calls[0]
@@ -7485,7 +6523,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(5, 20))
 
         with patch.dict("mux15.sidebar._COLOR", {}, clear=True):
-            _draw(screen, [], 0, "ok", "")
+            _draw(screen, [], 0, "ok")
 
         title = next(call for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertTrue(title[5] & curses.A_BOLD)
@@ -7507,7 +6545,7 @@ class SidebarDrawTest(OperationTestCase):
         target = Target("ssh", "work", "dev")
 
         with patch.dict("mux15.sidebar._COLOR", {"danger": 5 << 8}, clear=True):
-            _draw(screen, [Entry("work", "session", target)], 0, "", "", bell_targets={target})
+            _draw(screen, [Entry("work", "session", target)], 0, "", bell_targets={target})
 
         self.assertTrue(any(call[0] == "addnstr" and call[3].endswith("work !") for call in screen.calls))
         self.assertIn(("addnstr", 2, 8, " !", 32, (5 << 8) | curses.A_BOLD), screen.calls)
@@ -7516,7 +6554,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen()
         target = Target("local", "work")
 
-        _draw(screen, [Entry("work", "session", target)], 0, "", "", bell_targets={target}, current_target=target)
+        _draw(screen, [Entry("work", "session", target)], 0, "", bell_targets={target}, current_target=target)
 
         self.assertFalse(any(call[0] == "addnstr" and call[3].rstrip().endswith("work !") for call in screen.calls))
 
@@ -7541,7 +6579,7 @@ class SidebarDrawTest(OperationTestCase):
             ):
                 run(screen)
 
-            self.assertEqual(draw.call_args_list[-1].args[14], expected)
+            self.assertEqual(draw.call_args_list[-1].args[10], expected)
 
     def test_removed_focused_keys_do_nothing(self):
         for key in map(ord, "q?/a"):
@@ -7553,13 +6591,12 @@ class SidebarDrawTest(OperationTestCase):
                     patch("mux15.sidebar._entries", return_value=[]),
                     patch("mux15.sidebar._bell_targets", return_value=set()),
                     patch("mux15.cockpit.current_target", return_value=None),
-                    patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
+                    patch("mux15.sidebar._draw", return_value=(2, None)),
                     patch.object(sidebar, "_transition", wraps=sidebar._transition) as transition,
                 ):
                     run(screen)
 
                 self.assertEqual(screen.calls.count(("getch",)), 2)
-                self.assertFalse(any(call.args[10] for call in draw.call_args_list))
                 self.assertFalse(any(call.args[1] in ("help", "quit") for call in transition.call_args_list))
 
     def test_h_and_l_leave_agent_ordering_unchanged(self):
@@ -7594,96 +6631,46 @@ class SidebarDrawTest(OperationTestCase):
 
                 self.assertEqual(draw.call_args_list[-1].kwargs["agent_ordering"], "session")
 
-    def test_f11_opens_add_menu(self):
-        screen = FakeScreen([curses.KEY_F11, STOP], size=(10, 40))
-
-        with (
-            patch("mux15.sidebar.curses.curs_set"),
-            patch("mux15.sidebar._init_colors"),
-            patch("mux15.sidebar._entries", return_value=[]),
-            patch("mux15.sidebar._bell_targets", return_value=set()),
-            patch("mux15.cockpit.current_target", return_value=None),
-            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
-        ):
-            run(screen)
-
-        self.assertTrue(any(call.args[10] for call in draw.call_args_list))
-
-    def test_up_at_top_of_add_menu_selects_back(self):
-        screen = FakeScreen([curses.KEY_F11, curses.KEY_UP, STOP])
-
+    def _run_session_keys(self, keys):
+        screen = FakeScreen([*keys, STOP])
         with (
             patch("mux15.sidebar.curses.curs_set"),
             patch("mux15.sidebar._init_colors"),
             patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
-            patch(
-                "mux15.sidebar._search_entries",
-                return_value=[Entry("work", "session", Target("local", "work"))],
-            ),
             patch("mux15.sidebar._bell_targets", return_value=set()),
             patch("mux15.cockpit.current_target", return_value=None),
             patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
+            patch.object(sidebar, "_launch_popup") as launch,
         ):
             run(screen)
+        return draw, launch
 
-        add_draws = [call for call in draw.call_args_list if call.args[10]]
-        self.assertTrue(add_draws)
-        self.assertTrue(any(call.kwargs["add_button_selected"] for call in add_draws))
+    def test_up_from_first_session_selects_add_button(self):
+        draw, launch = self._run_session_keys([curses.KEY_UP])
 
-    def test_down_from_selected_back_returns_to_first_add_entry(self):
-        screen = FakeScreen([curses.KEY_F11, curses.KEY_ENTER, curses.KEY_UP, curses.KEY_DOWN, STOP])
+        self.assertTrue(draw.call_args_list[-1].kwargs["add_button_selected"])
+        launch.assert_not_called()
 
-        with (
-            patch("mux15.sidebar.curses.curs_set"),
-            patch("mux15.sidebar._init_colors"),
-            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
-            patch(
-                "mux15.sidebar._search_entries",
-                return_value=[Entry("work", "session", Target("local", "work"))],
-            ),
-            patch("mux15.sidebar._bell_targets", return_value=set()),
-            patch("mux15.cockpit.current_target", return_value=None),
-            patch("mux15.sidebar._draw", return_value=(2, None)) as draw,
-        ):
-            run(screen)
+    def test_down_from_selected_add_button_returns_to_first_session(self):
+        draw, _ = self._run_session_keys([curses.KEY_UP, curses.KEY_DOWN])
 
-        add_draws = [call for call in draw.call_args_list if call.args[10]]
-        self.assertTrue(add_draws)
-        self.assertFalse(add_draws[-1].kwargs["add_button_selected"])
-        self.assertEqual(add_draws[-1].args[2], 0)
+        self.assertFalse(draw.call_args_list[-1].kwargs["add_button_selected"])
+        self.assertEqual(draw.call_args_list[-1].args[2], 0)
 
-    def test_enter_on_selected_back_returns_to_sessions(self):
-        screen = FakeScreen([curses.KEY_F11, curses.KEY_UP, curses.KEY_ENTER, STOP])
+    def test_enter_on_selected_add_button_opens_add_session_popup(self):
+        _, launch = self._run_session_keys([curses.KEY_UP, curses.KEY_ENTER])
 
-        with (
-            patch("mux15.sidebar.curses.curs_set"),
-            patch("mux15.sidebar._init_colors"),
-            patch("mux15.sidebar._entries", return_value=[Entry("work", "session", Target("local", "work"))]),
-            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
-            patch(
-                "mux15.sidebar._search_entries",
-                return_value=[Entry("work", "session", Target("local", "work"))],
-            ),
-            patch("mux15.sidebar._bell_targets", return_value=set()),
-            patch("mux15.cockpit.current_target", return_value=None),
-            patch("mux15.sidebar._draw", return_value=(2, None)),
-            patch.object(sidebar, "_add_back", wraps=sidebar._add_back) as add_back,
-        ):
-            run(screen)
+        launch.assert_called_once_with("add-session")
 
-        add_back.assert_called_once()
-        self.assertIsNone(add_back.call_args.args[0].add_view)
-
-    def test_session_name_typing_handles_queued_keys_without_background_polling(self):
-        screen = FakeScreen([curses.KEY_F11, curses.KEY_ENTER, *map(ord, "fast"), 27, STOP])
+    def test_rename_typing_handles_queued_keys_without_background_polling(self):
+        screen = FakeScreen([ord("e"), *map(ord, "fast"), 27, STOP])
         poller = unittest.mock.Mock(launch_id=None, )
-        poller.snapshot = snapshot()
+        poller.snapshot = snapshot(local=("old",))
         poller.tick.return_value = False
 
         with (
             patch("mux15.sidebar.DiscoveryPoller", return_value=poller),
+            patch("mux15.config.load_sessions", return_value=[Target("local", "old")]),
             patch("mux15.sidebar.curses.curs_set"),
             patch("mux15.sidebar._init_colors"),
             patch("mux15.cockpit.current_target", return_value=None) as current_target,
@@ -7691,7 +6678,7 @@ class SidebarDrawTest(OperationTestCase):
         ):
             run(screen)
 
-        self.assertTrue(any(call[0] == "addnstr" and "fast" in call[3] for call in screen.calls))
+        self.assertTrue(any(call[0] == "addnstr" and "oldfast" in call[3] for call in screen.calls))
         self.assertLessEqual(current_target.call_count, 2)
         self.assertLessEqual(pane_active.call_count, 1)
 
@@ -8044,8 +7031,8 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_DOWN, curses.KEY_ENTER, -1, STOP], size=(12, 30))
 
         def draw_spy(*args, **kwargs):
-            active_targets.append(args[7])
-            if args[7] == second:
+            active_targets.append(args[5])
+            if args[5] == second:
                 release.set()
             return (2, None)
 
@@ -8081,8 +7068,8 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_F7, curses.KEY_DOWN, curses.KEY_ENTER, -1, STOP], size=(12, 30))
 
         def draw_spy(*args, **kwargs):
-            active_agents.append(args[16])
-            if args[16] == "id":
+            active_agents.append(args[12])
+            if args[12] == "id":
                 release.set()
             return (2, None)
 
@@ -8149,7 +7136,7 @@ class SidebarDrawTest(OperationTestCase):
             patch("mux15.config.load_sessions", return_value=[target]),
             patch(
                 "mux15.sidebar._draw",
-                side_effect=lambda *args, **kwargs: active_agents.append(args[16]) or (2, None),
+                side_effect=lambda *args, **kwargs: active_agents.append(args[12]) or (2, None),
             ),
         ):
             run(screen)
@@ -8550,7 +7537,7 @@ class SidebarDrawTest(OperationTestCase):
             "env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s one",
         )
 
-    def test_press_release_opens_add_button(self):
+    def test_press_release_on_add_button_opens_add_session_popup(self):
         screen = FakeScreen([curses.KEY_MOUSE, curses.KEY_MOUSE, STOP], size=(12, 30))
         with (
             patch("mux15.sidebar.curses.curs_set"),
@@ -8564,14 +7551,13 @@ class SidebarDrawTest(OperationTestCase):
             ),
             patch("mux15.sidebar._init_colors"),
             patch("mux15.cockpit.current_target", return_value=None),
-            patch("mux15.sidebar._available_locations", return_value=[("localhost", "")]),
             patch("mux15.sidebar.curses.curs_set") as curs_set,
+            patch.object(sidebar, "_launch_popup") as launch,
         ):
+            launch.return_value.poll.return_value = None
             run(screen)
 
-        text = [call[3] for call in screen.calls if call[0] == "addnstr"]
-        self.assertTrue(any("Select a location" in line for line in text))
-        # The location picker takes no typed text, so the cursor stays hidden.
+        launch.assert_called_once_with("add-session")
         self.assertNotIn(call(1), curs_set.call_args_list)
 
     def test_synthesized_short_click_switches_session(self):
@@ -8772,23 +7758,6 @@ class SidebarDrawTest(OperationTestCase):
         show_menu.assert_not_called()
         switch.assert_not_called()
 
-    def test_location_click_target_enters_search_view(self):
-        state = SidebarState(add_view="location")
-        sidebar._select_location(state, "")
-
-        self.assertEqual(
-            (state.add_view, state.creation_host),
-            ("search", ""),
-        )
-
-    def test_search_back_returns_to_location(self):
-        state = SidebarState(add_view="search", creation_host="dev", filter_text="draft")
-
-        sidebar._add_back(state)
-
-        self.assertEqual(state.add_view, "location")
-        self.assertIsNone(state.creation_host)
-
     def test_invalid_name_keeps_rename_editor_state(self):
         old = Target("local", "old")
         state = SidebarState(
@@ -8812,7 +7781,7 @@ class SidebarDrawTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -8927,28 +7896,12 @@ class SidebarDrawTest(OperationTestCase):
 
 
 
-    def test_add_titles_name_mode_and_filter_query(self):
-        for query, name_input, adding, creation_host, expected in (
-            ("", False, False, None, "＋ add"),
-            ("", False, True, None, "mux15 / Add session"),
-            ("work", True, True, None, "mux15 / Add session"),
-            ("work", True, True, "dev", "mux15 / Add session · dev"),
-        ):
-            screen = FakeScreen(size=(5, 50))
-            _draw(
-                screen, [], 0, "", query, name_input=name_input, adding=adding,
-                creation_host=creation_host,
-            )
-            all_title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-            self.assertIn(expected, all_title_text)
-
-
     def test_title_excludes_tracked_duplicates_and_stale_entries(self):
         screen = FakeScreen(size=(5, 40))
         target = Target("local", "work")
         entries = [Entry("work", "session", target, tracked=True), Entry("work", "session", target), Entry("gone", "session", Target("local", "gone"), unavailable_favorite=True, tracked=True)]
 
-        _draw(screen, entries, 0, "ok", "")
+        _draw(screen, entries, 0, "ok")
 
         title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("mux15", title_text)
@@ -9053,7 +8006,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(7, 30))
 
         with patch.dict("mux15.sidebar._COLOR", {"active": 123}, clear=True):
-            _draw(screen, entries, 0, "ok", "", current_target=target)
+            _draw(screen, entries, 0, "ok", current_target=target)
 
         rows = [call for call in screen.calls if call[0] == "addnstr" and call[3].strip().endswith("work")]
         self.assertEqual([call[5] for call in rows], [123, 123])
@@ -9065,7 +8018,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(6, 30))
 
         with patch.dict("mux15.sidebar._COLOR", {"active": 123}, clear=True):
-            _draw(screen, [entry], 0, "ok", "", current_target=target)
+            _draw(screen, [entry], 0, "ok", current_target=target)
 
         rows = [call for call in screen.calls if call[0] == "addnstr" and call[1] in (2, 3)]
         handle_column = sidebar._move_handle_bounds(30)[0]
@@ -9088,7 +8041,7 @@ class SidebarDrawTest(OperationTestCase):
         for ascii_mode, pointer in ((False, "›   work"), (True, ">   work")):
             screen = FakeScreen(size=(7, 30))
             with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
-                _draw(screen, [entry], 0, "ok", "")
+                _draw(screen, [entry], 0, "ok")
             rendered = [call[3].rstrip() for call in screen.calls if call[0] == "addnstr"]
             self.assertIn(pointer, rendered)
             self.assertNotIn("✱", "".join(rendered))
@@ -9117,7 +8070,7 @@ class SidebarDrawTest(OperationTestCase):
         self.assertEqual(selections[-1].target, first)
         self.assertTrue(selections[-1].tracked)
 
-    def test_empty_session_list_opens_add_menu_and_ignores_remove_and_kill(self):
+    def test_empty_session_list_opens_add_session_popup_and_ignores_remove_and_kill(self):
         screen = FakeScreen([curses.KEY_ENTER, ord("r"), ord("x"), STOP], size=(8, 60))
 
         with (
@@ -9127,17 +8080,15 @@ class SidebarDrawTest(OperationTestCase):
             patch("mux15.sidebar.curses.curs_set"),
             patch("mux15.sidebar._init_colors"),
             patch("mux15.sidebar.sessions.kill") as kill,
+            patch.object(sidebar, "_launch_popup") as launch,
         ):
             run(screen)
 
         kill.assert_not_called()
-        self.assertTrue(any(
-            call[0] == "addnstr" and "Add session" in call[3]
-            for call in screen.calls
-        ))
+        launch.assert_called_once_with("add-session")
 
     def test_kill_outside_session_rows_is_ignored(self):
-        screen = FakeScreen([curses.KEY_F11, ord("x"), STOP], size=(8, 60))
+        screen = FakeScreen([ord("x"), STOP], size=(8, 60))
 
         with (
             patch("mux15.discovery.local_snapshot", return_value=source("local")),
@@ -9232,7 +8183,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(9, 30))
 
         with patch("mux15.sidebar._ascii", return_value=False):
-            _draw(screen, [Entry("work", "session", Target("local", "work")), Entry("chat", "session", Target("ssh", "chat", "dev"), host="dev")], 0, "ok", "")
+            _draw(screen, [Entry("work", "session", Target("local", "work")), Entry("chat", "session", Target("ssh", "chat", "dev"), host="dev")], 0, "ok")
 
         text = "\n".join(str(call) for call in screen.calls)
         self.assertIn("● work", text)
@@ -9245,7 +8196,7 @@ class SidebarDrawTest(OperationTestCase):
         screen = FakeScreen(size=(7, 30))
 
         with patch.dict("mux15.sidebar._COLOR", {"active": 123, "local": 45}, clear=True):
-            _draw(screen, entries, 1, "ok", "", current_target=active)
+            _draw(screen, entries, 1, "ok", current_target=active)
 
         rows = {call[3].strip(): call for call in screen.calls if call[0] == "addnstr" and "session" not in call[3]}
         self.assertEqual(rows["● active"][5], 123)
@@ -9262,7 +8213,6 @@ class SidebarDrawTest(OperationTestCase):
                 [Entry("active", "session", active), Entry("selected", "session", selected)],
                 1,
                 "ok",
-                "",
                 current_target=active,
                 pane_active=False,
             )
@@ -9278,7 +8228,7 @@ class SidebarDrawTest(OperationTestCase):
         entries = [Entry(str(i), "session", Target("local", str(i))) for i in range(10)]
         screen = FakeScreen(size=(5, 30))
 
-        _draw(screen, entries, 9, "ok", "", current_target=entries[0].target, pane_active=False)
+        _draw(screen, entries, 9, "ok", current_target=entries[0].target, pane_active=False)
 
         rendered = [call[3] for call in screen.calls if call[0] == "addnstr"]
         self.assertFalse(any(line.strip().endswith("0") for line in rendered))
@@ -9369,12 +8319,12 @@ class SidebarRenderRecoveryTest(OperationTestCase):
 
     def test_transient_render_failure_retries_and_preserves_state(self):
         targets = [Target("local", name) for name in ("work-one", "work-two")]
-        for view in (None, "search", "name"):
+        for view in (None, "name"):
             for operation in ("erase", "refresh"):
                 with self.subTest(view=view, operation=operation):
                     state = SidebarState(
                         favorites=targets.copy(),
-                        add_view=view, filter_text="work" if view == "search" else "",
+                        add_view=view,
                         creation_host="" if view else None,
                         creation_text="renamed" if view == "name" else "",
                         rename_target=targets[1] if view == "name" else None,
@@ -9387,7 +8337,7 @@ class SidebarRenderRecoveryTest(OperationTestCase):
                     def draw_operation():
                         attempts.append((
                             state.selected_target, state.selected_index, state.add_view,
-                            state.filter_text, state.creation_text, state.rename_target,
+                            state.creation_text, state.rename_target,
                         ))
                         if len(attempts) == failure_attempt:
                             raise curses.error("terminal resized during rendering")
@@ -9405,7 +8355,6 @@ class SidebarRenderRecoveryTest(OperationTestCase):
                     self.assertEqual(failed, retried)
                     self.assertEqual(before[0], targets[1] if view is None else targets[0])
                     self.assertEqual(state.add_view, view)
-                    self.assertEqual(state.filter_text, "workz" if view == "search" else "")
                     self.assertEqual(state.creation_text, "renamedz" if view == "name" else "")
                     self.assertEqual(state.rename_target, targets[1] if view == "name" else None)
 
@@ -9469,7 +8418,7 @@ class SidebarBurstInputTest(OperationTestCase):
                 )
                 toggle.assert_called_once_with()
 
-    def test_header_collapse_ignores_other_events_and_add_views(self):
+    def test_header_collapse_ignores_other_events(self):
         cases = [
             ((), (0, 1, 0, 0, curses.BUTTON1_RELEASED), 40),
             ((), (0, 1, 0, 0, curses.BUTTON4_PRESSED), 40),
@@ -9479,7 +8428,6 @@ class SidebarBurstInputTest(OperationTestCase):
             ((), (0, 2, 0, 0, curses.BUTTON1_PRESSED), 40),
             ((), (0, 1, 1, 0, curses.BUTTON1_PRESSED), 40),
             ((), (0, 1, 0, 0, curses.BUTTON1_PRESSED), 6),
-            ((curses.KEY_F11,), (0, 1, 0, 0, curses.BUTTON1_PRESSED), 40),
         ]
         for keys, event, width in cases:
             with self.subTest(keys=keys, event=event, width=width), patch.object(sidebar.cockpit, "toggle_sidebar") as toggle:
@@ -9533,14 +8481,9 @@ class SidebarBurstInputTest(OperationTestCase):
                     else None
                 ),
                 "scroll_offset": bound.arguments["scroll_offset"],
-                "adding": bound.arguments["adding"],
-                "filtering": bound.arguments["name_input"],
                 "compact": bound.arguments["compact"],
             })
-            _, add_col = sidebar._draw_title(
-                args[0], args[0].getmaxyx()[1], bound.arguments["entries"], "",
-                adding=bound.arguments["adding"],
-            )
+            _, add_col = sidebar._draw_title(args[0], args[0].getmaxyx()[1])
             return 2, add_col
 
         with (
@@ -9597,54 +8540,6 @@ class SidebarBurstInputTest(OperationTestCase):
         )
 
         self.assertEqual(draws[-1]["target"], favorites[0])
-
-    def test_rapid_add_existing_navigation_applies_every_key_in_order(self):
-        _, _, draws, _ = self._run(
-            [curses.KEY_F11, curses.KEY_ENTER, curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_F7, STOP],
-            snapshot(local=("one", "two", "three")),
-        )
-
-        self.assertTrue(draws[-1]["adding"])
-        self.assertEqual(draws[-1]["target"], Target("local", "three"))
-
-    def test_rapid_search_entry_preserves_every_character(self):
-        screen = FakeScreen(
-            [curses.KEY_F11, curses.KEY_ENTER, *map(ord, "session"), getattr(curses, "KEY_RESIZE", 410), STOP],
-            size=(12, 40),
-        )
-        entered = []
-        draw_signature = inspect.signature(sidebar._draw)
-        poller = unittest.mock.Mock(launch_id=None,
-            snapshot=snapshot(local=("running",)),
-            current_target=None,
-            bell_target=None,
-            current_agent=None,
-            pane_active=True,
-        )
-        poller.tick.return_value = False
-
-        def draw_spy(*args, **kwargs):
-            bound = draw_signature.bind(*args, **kwargs)
-            bound.apply_defaults()
-            entered.append(bound.arguments["filter_text"])
-            return 2, None
-
-        with (
-            patch.object(sidebar, "AsyncStatusPoller", return_value=poller),
-            patch.object(sidebar, "DiscoveryPoller"),
-            patch.object(sidebar, "load_hosts", return_value=[]),
-            patch.object(config, "load_sessions", return_value=[]),
-            patch.object(sidebar.cockpit, "current_target", return_value=None),
-            patch.object(sidebar, "_init_colors"),
-            patch.object(sidebar, "_mouse_mask"),
-            patch.object(sidebar.curses, "curs_set"),
-            patch.object(sidebar, "_draw", side_effect=draw_spy),
-            patch.object(sidebar, "_bell_targets", return_value=set()),
-        ):
-            sidebar.run(screen)
-
-        self.assertIn("session", entered)
-        self.assertEqual(entered[-1], "session")
 
     def test_mixed_wheel_and_keyboard_input_keeps_order(self):
         first = Target("local", "one")
@@ -9771,7 +8666,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
                 captured = []
 
                 def draw_spy(*args, **kwargs):
-                    captured.append(args[11] if len(args) > 11 else None)
+                    captured.append(args[7] if len(args) > 7 else None)
                     return (2, None)
 
                 screen = FakeScreen([curses.KEY_MOUSE, STOP], size=(8, 30))
@@ -9796,7 +8691,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -9825,7 +8720,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -9855,7 +8750,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE] * len(mouse_events) + [STOP], size=(12, 30))
 
         def draw_spy(*args, **kwargs):
-            captured.append(args[11] if len(args) > 11 else None)
+            captured.append(args[7] if len(args) > 7 else None)
             return (1, None)
 
         with (
@@ -9882,7 +8777,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE, -1, STOP], size=(12, 30))
 
         def draw_spy(*args, **kwargs):
-            captured.append(args[11] if len(args) > 11 else None)
+            captured.append(args[7] if len(args) > 7 else None)
             return (1, None)
 
         with (
@@ -9912,7 +8807,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
         screen = FakeScreen([curses.KEY_MOUSE] * len(mouse_events) + [STOP], size=(12, 30))
 
         def draw_spy(*args, **kwargs):
-            captured.append(args[11] if len(args) > 11 else None)
+            captured.append(args[7] if len(args) > 7 else None)
             return (2, None)
 
         with (
@@ -9936,7 +8831,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -9966,7 +8861,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -9995,7 +8890,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
 
         def draw_spy(*args, **kwargs):
             selected = args[2]
-            scroll_offset = args[11] if len(args) > 11 else None
+            scroll_offset = args[7] if len(args) > 7 else None
             captured.append((selected, scroll_offset))
             return (2, None)
 
@@ -10443,12 +9338,12 @@ class AgentOrderingTest(OperationTestCase):
     def test_ordering_row_renders_in_unicode_and_ascii(self):
         screen = FakeScreen(size=(10, 40))
         agent = Entry("pi", "agent", Target("local", "work"), agent_id="id", status="idle")
-        _draw(screen, [], 0, "", "", agent_entries=[Entry("", "order"), agent], agent_ordering="priority")
+        _draw(screen, [], 0, "", agent_entries=[Entry("", "order"), agent], agent_ordering="priority")
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         self.assertTrue(any("⇅" in line and "Priority" in line and "Session" in line for line in text))
         with patch("mux15.sidebar._ascii", return_value=True):
             screen = FakeScreen(size=(10, 40))
-            _draw(screen, [], 0, "", "", agent_entries=[Entry("", "order"), agent], agent_ordering="session")
+            _draw(screen, [], 0, "", agent_entries=[Entry("", "order"), agent], agent_ordering="session")
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         # Same wording in both modes; only the glyph differs.
         order_line = next(line for line in text if "Priority" in line)
@@ -10456,7 +9351,7 @@ class AgentOrderingTest(OperationTestCase):
 
     def test_empty_agent_view_hides_ordering_row_and_its_footer(self):
         screen = FakeScreen(size=(10, 40))
-        _draw(screen, [], 0, "", "", agent_entries=[Entry("", "order")], focused_region="agents")
+        _draw(screen, [], 0, "", agent_entries=[Entry("", "order")], focused_region="agents")
         text = [item[3] for item in screen.calls if item[0] == "addnstr"]
         self.assertFalse(any("⇅" in line or "Priority" in line for line in text))
         self.assertEqual(row_text(screen, 4), "No active agents")
@@ -11340,7 +10235,6 @@ class PrefixActionTest(OperationTestCase):
                 [],
                 0,
                 "no agents need attention",
-                "",
                 agent_entries=[],
                 focused_region="agents",
                 status_region="agents",
@@ -11566,7 +10460,6 @@ class SidebarDiagnosticsTest(OperationTestCase):
             ("mouse_capability", "mux15.sidebar.curses.has_mouse", curses.error, sidebar._mouse_diagnostics),
             ("terminal_capability", "mux15.sidebar.curses.tigetstr", ValueError, sidebar._mouse_diagnostics),
             ("init_colors", "mux15.sidebar.curses.has_colors", curses.error, sidebar._init_colors),
-            ("validate_session_name", "mux15.sidebar.validate_session_name", SystemExit, lambda: sidebar._valid_session_name("one")),
             ("mouse_motion_mode", "mux15.sidebar.os.write", OSError, sidebar._mouse_mask),
             ("mouse_mask", "mux15.sidebar.curses.mousemask", curses.error, sidebar._mouse_mask),
             ("mouse_cleanup", "mux15.sidebar.os.write", OSError, sidebar._mouse_cleanup),
@@ -11585,7 +10478,7 @@ class SidebarDiagnosticsTest(OperationTestCase):
                 errors = [r for r in self.records()[start:] if r["event"] == "error" and r.get("operation") == operation]
                 self.assertTrue(errors)
                 self.assertTrue(all(r["error_type"] == error_type.__name__ and r["request_id"] == "handler-request" for r in errors))
-                self.assertTrue(all(r["handling"] == ("validation" if operation == "validate_session_name" else "ignore" if operation.startswith("mouse_m") or operation == "mouse_cleanup" else "fallback") for r in errors))
+                self.assertTrue(all(r["handling"] == ("ignore" if operation.startswith("mouse_m") or operation == "mouse_cleanup" else "fallback") for r in errors))
                 if operation == "terminal_capability":
                     self.assertEqual({r["capability"] for r in errors}, {"kmous", "XM"})
         sidebar._numeric_tmux_id("invalid")
@@ -12820,25 +11713,19 @@ class AsciiModeTest(OperationTestCase):
             Entry("pi", "agent", local, pane_target=pane, agent_id=status, status=status)
             for status in ("working", "input-required", "completed", "failed", "submitted", "idle", None)
         ] * 3
-        snapshot_down = SessionSnapshot(SourceSnapshot(True, (), frozenset()), {
-            "down": SourceSnapshot(False, (), frozenset(), "timed out"),
-        })
         screens = [
-            lambda s: _draw(s, sessions, 1, "", "", bell_targets={remote}, agent_entries=agents,
+            lambda s: _draw(s, sessions, 1, "", bell_targets={remote}, agent_entries=agents,
                             agent_alerts={(pane, "completed")}, spinner_frame=sidebar.ASCII_SPINNER[0], scroll_offset=2),
-            lambda s: _draw(s, sessions, 1, "kill failed", "", agent_entries=agents, focused_region="agents",
+            lambda s: _draw(s, sessions, 1, "kill failed", agent_entries=agents, focused_region="agents",
                             status_region="agents", agent_selected=3, agent_scroll_offset=2),
-            lambda s: _draw(s, sessions, 0, "", "", agent_entries=agents, move_source_entry=0, move_target_entry=1),
-            lambda s: _draw(s, _entries(snapshot(), []), 0, "", "", agent_entries=[Entry("", "order")]),
-            lambda s: _draw(s, sidebar._add_entries("location", "", snapshot_down, []), 1, "", "", adding=True),
-            lambda s: _draw(s, sidebar._add_entries("search", "new", snapshot_down, [], host=""), 0, "", "new",
-                            name_input=True, adding=True, creation_host=""),
+            lambda s: _draw(s, sessions, 0, "", agent_entries=agents, move_source_entry=0, move_target_entry=1),
+            lambda s: _draw(s, _entries(snapshot(), []), 0, "", agent_entries=[Entry("", "order")]),
             lambda s: sidebar._draw_name(s, SidebarState(add_view="name", creation_host="gpu", creation_text="x", status="taken")),
-            lambda s: _draw(s, sessions, 1, "", "", agent_entries=agents, compact=True, bell_targets={remote},
+            lambda s: _draw(s, sessions, 1, "", agent_entries=agents, compact=True, bell_targets={remote},
                             agent_alerts={(pane, "completed")}, spinner_frame=sidebar.ASCII_SPINNER[0]),
         ]
         for index, draw in enumerate(screens):
-            screen = FakeScreen(size=(24, 40) if index != 7 else (24, 5))
+            screen = FakeScreen(size=(24, 40) if index != 5 else (24, 5))
             with self.subTest(screen=index), patch("mux15.sidebar._ascii", return_value=True):
                 draw(screen)
                 text = "".join(call[3] for call in screen.calls if call[0] == "addnstr")

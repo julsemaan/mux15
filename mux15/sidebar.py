@@ -30,8 +30,8 @@ from .config import (
     load_status_timeout,
     load_timing,
 )
-from .names import PaneTarget, Target, validate_host, validate_session_name
-from .workspace import RETRYING_STATUSES, AgentActivity, visible_agents
+from .names import PaneTarget, Target, validate_session_name
+from .workspace import NAME_RULE, RETRYING_STATUSES, AgentActivity, name_conflicts, visible_agents
 from .runtime import _focused_agent_id as _focused_agent_id
 
 
@@ -41,10 +41,6 @@ DEFAULT_AGENT_PANEL_PERCENTAGE = 40
 _ORDER_WORDS = {"priority": "Priority", "session": "Session"}
 _ORDER_GAP = "  "
 _COLLAPSE = {False: "«", True: "<<"}  # keyed by ASCII mode
-NAME_RULE = "Letters, numbers, _ -"  # names.SESSION_NAME_RE
-HOST_RULE = "SSH alias or user@host: letters, numbers, _ . - @"  # names.validate_host
-# Add views that read typed text and show the cursor.
-_TEXT_VIEWS = ("search", "name", "host")
 _MORE = {"up": {False: "↑ more", True: "^ more"}, "down": {False: "↓ more", True: "v more"}}  # keyed by ASCII mode
 _SEPARATOR = {False: " · ", True: " - "}  # keyed by ASCII mode
 MOVE_SCROLL_INTERVAL = 0.2
@@ -58,7 +54,6 @@ _ATTENTION_STATES = tui.ATTENTION_STATES
 UNICODE_STATUS_ICONS = tui.UNICODE_STATUS_ICONS
 ASCII_STATUS_ICONS = tui.ASCII_STATUS_ICONS
 _PREFIX_ACTION_KEYS = {
-    "add": curses.KEY_F11,
     "remove": curses.KEY_F8,
     "kill": curses.KEY_F9,
     "alert": curses.KEY_F10,
@@ -84,8 +79,7 @@ class InputEvent:
 
 @dataclass
 class SidebarState:
-    filter_text: str = ""
-    add_view: Literal["location", "search", "name", "host"] | None = None
+    add_view: Literal["name"] | None = None  # Rename screen
     creation_host: str | None = None
     creation_text: str = ""
     rename_target: Target | None = None
@@ -126,7 +120,7 @@ class SidebarState:
 @dataclass(frozen=True)
 class Entry:
     label: str
-    kind: str  # section | session | agent | order | create | location | add_host | host_unavailable | unavailable
+    kind: str  # section | session | agent | order | hint | empty | unavailable
     target: Target | None = None
     host: str | None = None
     unavailable_favorite: bool = False
@@ -749,145 +743,6 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
     ]
 
 
-def _addable(source: SourceSnapshot | None) -> bool:
-    # Sessions on a host without mux15 are added now and created after installing mux15.
-    return source is not None and (source.available or source.status == sessions.MUX15_MISSING)
-
-
-def _available_locations(snapshot: SessionSnapshot) -> list[tuple[str, str]]:
-    locations = [("localhost", "")] if snapshot.local.available else []
-    locations.extend((host, host) for host, source in snapshot.remotes.items() if _addable(source))
-    return locations
-
-
-def _valid_session_name(name: str) -> bool:
-    try:
-        validate_session_name(name)
-    except SystemExit as error:
-        diagnostics.error(error, handling="validation", operation="validate_session_name")
-        return False
-    return True
-
-
-def _name_conflicts(
-    name: str,
-    host: str,
-    existing_sessions: tuple[Target, ...],
-    ignore: Target | None = None,
-) -> bool:
-    kind = "local" if host == "" else "ssh"
-    return any(
-        target != ignore
-        and target.kind == kind
-        and target.host == (None if kind == "local" else host)
-        and target.session == name
-        for target in existing_sessions
-    )
-
-
-def _search_entries(
-    host: str,
-    filter_text: str,
-    snapshot: SessionSnapshot,
-    favorites: list[Target],
-) -> list[Entry]:
-    source = snapshot.local if host == "" else snapshot.remotes.get(host)
-    if source is None:
-        return [Entry("connecting…", "unavailable", host=host)]
-    if not _addable(source):
-        label = source.status or (f"reconnecting…: {_unavailable_reason(source)}" if source.error else "reconnecting…")
-        return [Entry(label, "unavailable", host=host)]
-    needle = filter_text.lower()
-    matches = [
-        target for target in source.sessions
-        if needle in target.session.lower()
-    ]
-    matches.sort(key=lambda target: target.session != filter_text)
-    entries: list[Entry] = []
-    if (
-        filter_text
-        and _valid_session_name(filter_text)
-        and not _name_conflicts(filter_text, host, snapshot.sessions)
-    ):
-        entries.append(Entry(filter_text, "create", host=host))
-    entries.extend(Entry(target.session, "session", target, target.host) for target in matches)
-    if filter_text and not _valid_session_name(filter_text):
-        # Say why typing did not offer a create row.
-        return entries + [Entry(NAME_RULE, "hint", host=host)]
-    if not entries:
-        return [
-            Entry("No sessions", "empty", host=host),
-            Entry("Type a session name to create", "hint", host=host),
-        ]
-    return entries
-
-
-_ERROR_REASONS = (
-    ("permission denied", "auth failed"),
-    ("could not resolve", "unknown host"),
-    ("connection refused", "refused"),
-    ("no route to host", "unreachable"),
-    ("timed out", "timed out"),
-    ("host key verification failed", "host key changed"),
-    ("tmux: command not found", "tmux missing"),
-    ("tmux: not found", "tmux missing"),
-)
-
-
-def _unavailable_reason(source: SourceSnapshot | None) -> str:
-    """A few words on why a host is unavailable; discovery errors are raw ssh/tmux stderr."""
-    if source is None:
-        return "connecting…"
-    if source.status:
-        return source.status
-    error = (source.error or "").strip()
-    lowered = error.lower()
-    reason = next((short for needle, short in _ERROR_REASONS if needle in lowered), None)
-    return reason or (error.splitlines()[-1] if error else "unavailable")
-
-
-def _add_entries(
-    view: Literal["location", "search"],
-    filter_text: str,
-    snapshot: SessionSnapshot,
-    favorites: list[Target],
-    host: str | None = None,
-) -> list[Entry]:
-    if view == "search":
-        return _search_entries(host or "", filter_text, snapshot, favorites)
-    entries = [Entry("Select a location", "section")]
-    entries.extend(Entry(label, "location", host=entry_host) for label, entry_host in _available_locations(snapshot))
-    if not snapshot.local.available:
-        entries.append(Entry(f"localhost: {_unavailable_reason(snapshot.local)}", "unavailable", host=""))
-    for remote_host, source in snapshot.remotes.items():
-        if not _addable(source):
-            # Selectable so a broken or mistyped host can be inspected and removed.
-            entries.append(Entry(f"{remote_host}: {_unavailable_reason(source)}", "host_unavailable", host=remote_host))
-    if not any(entry.kind == "location" for entry in entries):
-        entries.append(Entry("No available locations", "hint"))
-    entries.append(Entry("add host", "add_host"))
-    return entries
-
-
-def _open_add(state: SidebarState, snapshot: SessionSnapshot) -> None:
-    _reset_add(state)
-    state.focused_region = "sessions"
-    state.selected_index = 0
-    state.selected_target = None
-    state.add_view = "location"
-
-
-def _select_location(state: SidebarState, host: str) -> None:
-    _clear_status(state)
-    state.creation_host = host
-    state.creation_text = ""
-    state.rename_target = None
-    state.add_view = "search"
-    state.filter_text = ""
-    state.selected_index = 0
-    state.selected_target = None
-
-
 def _start_rename(state: SidebarState, target: Target) -> None:
     _clear_status(state)
     state.add_view = "name"
@@ -896,31 +751,10 @@ def _start_rename(state: SidebarState, target: Target) -> None:
     state.rename_target = target
 
 
-def _start_add_host(state: SidebarState) -> None:
-    _clear_status(state)
-    state.add_view = "host"
-    state.creation_host = None
-    state.creation_text = ""
-
-
-def _add_back(state: SidebarState) -> None:
-    _clear_status(state)
-    state.add_button_selected = False
-    if state.rename_target is None and state.add_view in ("search", "host"):
-        state.add_view = "location"
-        state.filter_text = ""
-        state.creation_host = None
-        state.creation_text = ""
-        state.focused_region = "sessions"
-        return
-    _reset_add(state)
-
-
 def _reset_add(state: SidebarState) -> None:
     _clear_status(state)
     state.add_view = None
     state.add_button_selected = False
-    state.filter_text = ""
     state.creation_host = None
     state.creation_text = ""
     state.rename_target = None
@@ -1024,7 +858,7 @@ def _update_agent_alerts(
     return changed
 
 
-_SELECTABLE_KINDS = ("session", "location", "create", "add_host", "host_unavailable")
+_SELECTABLE_KINDS = ("session",)
 
 
 def _selectable(entries: list[Entry]) -> list[int]:
@@ -1277,10 +1111,7 @@ def _apply_effect(
             state.favorites[:] = result.favorites
             if state.selected_target is None and effect.target in state.favorites:
                 state.selected_target = effect.target
-        if effect.kind == "create" and isinstance(effect.target, Target):
-            state.creation_host = "" if effect.target.kind == "local" else effect.target.host
-            state.creation_text = effect.target.session
-        elif effect.kind == "rename" and isinstance(effect.target, Target):
+        if effect.kind == "rename" and isinstance(effect.target, Target):
             state.rename_target = effect.target
             state.creation_host = "" if effect.target.kind == "local" else effect.target.host
             state.creation_text = effect.message
@@ -1294,7 +1125,6 @@ def _apply_effect(
         return False
     if effect.kind in ("switch", "add_switch") and isinstance(effect.target, Target):
         if not result.stale_navigation and not effect.automatic:
-            state.filter_text = ""
             state.selected_target = effect.target
         if effect.kind == "add_switch":
             if effect.target not in state.favorites:
@@ -2033,44 +1863,12 @@ class AsyncStatusPoller(runtime.StatusPoller):
         return self._synchronize_pending or self._refresh_pending or self._refresh_target is not None
 
 
-def _search_key(
-    state: SidebarState,
-    key: int,
-    snapshot: SessionSnapshot,
-) -> bool:
-    if key in (curses.KEY_BACKSPACE, 8, 127):
-        state.filter_text = state.filter_text[:-1]
-    elif 32 <= key <= 126:
-        if len(state.filter_text) < 64:
-            state.filter_text += chr(key)
-    else:
-        return False
-    state.selected_target = None
-    state.selected_index = 0
-    state.selected_tracked = False
-    state.add_button_selected = False
-    _clear_status(state)
-    text = state.filter_text
-    if text and not _valid_session_name(text):
-        state.status = "Session names must match [A-Za-z0-9_-]{1,64}"
-    return True
-
-
 def _edit_text(state: SidebarState, key: int) -> None:
-    """Shared editing for the rename and add-host fields."""
+    """Editing for the rename field."""
     if key in (curses.KEY_BACKSPACE, 8, 127):
         state.creation_text = state.creation_text[:-1]
     elif 32 <= key <= 126 and len(state.creation_text) < 64:
         state.creation_text += chr(key)
-
-
-def _host_key(state: SidebarState, key: int) -> str | None:
-    """Edit the add-host field; Enter returns the validated host."""
-    if key in (10, 13, curses.KEY_ENTER):
-        return validate_host(state.creation_text)
-    _edit_text(state, key)
-    _clear_status(state)
-    return None
 
 
 def _rename_key(
@@ -2085,7 +1883,7 @@ def _rename_key(
         return None
     if key in (10, 13, curses.KEY_ENTER):
         name = validate_session_name(state.creation_text)
-        if _name_conflicts(
+        if name_conflicts(
             name, state.creation_host or "", existing_sessions, state.rename_target
         ):
             raise SystemExit("Session already exists on this host")
@@ -2095,7 +1893,7 @@ def _rename_key(
         return Effect("rename", target=state.rename_target, message=name)
     _edit_text(state, key)
     _clear_status(state)
-    if _name_conflicts(
+    if name_conflicts(
         state.creation_text, state.creation_host or "", existing_sessions, state.rename_target
     ):
         state.status = "Session already exists on this host"
@@ -2107,11 +1905,10 @@ def _agent_layout(
     footer_height: int,
     agent_entries: list[Entry],
     agent_percentage: int,
-    name_input: bool,
     session_entries: list[Entry],
 ) -> tuple[int, int, int, int]:
     footer_top = height - footer_height
-    session_top = 3 if name_input else 2
+    session_top = 2
     minimum_agent_rows = 5 if any(entry.kind == "agent" for entry in agent_entries) else 3
     available = footer_top - session_top - 1
     wanted = max(minimum_agent_rows, round(available * agent_percentage / 100))
@@ -2132,11 +1929,10 @@ def _agent_prompt_row(
     footer_height: int,
     agent_entries: list[Entry],
     agent_percentage: int,
-    name_input: bool,
     session_entries: list[Entry],
 ) -> int:
     h, _ = stdscr.getmaxyx()
-    _, _, _, separator = _agent_layout(h, footer_height, agent_entries, agent_percentage, name_input, session_entries)
+    _, _, _, separator = _agent_layout(h, footer_height, agent_entries, agent_percentage, session_entries)
     return max(0, min(h - 1, separator + 2))
 
 
@@ -2148,13 +1944,12 @@ def _refresh_screen(stdscr: curses.window) -> None:
 def _read_key(
     stdscr: curses.window,
     prompt: str,
-    name_input: bool = False,
     row: int | None = None,
     input_callback: Callable[[int], object] | None = None,
     input_reader: Callable[[], object] | None = None,
 ) -> int:
     h, w = stdscr.getmaxyx()
-    row = row if row is not None else (2 if name_input else 1)
+    row = row if row is not None else 1
     row = max(0, min(h - 1, row))
     width = max(1, w)
     attr = (_color("danger") or 0) | curses.A_BOLD
@@ -2448,32 +2243,18 @@ def _find_bounds(width: int, add_col: int | None) -> tuple[int, int] | None:
 def _draw_title(
     stdscr: curses.window,
     w: int,
-    entries: list[Entry],
-    filter_text: str,
     dimmed: bool = False,
-    adding: bool = False,
     add_button_selected: bool = False,
-    creation_host: str | None = None,
 ) -> tuple[int, int | None]:
     width = max(1, w)
-    brand = " mux15"
-    if adding:
-        section = "Add session"
-        if creation_host is not None:
-            section += f"{_SEPARATOR[_ascii()]}{'localhost' if creation_host == '' else creation_host}"
-        left = f"{brand} / {section}"
-    else:
-        left = f" {_COLLAPSE[_ascii()]}{brand}"
+    left = f" {_COLLAPSE[_ascii()]} mux15"
     attr = _color("title") or (curses.A_BOLD | curses.A_REVERSE)
-    if not adding:
-        label = f"{_icons()['selected'] if add_button_selected else _icons()['create']} add"
-        # Plain slicing keeps the collapse control visible when the brand no longer fits.
-        add_col = _draw_title_actions(
-            stdscr, width, left, attr, dimmed, label, add_button_selected, find=True,
-            clip=lambda text, room: text[:room],
-        )
-    else:
-        add_col = _draw_back_title(stdscr, width, left, attr, dimmed, add_button_selected)
+    label = f"{_icons()['selected'] if add_button_selected else _icons()['create']} add"
+    # Plain slicing keeps the collapse control visible when the brand no longer fits.
+    add_col = _draw_title_actions(
+        stdscr, width, left, attr, dimmed, label, add_button_selected, find=True,
+        clip=lambda text, room: text[:room],
+    )
     stdscr.redrawln(0, 1)
     return (min(width - 1, len(left)), add_col)
 
@@ -2493,10 +2274,6 @@ def _draw_text_field(
     elif placeholder and room:
         stdscr.addnstr(row, column, _truncate_cells(placeholder, room), room, _fade(label_attr) if dimmed else label_attr)
     return row, min(w - 1, column + _cell_width(visible))
-
-
-def _draw_name_input(stdscr: curses.window, w: int, filter_text: str, dimmed: bool) -> tuple[int, int]:
-    return _draw_text_field(stdscr, 1, w, filter_text, dimmed, placeholder="search or new name")
 
 
 def _truncate(text: str, width: int) -> str:
@@ -2529,14 +2306,6 @@ def _entry_lines(
         if len(entry.label) + 1 >= width:
             return [_truncate(entry.label + " ", width)]
         return [entry.label + " " + rule * (width - len(entry.label) - 1)]
-    if entry.kind in ("create", "add_host"):
-        return [_truncate_cells(f"{pointer} {icon['create']} {entry.label}", width)]
-    if entry.kind == "host_unavailable":
-        label = entry.label.replace("…", "...") if _ascii() else entry.label
-        return [_truncate_cells(f"{pointer} {icon['unavailable']} {label}", width)]
-    if entry.kind == "location":
-        location_icon = icon["local"] if entry.host == "" else icon["remote"]
-        return [_truncate_cells(f"{pointer} {location_icon} {entry.label}", width)]
     if entry.kind == "order":
         pointer = icon["selected"] if selected else (" " if _ascii() else "⇅")
         return [_truncate_cells(f"{pointer}{_ORDER_GAP}{_ORDER_WORDS['priority']}{_ORDER_GAP}{_ORDER_WORDS['session']}", width), ""]
@@ -2588,19 +2357,15 @@ def _entry_attr(entry: Entry, active: bool, dimmed: bool = False, *, move_source
         attr = _color("section") or curses.A_BOLD
     elif entry.kind == "section":
         attr = _color("section") or curses.A_BOLD
-    elif entry.kind in ("create", "add_host"):
-        attr = (_color("create") or 0) | curses.A_BOLD
     elif entry.unavailable_favorite:
         attr = _color("unavailable") or curses.A_DIM
     elif entry.kind == "session":
         attr = _color("local")
-    elif entry.kind == "location":
-        attr = _color("local" if entry.host == "" else "remote") or curses.A_BOLD
     elif entry.kind == "agent":
         attr = 0
     elif entry.kind in ("hint", "empty"):
         attr = _color("hints") or curses.A_DIM
-    elif entry.kind in ("unavailable", "host_unavailable"):
+    elif entry.kind == "unavailable":
         attr = _color("unavailable") or curses.A_DIM
     else:
         attr = 0
@@ -2752,20 +2517,11 @@ def _draw_entries(
         stdscr.addnstr(h - 2, 0, _MORE["down"][_ascii()], w - 1, _fade(attr) if dimmed else attr)
 
 
-def _footer_hints(
-    entry: Entry | None, name_input: bool, adding: bool, keys: dict[str, str], *, moving: bool,
-) -> list[tuple[str, str]]:
+def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) -> list[tuple[str, str]]:
     """Key hints for the focused row; `entry` is None when nothing actionable is selected."""
     enter = "Enter" if _ascii() else "↵"
     if moving:
         return [("click", "place"), ("Esc", "cancel")]
-    if name_input:
-        return [(enter, "open/create"), ("Esc", "back")]
-    if adding:
-        hints = [(enter, "select"), ("Esc", "back")]
-        if entry is not None and entry.kind in ("location", "host_unavailable") and entry.host:
-            hints.insert(1, (keys["remove"], "remove host"))
-        return hints
     resize = (f"{keys['resize_inc']}/{keys['resize_dec']}", "resize")
     if entry is None or entry.kind not in ("session", "agent", "order"):
         return [(enter, "add")]
@@ -2808,26 +2564,22 @@ def _draw_footer(stdscr: curses.window, h: int, w: int, hints: list[tuple[str, s
 
 
 def _draw_name(stdscr: curses.window, state: SidebarState, dimmed: bool = False) -> int | None:
-    """Draw the single-field input screen used by rename and add host."""
+    """Draw the rename screen."""
     stdscr.erase()
     h, w = stdscr.getmaxyx()
     width = max(1, w)
     attr = _color("title") or (curses.A_BOLD | curses.A_REVERSE)
     ascii_mode = _ascii()
-    if state.add_view == "host":
-        title, label, placeholder, rule, action = " mux15 / Add host", "Host", "user@host or alias", HOST_RULE, "add"
-    else:
-        # Same layout as add-search: the host lives in the title and the field sits on row 1.
-        host = "localhost" if state.creation_host == "" else (state.creation_host or "")
-        title = f" mux15 / Rename{_SEPARATOR[ascii_mode]}{host}" if host else " mux15 / Rename"
-        label, placeholder, rule, action = "Name", "session-name", NAME_RULE, "rename"
+    # The host lives in the title and the field sits on row 1.
+    host = "localhost" if state.creation_host == "" else (state.creation_host or "")
+    title = f" mux15 / Rename{_SEPARATOR[ascii_mode]}{host}" if host else " mux15 / Rename"
     back_col = _draw_back_title(stdscr, width, title, attr, dimmed)
-    cursor = _draw_text_field(stdscr, 1, width, state.creation_text, dimmed, placeholder=placeholder, label=label)
+    cursor = _draw_text_field(stdscr, 1, width, state.creation_text, dimmed, placeholder="session-name")
     if h > 3:
-        message = f" {_icons()['unavailable']} {state.status}" if state.status else f" {rule}"
+        message = f" {_icons()['unavailable']} {state.status}" if state.status else f" {NAME_RULE}"
         message_attr = (_color("danger") or curses.A_BOLD) if state.status else (_color("hints") or curses.A_DIM)
         stdscr.addnstr(2, 0, _truncate_cells(message, width), width, _fade(message_attr) if dimmed else message_attr)
-    _draw_footer(stdscr, h, width, [("Enter" if ascii_mode else "↵", action), ("Esc", "back")], dimmed)
+    _draw_footer(stdscr, h, width, [("Enter" if ascii_mode else "↵", "rename"), ("Esc", "back")], dimmed)
     stdscr.move(*cursor)
     _refresh_screen(stdscr)
     return back_col
@@ -2951,13 +2703,9 @@ def _draw(
     entries: list[Entry],
     selected: int,
     status: str,
-    filter_text: str,
-    name_input: bool = False,
     bell_targets: set[Target] | None = None,
     current_target: Target | None = None,
     dimmed: bool = False,
-    creation_host: str | None = None,
-    adding: bool = False,
     scroll_offset: int | None = None,
     agent_entries: list[Entry] | None = None,
     agent_selected: int = 0,
@@ -2987,13 +2735,8 @@ def _draw(
             dimmed, focused_region, pane_active,
         )
     h, w = stdscr.getmaxyx()
-    cursor, add_col = _draw_title(
-        stdscr, w, entries, filter_text, dimmed, adding,
-        add_button_selected and pane_active, creation_host,
-    )
-    if name_input:
-        cursor = _draw_name_input(stdscr, w, filter_text, dimmed)
-    message_row = 2 if name_input else 1
+    _, add_col = _draw_title(stdscr, w, dimmed, add_button_selected and pane_active)
+    message_row = 1
     message_attr = _color("hints") or curses.A_DIM
     status = status.replace("\r", " ").replace("\n", " ")
     if status_region == "agents" and status:
@@ -3015,7 +2758,7 @@ def _draw(
     footer_height = _draw_footer(
         stdscr, h, w,
         _footer_hints(
-            focused_entry, name_input, adding, sidebar_keys or DEFAULT_SIDEBAR_KEYBINDINGS,
+            focused_entry, sidebar_keys or DEFAULT_SIDEBAR_KEYBINDINGS,
             moving=move_source_entry is not None,
         ),
         dimmed,
@@ -3023,18 +2766,16 @@ def _draw(
     if agent_entries is None:
         _draw_entries(
             stdscr, entries, selected, h - footer_height + 1, w, bell_targets or set(), current_target,
-            dimmed, 3 if name_input else 2, scroll_offset,
+            dimmed, 2, scroll_offset,
             move_source_entry=move_source_entry, move_target_entry=move_target_entry,
             selection_pointer_visible=not add_button_selected,
             pane_active=pane_active,
         )
-        if name_input:
-            stdscr.move(*cursor)
         _refresh_screen(stdscr)
         return footer_height, add_col
     agents = agent_entries
     footer_top, session_top, minimum_agent_rows, separator = _agent_layout(
-        h, footer_height, agents, agent_percentage, name_input, entries
+        h, footer_height, agents, agent_percentage, entries
     )
     if _list_too_short(footer_top, session_top, minimum_agent_rows):
         stdscr.addnstr(session_top, 0, " Terminal too short; resize window", max(0, w - 1), _color("hints") or curses.A_DIM)
@@ -3069,8 +2810,6 @@ def _draw(
             stdscr, _EMPTY_AGENTS, 0, footer_top + 1, w, set(), None,
             dimmed or focused_region != "agents", top=separator + 1,
         )
-    if name_input:
-        stdscr.move(*cursor)
     _refresh_screen(stdscr)
     return footer_height, add_col
 
@@ -3198,7 +2937,6 @@ def run(stdscr: curses.window) -> None:
             "session_statuses": dict(Counter(entry.status or "available" for entry in entries if entry.kind == "session")),
             "agent_statuses": dict(Counter(entry.status or "unknown" for entry in agent_entries if entry.kind == "agent")),
             "status_present": bool(state.status),
-            "filter_length": len(state.filter_text),
             "session_scroll_offset": state.scroll_offset,
             "agent_scroll_offset": state.agent_scroll_offset,
             "viewport": {
@@ -3294,10 +3032,8 @@ def run(stdscr: curses.window) -> None:
         if key in (curses.KEY_UP, curses.KEY_DOWN, ord(sidebar_keys["navigate_up"]), ord(sidebar_keys["navigate_down"])):
             return True
         if key in (curses.KEY_BACKSPACE, 8, 127):
-            return state.add_view in _TEXT_VIEWS
-        return isinstance(key, int) and 32 <= key <= 126 and (
-            state.add_view in _TEXT_VIEWS
-        )
+            return state.add_view == "name"
+        return isinstance(key, int) and 32 <= key <= 126 and state.add_view == "name"
 
     def trace_processed(
         event: InputEvent,
@@ -3478,11 +3214,10 @@ def run(stdscr: curses.window) -> None:
         _set_status(state, message, status_timeout, region)
 
     def sync_cursor() -> None:
-        curses.curs_set(1 if state.add_view in _TEXT_VIEWS else 0)
+        curses.curs_set(1 if state.add_view == "name" else 0)
 
     def read_prompt(
         prompt: str,
-        name_input: bool = False,
         row: int | None = None,
     ) -> InputEvent:
         prompt_event: InputEvent | None = None
@@ -3492,10 +3227,7 @@ def run(stdscr: curses.window) -> None:
             prompt_event = read_input(-1)
             return prompt_event if prompt_event is not None else -1
 
-        if row is None:
-            _read_key(stdscr, prompt, name_input, input_reader=read_prompt_event)
-        else:
-            _read_key(stdscr, prompt, name_input, row, input_reader=read_prompt_event)
+        _read_key(stdscr, prompt, row, input_reader=read_prompt_event)
         if prompt_event is None:
             return InputEvent(-1)
         if prompt_event.key_code == curses.KEY_MOUSE:
@@ -3568,14 +3300,7 @@ def run(stdscr: curses.window) -> None:
         mark_layout_dirty()
         known_agents = {(agent.pane_target, agent.agent_id) for agent in poller.snapshot.agents}
         state.hidden_agents.intersection_update(known_agents)
-        entries = (
-            _add_entries(
-                state.add_view, state.filter_text, poller.snapshot, state.favorites,
-                state.creation_host,
-            )
-            if state.add_view in ("location", "search")
-            else _entries(poller.snapshot, state.favorites)
-        )
+        entries = _entries(poller.snapshot, state.favorites)
         agent_entries = [Entry("", "order")] + _agent_entries(
             poller.snapshot,
             state.favorites,
@@ -3606,12 +3331,6 @@ def run(stdscr: curses.window) -> None:
         return current_target, agent_id, pane
 
     def prefix_action(action: str, current_target: Target | None) -> Effect | None:
-        if action == "add":
-            _open_add(state, poller.snapshot)
-            state.focused_region = "sessions"
-            sync_cursor()
-            rebuild()
-            return None
         if state.add_view is not None:
             _reset_add(state)
             sync_cursor()
@@ -3638,7 +3357,7 @@ def run(stdscr: curses.window) -> None:
             if actions.busy:
                 show_status("another action is still running")
                 return None
-            if read_prompt(f"kill {current_target.format()}? y/N", state.add_view == "search").key_code != ord("y"):
+            if read_prompt(f"kill {current_target.format()}? y/N").key_code != ord("y"):
                 return None
             return _transition(state, "kill", current_target)
         if action in ("previous_session", "next_session"):
@@ -3794,7 +3513,16 @@ def run(stdscr: curses.window) -> None:
     publisher = runtime.WorkspacePublisher()
     published_workspace: workspace.Workspace | None = None
     published_state: tuple[object, ...] | None = None
-    finder_process: subprocess.Popen | None = None
+    popup_process: subprocess.Popen | None = None
+
+    def open_popup(command: str, name: str) -> None:
+        """Start a popup launcher unless one is already showing."""
+        nonlocal popup_process
+        if popup_process is None:
+            try:
+                popup_process = _launch_popup(command)
+            except OSError as error:
+                show_status(f"Could not open {name}: {error}")
 
     def publish_workspace(current_target: Target | None, current_agent: str | None) -> None:
         nonlocal published_workspace, published_state
@@ -3849,15 +3577,15 @@ def run(stdscr: curses.window) -> None:
         if state.agent_scroll_offset is not None and not compact:
             footer_top, _, _, separator = _agent_layout(
                 stdscr.getmaxyx()[0], footer_height, agent_entries,
-                state.agent_percentage, state.add_view == "search", entries,
+                state.agent_percentage, entries,
             )
             state.agent_scroll_offset = min(
                 state.agent_scroll_offset,
                 _max_scroll_offset(agent_entries, footer_top - separator + 1),
             )
         render_state = (
-            tuple(entries), state.selected_index, state.status, state.status_region, state.filter_text,
-            state.add_view == "search", state.add_view, state.creation_host, state.creation_text,
+            tuple(entries), state.selected_index, state.status, state.status_region,
+            state.add_view, state.creation_host, state.creation_text,
             frozenset(bell_targets), display_target, poller.pane_active, stdscr.getmaxyx(),
             state.scroll_offset, state.agent_scroll_offset, tuple(agent_entries),
             state.agent_selected_index, state.focused_region, state.agent_percentage, active_agent_id, active_agent_pane,
@@ -3877,17 +3605,16 @@ def run(stdscr: curses.window) -> None:
             debug.emit("sidebar_render", **render_trace, outcome="cache_miss")
             try:
                 with diagnostics.operation("sidebar_draw", **render_trace):
-                    if state.add_view in ("name", "host"):
+                    if state.add_view == "name":
                         add_col = _draw_name(stdscr, state, False)
                         footer_height = 1
                     else:
                         move_src_entry = _tracked_session_index(entries, state.move_source)
                         move_tgt_entry = _tracked_session_index(entries, state.move_target)
                         footer_height, add_col = _draw(
-                            stdscr, entries, state.selected_index, state.status, state.filter_text,
-                            state.add_view == "search", bell_targets, display_target, False,
-                            state.creation_host, state.add_view is not None, state.scroll_offset,
-                            agent_entries if state.add_view is None else None, state.agent_selected_index, state.focused_region, state.agent_percentage,
+                            stdscr, entries, state.selected_index, state.status,
+                            bell_targets, display_target, False, state.scroll_offset,
+                            agent_entries, state.agent_selected_index, state.focused_region, state.agent_percentage,
                             active_agent_id, agent_alerts=state.agent_alerts,
                             spinner_frame=spinner_frame, agent_ordering=state.agent_ordering,
                             add_button_selected=state.add_button_selected,
@@ -3920,8 +3647,8 @@ def run(stdscr: curses.window) -> None:
     try:
         publish_workspace(poller.current_target, poller.current_agent)
         while True:
-            if finder_process is not None and finder_process.poll() is not None:
-                finder_process = None
+            if popup_process is not None and popup_process.poll() is not None:
+                popup_process = None
             if last_event is not None:
                 safe_event = event_burst_safe(last_event)
                 if safe_event:
@@ -3952,11 +3679,11 @@ def run(stdscr: curses.window) -> None:
                             not event_is_wheel(event)
                             or layout_dirty_kind != "scroll"
                             or not rendered
-                            or rendered[12] != stdscr.getmaxyx()
+                            or rendered[10] != stdscr.getmaxyx()
                         ) and (
                             layout_dirty
                             or not rendered
-                            or rendered[12] != stdscr.getmaxyx()
+                            or rendered[10] != stdscr.getmaxyx()
                         ):
                             render_sidebar(now, poller.current_target)
                     else:
@@ -4029,8 +3756,7 @@ def run(stdscr: curses.window) -> None:
             ):
                 h = stdscr.getmaxyx()[0]
                 footer_top, session_top, _, separator = _agent_layout(
-                    h, footer_height, agent_entries, state.agent_percentage,
-                    state.add_view == "search", entries,
+                    h, footer_height, agent_entries, state.agent_percentage, entries,
                 )
                 if state.add_view is not None:
                     separator = footer_top
@@ -4182,15 +3908,13 @@ def run(stdscr: curses.window) -> None:
                 mark_input(True, "focus_region")
                 continue
             if compact and key in (
-                curses.KEY_F11, curses.KEY_F8, curses.KEY_F9,
+                curses.KEY_F8, curses.KEY_F9,
                 *(ord(sidebar_keys[action]) for action in ("rename", "remove", "kill", "move_up", "move_down", "resize_inc", "resize_dec")),
             ):
                 expand_controls()
             if compact and key == curses.KEY_MOUSE:
                 compact_mouse(event)
                 continue
-            if compact and state.add_button_selected and key in (10, 13, curses.KEY_ENTER):
-                expand_controls()
             if key in _PREFIX_ACTIONS:
                 effect = prefix_action(_PREFIX_ACTIONS[key], current_target)
                 if effect:
@@ -4199,13 +3923,13 @@ def run(stdscr: curses.window) -> None:
                 else:
                     mark_input(True, "prefix_action")
                 continue
-            if state.add_view in ("name", "host"):
+            if state.add_view == "name":
                 if key in (curses.KEY_F6, curses.KEY_F7):
                     state.focused_region = "sessions" if key == curses.KEY_F6 else "agents"
                     _reset_selection(state, entries, state.focused_region)
                     mark_input(True, "focus_region")
                 elif key in (27, 3):
-                    _add_back(state)
+                    _reset_add(state)
                     curses.curs_set(0)
                     rebuild()
                     mark_input(True, "escape")
@@ -4287,7 +4011,7 @@ def run(stdscr: curses.window) -> None:
                         )
                         if valid_back:
                             trace_mouse_map(input_id, "name", row, mouse_col, None, None)
-                            _add_back(state)
+                            _reset_add(state)
                             trace_mouse_decision(
                                 input_id, "activate_add_back", row, mouse_col
                             )
@@ -4301,18 +4025,10 @@ def run(stdscr: curses.window) -> None:
                         )
                         mark_input(False, "ignored_mouse")
                 else:
-                    view = state.add_view
                     try:
-                        if view == "host":
-                            effect = None
-                            if (host := _host_key(state, key)) is not None:
-                                config.add_host(host)
-                                _add_back(state)
-                                show_status(f"added host {host}")
-                        else:
-                            effect = _rename_key(state, key, poller.snapshot.sessions)
+                        effect = _rename_key(state, key, poller.snapshot.sessions)
                     except SystemExit as error:
-                        diagnostics.error(error, handling="status", operation="host_key" if view == "host" else "rename_key", input_id=input_id)
+                        diagnostics.error(error, handling="status", operation="rename_key", input_id=input_id)
                         show_status(str(error))
                     else:
                         if effect:
@@ -4323,7 +4039,7 @@ def run(stdscr: curses.window) -> None:
                                 mark_input(dispatch(effect, input_id), "submit_effect")
                                 rebuild()
                                 continue
-                        elif state.add_view != view:
+                        elif state.add_view is None:
                             curses.curs_set(0)
                             rebuild()
                             mark_input(True, "editor_closed")
@@ -4417,20 +4133,13 @@ def run(stdscr: curses.window) -> None:
                 # Compute layout once for this mouse event
                 h = stdscr.getmaxyx()[0]
                 footer_top, session_top, minimum_agent_rows, separator = _agent_layout(
-                    h, footer_height, agent_entries, state.agent_percentage,
-                    state.add_view == "search", entries,
+                    h, footer_height, agent_entries, state.agent_percentage, entries,
                 )
-                if (
-                    state.add_view is None
-                    and session_top <= row < footer_top
-                    and _list_too_short(footer_top, session_top, minimum_agent_rows)
-                ):
+                if session_top <= row < footer_top and _list_too_short(footer_top, session_top, minimum_agent_rows):
                     # The list is hidden behind the resize notice; don't hit-test hidden entries.
                     trace_mouse_decision(mouse_input_id, "ignored_short_terminal", row, mouse_col)
                     mark_input(False, "short_terminal")
                     continue
-                if state.add_view is not None:
-                    separator = footer_top
                 layout = {
                     "footer_top": footer_top,
                     "session_top": session_top,
@@ -4455,7 +4164,7 @@ def run(stdscr: curses.window) -> None:
                 button1_released = getattr(curses, "BUTTON1_RELEASED", 0) or 0
                 if button1_released and mouse_state == button1_released:
                     region_hint = (
-                        "agents" if state.add_view is None and separator < row < footer_top
+                        "agents" if separator < row < footer_top
                         else "sessions" if session_top <= row < separator
                         else None
                     )
@@ -4464,7 +4173,7 @@ def run(stdscr: curses.window) -> None:
                     ) or click_forwarded
                 else:
                     clear_mouse_failure()
-                if recovered_mouse and state.add_view is None and state.move_source is None:
+                if recovered_mouse and state.move_source is None:
                     activation_bits = (
                         (getattr(curses, "BUTTON1_PRESSED", 0) or 0)
                         | (getattr(curses, "BUTTON1_CLICKED", 0) or 0)
@@ -4484,7 +4193,7 @@ def run(stdscr: curses.window) -> None:
                     # Motion alone is not click evidence. Recover only the report
                     # paired with tmux's explicit click signal, never a move handle.
                     if (
-                        click_forwarded and state.add_view is None
+                        click_forwarded
                         and not _move_handle_hit(mouse_col, stdscr.getmaxyx()[1])
                     ):
                         mouse_state |= getattr(curses, "BUTTON1_PRESSED", 0) or 0
@@ -4567,7 +4276,7 @@ def run(stdscr: curses.window) -> None:
                     | (getattr(curses, "BUTTON1_CLICKED", 0) or 0)
                 )
                 if mouse_state & release_or_click and not _mouse_activates(mouse_state):
-                    if state.add_view is None and separator < row < footer_top:
+                    if separator < row < footer_top:
                         release_index = _entry_at_row(
                             agent_entries, state.agent_selected_index, row, footer_top + 1, 0,
                             separator + 1, state.agent_scroll_offset,
@@ -4594,7 +4303,7 @@ def run(stdscr: curses.window) -> None:
                 wheel_up = getattr(curses, "BUTTON4_PRESSED", 0) or 0
                 wheel_down = getattr(curses, "BUTTON5_PRESSED", 0) or 0
                 if mouse_state & (wheel_up | wheel_down):
-                    over_agents = state.add_view is None and separator < row < footer_top
+                    over_agents = separator < row < footer_top
                     over_sessions = session_top <= row < separator
                     if over_agents or over_sessions:
                         scroll_entries = agent_entries if over_agents else entries
@@ -4643,8 +4352,7 @@ def run(stdscr: curses.window) -> None:
                         mark_layout_dirty()
                     continue
                 if (
-                    state.add_view is None
-                    and row == 0
+                    row == 0
                     and 1 <= mouse_col <= _cell_width(_COLLAPSE[_ascii()])
                     and add_col is not None
                     and add_col > 1
@@ -4659,7 +4367,6 @@ def run(stdscr: curses.window) -> None:
                 find_bounds = _find_bounds(stdscr.getmaxyx()[1], add_col)
                 if (
                     not compact
-                    and state.add_view is None
                     and state.move_source is None
                     and row == 0
                     and find_bounds is not None
@@ -4667,23 +4374,14 @@ def run(stdscr: curses.window) -> None:
                     and find_bounds[0] <= mouse_col < find_bounds[1]
                 ):
                     if _mouse_activates(mouse_state):
-                        if finder_process is None:
-                            try:
-                                finder_process = subprocess.Popen(
-                                    shlex.split(cockpit._mux15_command("find-work")),
-                                    stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL,
-                                )
-                            except OSError as error:
-                                show_status(f"Could not open Find: {error}")
+                        open_popup("find-work", "Find")
                         trace_mouse_decision(mouse_input_id, "find_work", row, mouse_col)
                         mark_input(True, "find_work")
                     continue
                 right_click = mouse_state & (getattr(curses, "BUTTON3_PRESSED", 0) or 0)
                 if right_click:
                     cancel_move()
-                    if state.add_view is None and agent_entries and separator < row < footer_top:
+                    if agent_entries and separator < row < footer_top:
                         index = _entry_at_row(
                             agent_entries, state.agent_selected_index, row, footer_top + 1, 0,
                             separator + 1, state.agent_scroll_offset,
@@ -4768,18 +4466,9 @@ def run(stdscr: curses.window) -> None:
                     and mouse_col >= add_col
                 ):
                     if _mouse_activates(mouse_state):
-                        if state.add_view is None:
-                            _open_add(state, poller.snapshot)
-                            decision = "open_add"
-                        else:
-                            _add_back(state)
-                            decision = "activate_add_back"
-                        sync_cursor()
-                        rebuild()
-                        trace_mouse_decision(
-                            mouse_input_id, decision, row, mouse_col,
-                        )
-                        mark_input(True, decision)
+                        open_popup("add-session", "Add session")
+                        trace_mouse_decision(mouse_input_id, "open_add", row, mouse_col)
+                        mark_input(True, "open_add")
                     else:
                         trace_mouse_decision(
                             mouse_input_id, "ignored_add_button", row, mouse_col,
@@ -4788,7 +4477,7 @@ def run(stdscr: curses.window) -> None:
                         mark_input(False, "ignored_add_button")
                     continue
                 else:
-                    if separator < row < footer_top and state.add_view is None and agent_entries:
+                    if separator < row < footer_top and agent_entries:
                         index = _entry_at_row(
                             agent_entries, state.agent_selected_index, row, footer_top + 1, 0,
                             separator + 1, state.agent_scroll_offset,
@@ -4899,23 +4588,6 @@ def run(stdscr: curses.window) -> None:
                 cancel_move()
                 mark_input(True, "escape")
                 continue
-            if state.add_view == "search":
-                if key in (27, 3):
-                    _add_back(state)
-                    sync_cursor()
-                    rebuild()
-                    mark_input(True, "escape")
-                    continue
-                if _search_key(state, key, poller.snapshot):
-                    rebuild()
-                    mark_input(True, "filter_edit")
-                    continue
-            if key in (27, 3) and state.add_view is not None:
-                _add_back(state)
-                sync_cursor()
-                rebuild()
-                mark_input(True, "escape")
-                continue
             selectable = _selectable(entries)
             effect: Effect | None = None
             if key in (ord(sidebar_keys["resize_inc"]), ord(sidebar_keys["resize_dec"])):
@@ -4967,14 +4639,8 @@ def run(stdscr: curses.window) -> None:
                         else:
                             confirmation = read_prompt(
                                 f"kill {entry.label} in {entry.pane_target.target.format()}? y/N",
-                                state.add_view == "search",
                                 row=_agent_prompt_row(
-                                    stdscr,
-                                    footer_height,
-                                    agent_entries,
-                                    state.agent_percentage,
-                                    state.add_view == "search",
-                                    entries,
+                                    stdscr, footer_height, agent_entries, state.agent_percentage, entries,
                                 ),
                             )
                             rendered = None
@@ -4987,33 +4653,23 @@ def run(stdscr: curses.window) -> None:
                                 )
             elif state.focused_region == "agents" and key in (ord(sidebar_keys["remove"]), ord(sidebar_keys["move_up"]), ord(sidebar_keys["move_down"])):
                 effect = Effect("status", message="agent panes are automatic")
-            elif key in (curses.KEY_DOWN, ord(sidebar_keys["navigate_down"])) and (selectable or state.add_view is not None):
+            elif key in (curses.KEY_DOWN, ord(sidebar_keys["navigate_down"])) and selectable:
                 state.scroll_offset = None
                 mark_layout_dirty()
                 if state.add_button_selected:
-                    if selectable:
-                        state.add_button_selected = False
-                        state.selected_index = selectable[0]
-                        state.selected_target = entries[state.selected_index].target
-                        state.selected_tracked = entries[state.selected_index].tracked
-                elif not selectable:
-                    state.add_button_selected = True
+                    state.add_button_selected = False
+                    state.selected_index = selectable[0]
+                    state.selected_target = entries[state.selected_index].target
+                    state.selected_tracked = entries[state.selected_index].tracked
                 else:
                     state.selected_index = selectable[(selectable.index(state.selected_index) + 1) % len(selectable)]
                     state.selected_target = entries[state.selected_index].target
                     state.selected_tracked = entries[state.selected_index].tracked
                 mark_input(True, "navigate")
-            elif key in (curses.KEY_UP, ord(sidebar_keys["navigate_up"])) and (selectable or state.add_view is not None):
+            elif key in (curses.KEY_UP, ord(sidebar_keys["navigate_up"])) and selectable:
                 state.scroll_offset = None
                 mark_layout_dirty()
-                if state.add_view is not None:
-                    if not state.add_button_selected and (not selectable or state.selected_index == selectable[0]):
-                        state.add_button_selected = True
-                    elif not state.add_button_selected:
-                        state.selected_index = selectable[(selectable.index(state.selected_index) - 1) % len(selectable)]
-                        state.selected_target = entries[state.selected_index].target
-                        state.selected_tracked = entries[state.selected_index].tracked
-                elif state.selected_index == selectable[0] and not state.add_button_selected:
+                if state.selected_index == selectable[0] and not state.add_button_selected:
                     state.add_button_selected = True
                 elif state.add_button_selected:
                     state.add_button_selected = False
@@ -5035,7 +4691,7 @@ def run(stdscr: curses.window) -> None:
                     show_status("another action is still changing sessions")
                 else:
                     effect = _transition(state, "move_session_down")
-            elif key == ord(sidebar_keys["rename"]) and state.add_view is None and state.focused_region == "sessions" and entries:
+            elif key == ord(sidebar_keys["rename"]) and state.focused_region == "sessions" and entries:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target and entry.tracked:
                     if actions.blocks_favorite_changes:
@@ -5046,21 +4702,7 @@ def run(stdscr: curses.window) -> None:
                         _start_rename(state, entry.target)
                         sync_cursor()
                         mark_input(True, "open_rename")
-            elif key == ord(sidebar_keys["remove"]) and state.add_view == "location" and entries:
-                entry = entries[state.selected_index]
-                if entry.kind in ("location", "host_unavailable") and entry.host:
-                    confirmed = read_prompt(f"remove host {entry.host}? y/N").key_code == ord("y")
-                    rendered = None
-                    if confirmed:
-                        try:
-                            config.remove_host(entry.host)
-                        except SystemExit as error:
-                            diagnostics.error(error, handling="status", operation="remove_host", input_id=input_id)
-                            show_status(str(error))
-                        else:
-                            show_status(f"removed host {entry.host}")
-                    mark_input(True, "remove_host")
-            elif key == ord(sidebar_keys["remove"]) and state.add_view is None and entries:
+            elif key == ord(sidebar_keys["remove"]) and entries:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target:
                     if actions.blocks_favorite_changes:
@@ -5071,44 +4713,18 @@ def run(stdscr: curses.window) -> None:
                 state.scroll_offset = None
                 mark_layout_dirty()
                 if state.add_button_selected:
-                    state.add_button_selected = False
-                    if state.add_view is None:
-                        _open_add(state, poller.snapshot)
-                    else:
-                        _add_back(state)
-                    sync_cursor()
-                    rebuild()
+                    open_popup("add-session", "Add session")
                     mark_input(True, "activate_add_button")
                     continue
                 if not entries:
                     mark_input(False, "empty_view")
                     continue
                 entry = entries[state.selected_index]
-                if entry.kind == "create":
-                    host = state.creation_host or ""
-                    target = Target("local", entry.label) if host == "" else Target("ssh", entry.label, host)
-                    source = poller.snapshot.remotes.get(host) if host else None
-                    status = sessions.MUX15_MISSING if source is not None and source.status == sessions.MUX15_MISSING else ""
-                    effect = Effect("create", target, message=status)
-                elif entry.kind == "location":
-                    _select_location(state, entry.host or "")
-                    sync_cursor()
-                    rebuild()
-                    mark_input(True, "open_session_search")
-                    continue
-                elif entry.kind == "add_host":
-                    _start_add_host(state)
-                    sync_cursor()
-                    rebuild()
-                    mark_input(True, "open_add_host")
-                    continue
-                elif entry.kind == "host_unavailable":
-                    show_status(f"{entry.label}; press {sidebar_keys['remove']} to remove")
-                elif entry.target:
+                if entry.target:
                     if entry.status in RETRYING_STATUSES:
                         effect = Effect("show_reconnecting", target=entry.target, message=entry.status)
                     else:
-                        effect = _transition(state, "add_switch" if state.add_view == "search" else "switch", entry.target)
+                        effect = _transition(state, "switch", entry.target)
             elif key == ord(sidebar_keys["kill"]):
                 if not entries:
                     continue
@@ -5118,7 +4734,7 @@ def run(stdscr: curses.window) -> None:
                 if entry.target not in poller.snapshot.sessions:
                     show_status(f"Session unavailable; press {sidebar_keys['remove']} to remove")
                     continue
-                if read_prompt(f"kill {entry.target.format()}? y/N", state.add_view == "search").key_code != ord("y"):
+                if read_prompt(f"kill {entry.target.format()}? y/N").key_code != ord("y"):
                     continue
                 effect = _transition(state, "kill", entry.target)
             if event_burst_safe(event) and not last_event_marked:
@@ -5133,11 +4749,21 @@ def run(stdscr: curses.window) -> None:
         actions.close()
         poller.close()
         publisher.close()
-        if finder_process is not None:
+        if popup_process is not None:
             # Reap a finished launcher without closing an active popup.
-            finder_process.poll()
+            popup_process.poll()
         _mouse_cleanup()
         debug.flush()
+
+
+def _launch_popup(command: str) -> subprocess.Popen:
+    """Run a popup launcher (find-work, add-session) without blocking the sidebar."""
+    return subprocess.Popen(
+        shlex.split(cockpit._mux15_command(command)),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def _maintain_sidebar(stop: threading.Event, pane: str) -> None:

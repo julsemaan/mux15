@@ -49,7 +49,7 @@ class FinderSidebarTest(OperationTestCase):
             layout = stack.enter_context(patch.object(sidebar.cockpit, "toggle_sidebar"))
             stack.enter_context(patch.object(sidebar.cockpit.tmux, "out", return_value=""))
             stack.enter_context(patch.object(sidebar.cockpit.tmux, "tmux"))
-            stack.enter_context(patch.object(sidebar.cockpit, "_mux15_command", return_value="mux15 find-work"))
+            stack.enter_context(patch.object(sidebar.cockpit, "_mux15_command", side_effect=lambda command: f"mux15 {command}"))
             popen = stack.enter_context(patch.object(sidebar.subprocess, "Popen"))
             popen.return_value.poll.return_value = popup_exit
             popen.side_effect = launch_error
@@ -62,7 +62,7 @@ class FinderSidebarTest(OperationTestCase):
         for ascii_mode in (True, False):
             with self.subTest(ascii=ascii_mode), patch.object(sidebar, "_ascii", return_value=ascii_mode):
                 screen = FakeScreen(size=(14, 40))
-                _, add_col = sidebar._draw_title(screen, 40, [], "")
+                _, add_col = sidebar._draw_title(screen, 40)
                 start, end = sidebar._find_bounds(40, add_col)
                 self.assertGreater(start, 1)
                 self.assertLess(end, add_col)
@@ -70,11 +70,11 @@ class FinderSidebarTest(OperationTestCase):
                                     for call in screen.calls))
                 self.assertIsNone(sidebar._find_bounds(12, 7))
                 screen.calls.clear()
-                sidebar._draw_title(screen, 40, [], "", adding=True)
+                sidebar._draw_back_title(screen, 40, " mux15 / Rename", 0, False)
                 self.assertFalse(any("Find" in str(call) for call in screen.calls))
 
-    def test_find_click_launches_once_without_layout_changes_and_add_stays_separate(self):
-        screen, publisher, popen, layout = self.run_sidebar(
+    def test_running_popup_blocks_find_and_add_launches_without_layout_changes(self):
+        _, publisher, popen, layout = self.run_sidebar(
             [curses.KEY_MOUSE] * 3,
             [(0, 29, 0, 0, curses.BUTTON1_PRESSED),
              (0, 29, 0, 0, curses.BUTTON1_PRESSED),
@@ -87,8 +87,24 @@ class FinderSidebarTest(OperationTestCase):
         popen.return_value.terminate.assert_not_called()
         popen.return_value.wait.assert_not_called()
         layout.assert_not_called()
-        self.assertTrue(any(call[0] == "addnstr" and "Add session" in str(call) for call in screen.calls))
         publisher.close.assert_called_once_with()
+
+    def test_add_click_launches_add_session_popup(self):
+        _, _, popen, layout = self.run_sidebar(
+            [curses.KEY_MOUSE], [(0, 38, 0, 0, curses.BUTTON1_PRESSED)],
+        )
+        popen.assert_called_once_with(
+            ["mux15", "add-session"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        layout.assert_not_called()
+
+    def test_add_launch_error_is_visible_status(self):
+        screen, _, _, _ = self.run_sidebar(
+            [curses.KEY_MOUSE], [(0, 38, 0, 0, curses.BUTTON1_PRESSED)],
+            launch_error=OSError("cannot launch"),
+        )
+        self.assertTrue(any("Could not open Add session: cannot" in str(call) for call in screen.calls))
 
     def test_publishes_canonical_initial_workspace_and_does_not_rebuild_on_idle_redraw(self):
         target, _, data = self.data()
@@ -167,5 +183,5 @@ class FinderSidebarTest(OperationTestCase):
     def test_compact_render_does_not_draw_find(self):
         screen = FakeScreen(size=(14, 5))
         with patch.object(sidebar.cockpit.tmux, "out", return_value=""):
-            sidebar._draw(screen, [], 0, "", "", compact=True)
+            sidebar._draw(screen, [], 0, "", compact=True)
         self.assertFalse(any("Find" in str(call) for call in screen.calls))
