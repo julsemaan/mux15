@@ -1,0 +1,225 @@
+"""Curses pieces shared by the tmux popups: query line, tree rows, footer, retries."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+import curses
+from threading import Event
+from typing import TypeVar
+import unicodedata
+
+from . import config, tui
+from .errors import TransientError
+
+T = TypeVar("T")
+LIST_TOP = 3  # query, popup-specific row, key hints
+
+
+def _safe(text: str) -> str:
+    return "".join(char if char.isprintable() else " " for char in text)
+
+
+def clicked(buttons: int) -> bool:
+    return bool(buttons & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED | curses.BUTTON1_DOUBLE_CLICKED))
+
+
+class Popup:
+    """Base for a popup with an editable text line on row 0 and a scrolling list."""
+
+    def __init__(self, screen):
+        self.screen = screen
+        self.cursor = 0
+        self.query_start = 0
+        self.scroll = 0
+        self.error = ""
+        self.retrying = ""
+        self.closed = Event()
+        self.disclosures: dict[int, tuple[int, int]] = {}
+        self.height = self.width = self.capacity = 0
+        self.follow_selection = True
+
+    # The editable line. Subclasses decide what it edits.
+    @property
+    def text(self) -> str:
+        raise NotImplementedError
+
+    def set_text(self, text: str) -> None:
+        raise NotImplementedError
+
+    def put(self, y: int, x: int, text: str, attr: int = 0) -> int:
+        if not (0 <= y < self.height and 0 <= x < self.width - 1):
+            return 0
+        text = tui.truncate_cells(_safe(text), self.width - x - 1)
+        if not text:
+            return 0
+        try:
+            self.screen.addstr(y, x, text, attr)
+        except curses.error:
+            pass  # A resize can invalidate coordinates between getmaxyx and addstr.
+        return tui.cell_width(text)
+
+    def measure(self) -> None:
+        self.height, self.width = self.screen.getmaxyx()
+        self.capacity = max(0, self.height - LIST_TOP - 2)
+
+    def follow(self, count: int, index: int | None) -> None:
+        """Clamp scrolling, and bring the selection into view once after a move."""
+        if self.follow_selection and index is not None and self.capacity:
+            self.scroll = min(self.scroll, index)
+            self.scroll = max(self.scroll, index - self.capacity + 1)
+        self.scroll = max(0, min(self.scroll, max(0, count - self.capacity)))
+        self.follow_selection = False
+
+    @staticmethod
+    def selection_attr() -> int:
+        return tui.color("add_entry") or curses.A_REVERSE
+
+    def render_text_line(self, prompt: str, placeholder: str) -> None:
+        self.put(0, 0, prompt, tui.color("title"))
+        start = tui.cell_width(prompt)
+        width = max(0, self.width - start - 1)
+        self.query_start = min(self.query_start, self.cursor)
+        while (self.query_start < self.cursor
+               and tui.cell_width(self.text[self.query_start:self.cursor]) >= width):
+            self.query_start += 1
+        if self.text:
+            self.put(0, start, self.text[self.query_start:])
+        else:
+            self.put(0, start, placeholder, tui.color("hints") or curses.A_DIM)
+        self._cursor_x = start
+
+    def render_hints(self, hints: list[tuple[str, str]], y: int = 2) -> None:
+        x = 0
+        for key, action in hints:
+            self.put(y, x, key, tui.color("create") | curses.A_BOLD)
+            x += tui.cell_width(key)
+            self.put(y, x, f" {action}  ", tui.color("hints"))
+            x += tui.cell_width(action) + 3
+
+    def render_disclosure(self, y: int, index: int, depth: int, has_children: bool, expanded: bool, attr: int) -> int:
+        """Draw indentation and arrow; return the column after them."""
+        prefix = "  " * depth
+        arrow = ("v" if expanded else ">") if tui.ascii_mode() else ("▾" if expanded else "▸")
+        self.put(y, 0, prefix + (arrow if has_children else " ") + " ", attr)
+        arrow_x = tui.cell_width(prefix)
+        if has_children:
+            self.disclosures[y] = (arrow_x, index)
+        return arrow_x + 2
+
+    def render_label(self, y: int, x: int, label: str, highlights: frozenset[int], attr: int) -> int:
+        # Group adjacent characters so combining marks stay with their base.
+        chunks: list[tuple[str, int]] = []
+        for position, char in enumerate(label):
+            style = attr | (curses.A_BOLD | curses.A_UNDERLINE if position in highlights else 0)
+            if chunks and (unicodedata.combining(char) or chunks[-1][1] == style):
+                chunks[-1] = (chunks[-1][0] + char, chunks[-1][1])
+            else:
+                chunks.append((char, style))
+        for text, style in chunks:
+            x += self.put(y, x, text, style)
+        return x
+
+    def render_footer(self, path: str, status: str) -> None:
+        if self.height >= 6:
+            self.put(self.height - 2, 0, path, tui.color("hints"))
+            self.put(self.height - 1, 0, status, tui.color("danger") if self.error else tui.color("hints"))
+
+    def finish_render(self) -> None:
+        if self.height and self.width:
+            cursor_x = min(self.width - 1, self._cursor_x + tui.cell_width(self.text[self.query_start:self.cursor]))
+            try:
+                self.screen.move(0, cursor_x)
+            except curses.error:
+                pass
+        try:
+            self.screen.refresh()
+        except curses.error:
+            pass
+
+    def wheel(self, buttons: int) -> bool:
+        if buttons & getattr(curses, "BUTTON4_PRESSED", 0):
+            self.scroll = max(0, self.scroll - 3)
+        elif buttons & getattr(curses, "BUTTON5_PRESSED", 0):
+            self.scroll += 3
+        else:
+            return False
+        return True
+
+    def edit(self, key) -> None:
+        """Apply a line-editing key to the text line."""
+        text = self.text
+        if key == curses.KEY_LEFT:
+            self.cursor = max(0, self.cursor - 1)
+        elif key == curses.KEY_RIGHT:
+            self.cursor = min(len(text), self.cursor + 1)
+        elif key == curses.KEY_HOME:
+            self.cursor = 0
+        elif key == curses.KEY_END:
+            self.cursor = len(text)
+        elif key == "\x15":
+            text, self.cursor = "", 0
+        elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+            if self.cursor:
+                text = text[:self.cursor - 1] + text[self.cursor:]
+                self.cursor -= 1
+        elif key == curses.KEY_DC:
+            text = text[:self.cursor] + text[self.cursor + 1:]
+        elif isinstance(key, str) and key.isprintable():
+            text = text[:self.cursor] + key + text[self.cursor:]
+            self.cursor += len(key)
+        if text != self.text:
+            self.set_text(text)
+
+
+def read_mouse() -> tuple[int, int, int] | None:
+    """Return (x, y, buttons) for the pending mouse event."""
+    try:
+        _, x, y, _, buttons = curses.getmouse()
+    except curses.error:
+        return None
+    return x, y, buttons
+
+
+@contextmanager
+def terminal(stdscr) -> Iterator[None]:
+    """Configure curses for a popup and restore it afterwards."""
+    tui.init_colors()
+    stdscr.keypad(True)
+    stdscr.timeout(50)
+    old_cursor = None
+    old_mouse = None
+    old_escdelay = curses.get_escdelay()
+    curses.set_escdelay(25)
+    try:
+        try:
+            old_cursor = curses.curs_set(1)
+            _, old_mouse = curses.mousemask(curses.ALL_MOUSE_EVENTS)
+        except curses.error:
+            pass
+        yield
+    finally:
+        curses.set_escdelay(old_escdelay)
+        stdscr.timeout(-1)
+        stdscr.keypad(False)
+        try:
+            if old_cursor is not None:
+                curses.curs_set(old_cursor)
+            if old_mouse is not None:
+                curses.mousemask(old_mouse)
+        except curses.error:
+            pass
+
+
+def retry(popup: Popup, action: Callable[[], T]) -> T:
+    """Repeat action through transient failures until it settles or the popup closes."""
+    timing = config.load_timing()
+    delay = timing.retry_initial_delay
+    while True:
+        try:
+            return action()
+        except TransientError as error:
+            popup.retrying = str(error)
+            if popup.closed.wait(delay):
+                raise
+            delay = min(delay * 2, timing.retry_max_delay)
