@@ -44,7 +44,9 @@ function setup(ctx) {
     if (state.goal) record.goal = state.goal;
     const summary = state.blocked || state.error || state.active;
     const taskState = state.blocked ? "input-required" : state.error ? "failed" : state.active ? "working" : undefined;
-    if (taskState) record.task = { state: taskState, ...(summary ? { summary } : {}), status_timestamp: time, context_id: state.sessionID };
+    // Keep status_timestamp while the state holds: mux15 derives the working duration from it.
+    if (taskState !== state.taskState) Object.assign(state, { taskState, taskSince: time });
+    if (taskState) record.task = { state: taskState, ...(summary ? { summary } : {}), status_timestamp: state.taskSince, context_id: state.sessionID };
     writeStatusFile(file, record);
   };
 

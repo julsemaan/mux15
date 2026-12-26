@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { HEARTBEAT_INTERVAL_MS } from "../index.js";
 import plugin from "../tui.js";
 
 function harness({ messages = {}, roots = {}, status = {}, permissions = {}, forms = {}, families = {}, sync = async () => {} } = {}) {
@@ -93,6 +94,26 @@ test("prompt sets goal and working; success clears the task", () => {
     record = h.read();
     assert.equal(record.goal.summary, "Build thing");
     assert.equal("task" in record, false);
+  } finally { h.done(); }
+});
+
+test("status_timestamp holds until the task state changes", t => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+  const h = harness();
+  try {
+    h.route("s1");
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Build" } } });
+    const first = h.read();
+    t.mock.timers.tick(HEARTBEAT_INTERVAL_MS + 1_000);
+    h.emit("session.step.started", { sessionID: "s1" });
+    const second = h.read();
+    assert.equal(second.task.status_timestamp, first.task.status_timestamp);
+    assert.notEqual(second.runtime.updated_at, first.runtime.updated_at);
+    t.mock.timers.tick(1_000);
+    h.emit("permission.asked", { id: "p", sessionID: "s1" });
+    const third = h.read();
+    assert.equal(third.task.state, "input-required");
+    assert.notEqual(third.task.status_timestamp, first.task.status_timestamp);
   } finally { h.done(); }
 });
 
