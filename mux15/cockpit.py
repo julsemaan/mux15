@@ -75,7 +75,7 @@ Navigation
   {_display_key(prefix, kb["focus_agents"])}  focus/open Agents
   {_display_key(prefix, kb["focus_sessions"])}  focus/open Sessions
   {_display_key(prefix, kb["find_work"])}  find work
-  {_display_key(prefix, kb["add_session"])}  add session
+  {_display_key(prefix, kb["add_session"])}  add session or host
   {_display_key(prefix, kb["remove_active"])}  remove active session
   {_display_key(prefix, kb["kill_active"])}  kill and remove active session (confirm)
   {_display_key(prefix, kb["jump_alert"])}  jump to first agent needing attention
@@ -118,7 +118,6 @@ Recovery
   {_display_key(prefix, kb["detach"])}  detach cockpit
   {_display_key(prefix, kb["focus_sessions"])}  restart/focus Sessions
   {_display_key(prefix, kb["focus_agents"])}  restart/focus Agents
-  {_display_key(prefix, kb["add_session"])}  open Add session menu
   Esc/Ctrl-C  cancel prompts/filter
 """
     return f"printf %s {shlex.quote(text)}; exec tail -f /dev/null"
@@ -126,7 +125,7 @@ Recovery
 
 SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 sidebar"
 FOCUS_SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 focus-sidebar"
-SIDEBAR_ACTION_KEYS = {"add": "F11", "remove": "F8", "kill": "F9", "alert": "F10", "previous_agent": "F12", "next_agent": "F5", "previous_session": "F3", "next_session": "F4"}
+SIDEBAR_ACTION_KEYS = {"remove": "F8", "kill": "F9", "alert": "F10", "previous_agent": "F12", "next_agent": "F5", "previous_session": "F3", "next_session": "F4"}
 TARGET = f"{tmux.SESSION}:{tmux.WINDOW}"
 COCKPIT_OPTION = "@mux15_cockpit"
 SIDEBAR_PANE_OPTION = "@mux15_sidebar_pane"
@@ -157,7 +156,7 @@ ATTACHMENT_AGENT_OPTION = "@mux15_attachment_agent"
 ATTACHMENT_SWITCH_OPTION = "@mux15_attachment_switch"
 ATTACHMENT_RUN_OPTION = "@mux15_attachment_run"
 NO_COCKPIT = "No valid mux15. Run: mux15"
-# Find popup styling. Passed per popup because tmux next-3.9 removed the global popup options.
+# Find and Add session popup styling. Passed per popup because tmux next-3.9 removed the global popup options.
 FIND_POPUP_STYLE = (
     "-b", "rounded",
     "-s", "fg=default,bg=default",
@@ -404,7 +403,7 @@ def _install_bindings(
     _bind_key(keybindings["quit"], "kill-session", "-t", tmux.SESSION)
     _bind_key(keybindings["focus_agents"], "run-shell", _focus_sidebar_command("agents"))
     _bind_key(keybindings["focus_sessions"], "run-shell", _focus_sidebar_command("sessions"))
-    _bind_key(keybindings["add_session"], "run-shell", _focus_sidebar_command("add"))
+    _bind_key(keybindings["add_session"], "run-shell", "-b", _mux15_command("add-session"))
     _bind_key(keybindings["remove_active"], "run-shell", _focus_sidebar_command("remove"))
     _bind_key(keybindings["kill_active"], "run-shell", _focus_sidebar_command("kill"))
     _bind_key(keybindings["jump_alert"], "run-shell", _focus_sidebar_command("alert"))
@@ -862,6 +861,14 @@ def expand_sidebar(*, focus_right: bool = False) -> None:
 
 
 def find_work() -> int:
+    return _popup(" Find ", "finder")
+
+
+def add_session() -> int:
+    return _popup(" Add session ", "adder")
+
+
+def _popup(title: str, command: str) -> int:
     """Preserve layout and focus on opening/cancellation; focus the terminal on selection."""
     if not _valid():
         raise SystemExit(NO_COCKPIT)
@@ -872,8 +879,8 @@ def find_work() -> int:
         "#{?#{e|>:#{client_height},37},30,#{e|/:#{e|*:#{client_height},80},100}}",
     ).split()
     status = tmux.tmux(
-        "display-popup", "-E", "-T", " Find ", *FIND_POPUP_STYLE, "-w", width, "-h", height, "-x", "C", "-y", "C",
-        _mux15_command("finder"), check=False, timeout=None,
+        "display-popup", "-E", "-T", title, *FIND_POPUP_STYLE, "-w", width, "-h", height, "-x", "C", "-y", "C",
+        _mux15_command(command), check=False, timeout=None,
     ).returncode
     if status == 0:
         # Modal popups block pane selection; cache promotion may replace the pane.
@@ -904,6 +911,9 @@ def toggle_sidebar() -> int:
 @diagnostics.operation("cockpit.focus_sidebar")
 def focus_sidebar(region: str = "sessions") -> int:
     ensure_config()
+    if region == "add":
+        ensure_cockpit()
+        return add_session()
     background_action = region in ("alert", "previous_agent", "next_agent", "previous_session", "next_session")
     if not background_action or not _valid():
         ensure_cockpit()
@@ -914,7 +924,6 @@ def focus_sidebar(region: str = "sessions") -> int:
     keys = {
         "sessions": ("F6",),
         "agents": ("F7",),
-        "add": (SIDEBAR_ACTION_KEYS["add"],),
         "remove": ("F6", SIDEBAR_ACTION_KEYS["remove"]),
         "kill": ("F6", SIDEBAR_ACTION_KEYS["kill"]),
         "alert": ("F7", SIDEBAR_ACTION_KEYS["alert"]),

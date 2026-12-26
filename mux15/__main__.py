@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     open_file.add_arguments(sub.add_parser("open-file", help="open a file link in this window's Neovim"))
     sub.add_parser("sidebar", help=argparse.SUPPRESS)
     sub.add_parser("finder", help=argparse.SUPPRESS)
+    sub.add_parser("adder", help=argparse.SUPPRESS)
     sub.add_parser("tmux-path", help=argparse.SUPPRESS)
     install_remote = sub.add_parser("install-remote", help=argparse.SUPPRESS)
     install_remote.add_argument("host")
@@ -51,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     resurrect_parser.add_argument("--no-pane-contents", action="store_true")
     sub.add_parser("tmux", help="run mux15's tmux with the given arguments", add_help=False)
     sub.add_parser("find-work", help="find a session, window, pane, or agent")
+    sub.add_parser("add-session", help="add or create a session on any host")
     attachment_exit = sub.add_parser("attachment-exited", help=argparse.SUPPRESS)
     for field in (
         "right_pane", "attachment_id", "generation", "target", "agent_id",
@@ -265,8 +267,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "finder":
         from .finder_ui import main as finder_main
         return finder_main()
+    if args.command == "adder":
+        from .adder_ui import main as adder_main
+        return adder_main()
     if args.command == "find-work":
         return cockpit.find_work()
+    if args.command == "add-session":
+        return cockpit.add_session()
     if args.command in (None, "cockpit"):
         return cockpit.cockpit()
     if args.command == "init":

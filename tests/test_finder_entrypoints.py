@@ -87,6 +87,30 @@ class FinderEntrypointsTest(unittest.TestCase):
         ensure.assert_not_called()
         command.assert_not_called()
 
+    def test_add_session_uses_the_shared_popup(self):
+        with (
+            patch.object(cockpit, "_valid", return_value=True),
+            patch.object(tmux, "out", return_value="100 30"),
+            patch.object(tmux, "tmux", return_value=subprocess.CompletedProcess([], 130)) as command,
+        ):
+            self.assertEqual(cockpit.add_session(), 0)
+        args = command.call_args.args
+        self.assertEqual(args[:4], ("display-popup", "-E", "-T", " Add session "))
+        self.assertEqual(args[-1], cockpit._mux15_command("adder"))
+
+    def test_add_session_and_adder_dispatch(self):
+        worker = types.ModuleType("mux15.adder_ui")
+        with (
+            patch.dict(sys.modules, {"mux15.adder_ui": worker}),
+            patch.object(worker, "main", return_value=0, create=True) as run,
+            patch.object(cockpit, "add_session", return_value=0) as launch,
+            patch("mux15.__main__._configure_server"),
+        ):
+            self.assertEqual(main(["adder"]), 0)
+            self.assertEqual(main(["add-session"]), 0)
+        run.assert_called_once_with()
+        launch.assert_called_once_with()
+
     def test_find_work_dispatches_in_named_context(self):
         with (
             patch("mux15.__main__._configure_server") as configure,
