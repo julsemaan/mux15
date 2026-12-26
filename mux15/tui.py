@@ -113,6 +113,7 @@ def init_colors() -> None:
             _COLOR[name] = curses.color_pair(pair) | attr
         _COLOR["section"] = _COLOR["create"] | curses.A_BOLD
         _COLOR["button"] = _COLOR["add_entry"]
+        _COLOR["menu_border"] = _COLOR["agent_submitted"]  # Teal, like menu-border-style in tmux-overlay.conf
     except curses.error as error:
         diagnostics.error(error, operation="init_colors")
         _COLOR.clear()

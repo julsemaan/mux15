@@ -1,5 +1,6 @@
 import curses
 from threading import Event
+import time
 import unittest
 from unittest.mock import patch
 
@@ -173,6 +174,51 @@ class AdderUITest(unittest.TestCase):
         adder.set_query("down")
         y = LIST_TOP + [row.key for row in adder.rows].index(("down",))
         run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
+        self.remove_host.assert_called_once_with("down")
+
+    def run_menu(self, row_label, keys):
+        """Right-click the row labelled row_label, then send keys; wait for any effect before Ctrl-C."""
+        rows = Adder(self.workspace).rows
+        y = LIST_TOP + [row.label for row in rows].index(row_label)
+        events = iter([(0, 0, y, 0, curses.BUTTON3_PRESSED)])
+        settle = lambda: (time.sleep(0.2), -1)[1]  # noqa: E731
+        with patch.object(curses, "getmouse", side_effect=lambda: next(events)):
+            return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"])
+
+    def test_session_menu_matches_sidebar_and_kills_with_its_key(self):
+        _, window = self.run_menu("deploy @dev-box", ["x"])
+        menu = frame_text(window.frames[1])
+        for expected in ("deploy@dev-box", "Switch", "Rename", "(e)", "Kill", "(x)", "╭"):
+            self.assertIn(expected, menu)
+        self.assertEqual((self.effects[0].kind, self.effects[0].target), ("kill", Target("ssh", "deploy", "dev-box")))
+        # Kill keeps the popup open and reports what happened.
+        self.assertTrue(frame_text(window.frames[-1]).endswith("killed deploy@dev-box"))
+        # Untracked sessions can be killed but not renamed.
+        _, window = self.run_menu("main @localhost", ["\x1b"])
+        self.assertNotIn("Rename", frame_text(window.frames[1]))
+        self.assertIn("Kill", frame_text(window.frames[1]))
+
+    def test_menu_rename_edits_name_and_rejects_conflicts(self):
+        rename = [curses.KEY_DOWN, "\n"]  # Second item; the field starts with the current name.
+        _, window = self.run_menu("deploy @dev-box", rename + ["\x15"] + list("fix-login") + ["\n"])
+        self.assertTrue(any("Name: deploy" in frame_text(frame) for frame in window.frames))
+        self.assertIn("Session already exists on this host", frame_text(window.frames[-1]))
+        self.perform.assert_not_called()
+        _, window = self.run_menu("deploy @dev-box", rename + ["\x15"] + list("ship") + ["\n"])
+        effect = self.effects[0]
+        self.assertEqual((effect.kind, effect.target, effect.message), ("rename", Target("ssh", "deploy", "dev-box"), "ship"))
+        self.assertTrue(frame_text(window.frames[-1]).endswith("renamed deploy@dev-box to ship"))
+        # Esc leaves the field without renaming.
+        self.effects.clear()
+        _, window = self.run_menu("deploy @dev-box", rename + ["\x1b"])
+        self.assertIn("Search hosts and sessions", frame_text(window.frames[-1]))
+        self.assertEqual(self.effects, [])
+
+    def test_host_menu_item_keys(self):
+        _, window = self.run_menu("localhost", ["\t"])
+        self.assertIn("(Tab)", frame_text(window.frames[1]))
+        self.assertNotIn("main @localhost", frame_text(window.frames[-1]))
+        self.run_menu("down: auth failed", ["\x04", "y"])
         self.remove_host.assert_called_once_with("down")
 
     def test_escape_does_nothing(self):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import curses
+from dataclasses import dataclass
 import locale
 from queue import Empty, SimpleQueue
 from threading import Thread
@@ -12,35 +13,56 @@ import time
 from . import config, operations, runtime, tui
 from .adder import Adder, Row
 from .operations import Effect, EffectResult
-from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry, right_clicked, terminal
+from .popup_ui import LIST_TOP, MenuItem, Popup, clicked, read_mouse, retry, right_clicked, terminal
+from .names import validate_session_name
 from .sessions import MUX15_MISSING
-from .workspace import HOST_RULE, NAME_RULE, Workspace
+from .workspace import HOST_RULE, NAME_RULE, Workspace, name_conflicts
 
 HINTS = [("Tab", "expand"), ("Enter", "add"), ("Ctrl-D", "remove host"), ("Ctrl-C", "cancel")]
-HOST_HINTS = [("Enter", "save host"), ("Ctrl-C", "cancel")]
 ENTER = ("\n", "\r", curses.KEY_ENTER)
+# Effects that finish by switching the right pane, which closes the popup.
+_NAVIGATING = ("switch", "add_switch", "create")
+_BUSY = {"kill": "Killing", "rename": "Renaming"}
+
+
+@dataclass
+class _Field:
+    """A one-line prompt that temporarily replaces the search query."""
+
+    prompt: str
+    placeholder: str
+    rule: str
+    action: str
+    save: Callable[[str], None]  # Raises SystemExit to keep the field open with an error
+    text: str = ""
 
 
 class _Popup(Popup):
-    def __init__(self, screen, workspace: Workspace):
+    def __init__(self, screen, workspace: Workspace, keys: dict[str, str] = config.DEFAULT_SIDEBAR_KEYBINDINGS):
         super().__init__(screen)
         self.adder = Adder(workspace)
-        self.host_field: str | None = None  # Set while typing a new host instead of a query
+        self.keys = keys  # Sidebar keys, shown in the menu like the sidebar's tmux menu
+        self.field: _Field | None = None
         self.removing: str | None = None  # Host waiting for y/N
-        self.adding = False
+        self.busy: str | None = None  # Kind of the effect running in the worker
+        self.notice = ""
         self.cancelling = False
         self.results: SimpleQueue[EffectResult | BaseException] = SimpleQueue()
 
     @property
+    def adding(self) -> bool:
+        return self.busy is not None
+
+    @property
     def text(self) -> str:
-        return self.adder.query if self.host_field is None else self.host_field
+        return self.adder.query if self.field is None else self.field.text
 
     def set_text(self, text: str) -> None:
-        if self.host_field is None:
+        if self.field is None:
             self.adder.set_query(text)
             self.follow_selection = True
         else:
-            self.host_field = text
+            self.field.text = text
 
     def status(self) -> str:
         if self.error:
@@ -48,9 +70,11 @@ class _Popup(Popup):
         if self.cancelling:
             return "Cancelling…"
         if self.adding:
-            return "Adding " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
+            return _BUSY.get(self.busy, "Adding") + " " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
         if self.removing is not None:
             return f"remove host {self.removing}? y/N"
+        if self.notice:
+            return self.notice
         row = self.adder.selected_row
         if row is not None and not row.available:
             return f"{row.host.label}: {row.host.status}"
@@ -63,14 +87,14 @@ class _Popup(Popup):
         self.follow(len(rows), rows.index(selected) if selected in rows else None)
         self.screen.erase()
         selection_attr = self.selection_attr()
-        if self.host_field is None:
+        if self.field is None:
             self.render_text_line("> ", "Search hosts and sessions, or type a new name")
             self.put(1, 0, "New session names: " + NAME_RULE, tui.color("hints"))
             self.render_hints(HINTS)
         else:
-            self.render_text_line("Host: ", "user@host or alias")
-            self.put(1, 0, HOST_RULE, tui.color("hints"))
-            self.render_hints(HOST_HINTS)
+            self.render_text_line(self.field.prompt, self.field.placeholder)
+            self.put(1, 0, self.field.rule, tui.color("hints"))
+            self.render_hints([("Enter", self.field.action), ("Esc", "back"), ("Ctrl-C", "cancel")])
         self.disclosures = {}
         for index, row in enumerate(rows[self.scroll:self.scroll + self.capacity], self.scroll):
             y = LIST_TOP + index - self.scroll
@@ -94,7 +118,8 @@ class _Popup(Popup):
         self.finish_render()
 
     def start(self, kind: str, row: Row, message: str = "") -> None:
-        self.adding = True
+        self.busy = kind
+        self.notice = ""
         self.retrying = ""
         # perform() checks this before saving anything, so Ctrl-C can still cancel.
         effect = Effect(kind, row.target, message=message, navigation_current=lambda: not self.closed.is_set())
@@ -112,8 +137,7 @@ class _Popup(Popup):
             return
         self.error = ""
         if row.kind == "add_host":
-            self.host_field = ""
-            self.cursor = self.query_start = 0
+            self.open_field(_Field("Host: ", "user@host or alias", HOST_RULE, "save host", self.save_host))
         elif row.kind == "host":
             if row.has_children:
                 self.adder.toggle(row.key)
@@ -131,28 +155,57 @@ class _Popup(Popup):
         else:
             self.error = "localhost can't be removed"
 
-    def menu_items(self, row: Row) -> list[tuple[str, Callable[[], None]]]:
-        """The same actions the keyboard offers for this row."""
-        if row.kind == "session":
-            return [("Switch" if row.tracked else "Track and open", lambda: self.activate(row))]
-        if row.kind == "host":
-            items = [("Collapse" if row.expanded else "Expand", lambda: self.adder.toggle(row.key))] if row.has_children else []
-            if row.host.name:
-                items.append(("Remove host", lambda: self.ask_remove(row)))
-            return items
-        return [("Create" if row.kind == "create" else "Add host", lambda: self.activate(row))]
+    def rename(self, row: Row) -> None:
+        def save(text: str) -> None:
+            name = validate_session_name(text)
+            existing = [row.host.target(session) for session in row.host.sessions]
+            if name_conflicts(name, row.host.name, existing, row.target):
+                raise SystemExit("Session already exists on this host")
+            if name != row.session:
+                self.start("rename", row, name)
 
-    def save_host(self) -> None:
-        host = self.host_field.strip()
-        if host:
-            try:
-                config.add_host(host)
-            except SystemExit as error:
-                self.error = str(error)
-                return
-        self.host_field = None
+        self.open_field(_Field("Name: ", "session-name", NAME_RULE, "rename", save, row.session))
+
+    def menu_title(self, row: Row) -> str:
+        return f"{row.session}@{row.host.label}" if row.kind == "session" else row.host.label
+
+    def menu_items(self, row: Row) -> list[MenuItem]:
+        """The row's actions; session items match the sidebar's session menu."""
+        if row.kind == "session":
+            items = [MenuItem("Switch" if row.tracked else "Track and open", None, lambda: self.activate(row))]
+            if row.tracked:  # Renaming updates the tracked list, so it needs a tracked session.
+                items.append(MenuItem("Rename", self.keys["rename"], lambda: self.rename(row)))
+            return items + [MenuItem("Kill", self.keys["kill"], lambda: self.start("kill", row))]
+        if row.kind == "host":
+            items = [MenuItem("Collapse" if row.expanded else "Expand", "Tab", lambda: self.adder.toggle(row.key))] \
+                if row.has_children else []
+            if row.host.name:
+                items.append(MenuItem("Remove host", "C-d", lambda: self.ask_remove(row)))
+            return items
+        return [MenuItem("Create" if row.kind == "create" else "Add host", None, lambda: self.activate(row))]
+
+    def open_field(self, field: _Field) -> None:
+        self.field = field
+        self.cursor = len(field.text)
+        self.query_start = 0
+
+    def close_field(self) -> None:
+        self.field = None
         self.error = ""
         self.cursor = len(self.adder.query)
+
+    def save_field(self) -> None:
+        field = self.field
+        try:
+            field.save(field.text.strip())
+        except SystemExit as error:
+            self.error = str(error)
+            return
+        self.close_field()
+
+    def save_host(self, host: str) -> None:
+        if host:
+            config.add_host(host)
 
     def confirm_remove(self, key) -> None:
         host, self.removing = self.removing, None
@@ -173,7 +226,7 @@ class _Popup(Popup):
 
     def mouse(self) -> None:
         event = read_mouse()
-        if event is None or self.wheel(event[2]) or self.host_field is not None:
+        if event is None or self.wheel(event[2]) or self.field is not None:
             return
         x, y, buttons = event
         if not (clicked(buttons) or right_clicked(buttons)):
@@ -185,7 +238,7 @@ class _Popup(Popup):
         self.adder.select(row.key)
         self.follow_selection = True
         if right_clicked(buttons):
-            self.open_menu(y, x, self.menu_items(row))
+            self.open_menu(y, x, self.menu_title(row), self.menu_items(row))
             return
         disclosure = self.disclosures.get(y)
         if disclosure and x == disclosure[0]:
@@ -207,13 +260,15 @@ class _Popup(Popup):
             self.mouse()
         elif key == curses.KEY_RESIZE:
             self.follow_selection = True
-        elif key in ("\x1b", 27):
-            pass
-        elif self.host_field is not None:
+        elif self.field is not None:
             if key in ENTER:
-                self.save_host()
+                self.save_field()
+            elif key in ("\x1b", 27):
+                self.close_field()
             else:
                 self.edit(key)
+        elif key in ("\x1b", 27):
+            pass
         elif key in ENTER:
             self.activate(self.adder.selected_row)
         elif key in (curses.KEY_UP, curses.KEY_DOWN):
@@ -231,9 +286,15 @@ class _Popup(Popup):
         return True
 
 
-def run(stdscr, workspace: Workspace, *, read_workspace: Callable[[], Workspace | None] | None = None) -> bool:
+def run(
+    stdscr,
+    workspace: Workspace,
+    *,
+    read_workspace: Callable[[], Workspace | None] | None = None,
+    keys: dict[str, str] = config.DEFAULT_SIDEBAR_KEYBINDINGS,
+) -> bool:
     """Return True once an add succeeds; False when cancelled."""
-    popup = _Popup(stdscr, workspace)
+    popup = _Popup(stdscr, workspace, keys)
     try:
         with terminal(stdscr):
             while True:
@@ -254,11 +315,15 @@ def run(stdscr, workspace: Workspace, *, read_workspace: Callable[[], Workspace 
                     result = popup.results.get_nowait()
                 except Empty:
                     continue
-                popup.adding = False
+                kind, popup.busy = popup.busy, None
                 if isinstance(result, BaseException):
-                    popup.error = "Add failed: " + (str(result) or type(result).__name__)
+                    popup.error = f"{_BUSY.get(kind, 'Adding')} failed: " + (str(result) or type(result).__name__)
                 elif result.error:
                     popup.error = result.error
+                elif kind not in _NAVIGATING:
+                    target = result.effect.target
+                    target = f"{target.session}@{target.host or 'localhost'}"  # Like the menu title
+                    popup.notice = f"killed {target}" if kind == "kill" else f"renamed {target} to {result.effect.message}"
                 elif not result.stale_navigation:
                     return True
                 if popup.cancelling:
@@ -269,9 +334,13 @@ def run(stdscr, workspace: Workspace, *, read_workspace: Callable[[], Workspace 
 
 def main() -> int:
     locale.setlocale(locale.LC_ALL, "")
+    try:
+        keys = config.load_sidebar_keybindings()
+    except SystemExit:
+        keys = config.DEFAULT_SIDEBAR_KEYBINDINGS  # The sidebar reports a broken config; the menu just shows defaults.
     reader = runtime.WorkspaceReader()
     try:
-        return 0 if curses.wrapper(run, reader.current, read_workspace=reader.read) else 130
+        return 0 if curses.wrapper(run, reader.current, read_workspace=reader.read, keys=keys) else 130
     except KeyboardInterrupt:
         return 130
     finally:
