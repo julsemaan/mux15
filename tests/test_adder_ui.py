@@ -14,6 +14,9 @@ from tests.test_adder import adder_workspace
 from tests.test_finder_ui import FakeWindow, frame_text
 
 
+REAL_MOTION_TRACKING = popup_ui.motion_tracking  # setUp patches it
+
+
 class AdderUITest(unittest.TestCase):
     def setUp(self):
         self.workspace = adder_workspace()
@@ -231,6 +234,12 @@ class AdderUITest(unittest.TestCase):
         self.assertEqual(highlighted(window.frames[3]), [])  # Pointer left the menu
         self.assertIn("Name: deploy", frame_text(window.frames[-1]))  # Enter ran the hovered item
         self.assertEqual(self.motion_tracking.call_args_list, [call(True), call(False)])
+
+    def test_motion_tracking_off_keeps_click_reports(self):
+        with patch.object(popup_ui.os, "write") as write, patch.object(popup_ui.sys.stdout, "fileno", return_value=1):
+            REAL_MOTION_TRACKING(True)
+            REAL_MOTION_TRACKING(False)
+        self.assertEqual([c.args[1] for c in write.call_args_list], [b"\033[?1003h", b"\033[?1000h"])
 
     def test_host_menu_item_keys(self):
         _, window = self.run_menu("localhost", ["\t"])

@@ -35,7 +35,8 @@ def right_clicked(buttons: int) -> bool:
 def motion_tracking(on: bool) -> None:
     """Toggle any-motion mouse reports (mode 1003); curses only asks the terminal for clicks."""
     try:
-        os.write(sys.stdout.fileno(), b"\033[?1003h" if on else b"\033[?1003l")
+        # Resetting 1003 would turn off every mouse mode in tmux, so switch back to click reports (1000).
+        os.write(sys.stdout.fileno(), b"\033[?1003h" if on else b"\033[?1000h")
     except (OSError, ValueError):
         pass  # Not a terminal; hover just won't highlight.
 
