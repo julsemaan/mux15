@@ -10239,6 +10239,7 @@ class SidebarScrollOffsetTest(OperationTestCase):
             patch.object(sidebar, "load_hosts", return_value=[]),
             patch.object(config, "load_sessions", return_value=self._crowded(target)),
             patch.object(sidebar.cockpit, "current_target", return_value=None),
+            patch.object(sidebar.sessions, "ensure_created"),
             patch.object(sidebar, "_init_colors"),
             patch.object(sidebar, "_mouse_mask"),
             patch.object(sidebar.curses, "curs_set"),

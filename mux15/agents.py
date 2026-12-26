@@ -15,7 +15,8 @@ from typing import Callable
 from .agent_records import agents_dir, derive_state, display_sort_key, human_age, load_status_dir, prune_status_dir
 
 MARKETPLACE = "julsemaan/mux15"
-PLUGIN = "mux15@mux15"
+MARKETPLACE_NAME = "mux15"
+PLUGIN = f"mux15@{MARKETPLACE_NAME}"
 PI_PACKAGE = "npm:mux15-pi"
 OPENCODE_PLUGIN = "mux15-opencode"
 OPENCODE_SCHEMA = "https://opencode.ai/config.json"
@@ -38,7 +39,8 @@ class Agent:
 
 
 def _run(command: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, text=True, capture_output=True, check=False)
+    # Output is captured, so a prompt would be invisible. Without stdin it fails instead of waiting.
+    return subprocess.run(command, text=True, capture_output=True, stdin=subprocess.DEVNULL, check=False)
 
 
 @dataclass(frozen=True)
@@ -148,7 +150,8 @@ AGENTS: tuple[Agent, ...] = (
     CommandAgent(
         name="codex",
         executable="codex",
-        list_command=("codex", "plugin", "list", "--json"),
+        # Without --marketplace, Codex first downloads its whole remote catalog, which can take minutes.
+        list_command=("codex", "plugin", "list", "--json", "--marketplace", MARKETPLACE_NAME),
         listed=_codex_listed,
         install_commands=(
             ("codex", "plugin", "marketplace", "add", MARKETPLACE),
@@ -187,8 +190,9 @@ def install(agents: tuple[Agent, ...] = AGENTS) -> int:
         return 0
     failed = False
     for agent in agents:
+        print(f"{agent.name}: ", end="", flush=True)
         status, agent_failed = _install_one(agent)
-        print(f"{agent.name}: {status}", flush=True)
+        print(status, flush=True)
         failed |= agent_failed
     return 1 if failed else 0
 
