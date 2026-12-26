@@ -54,7 +54,7 @@ def ask():
 
 def mouse(kind, col, row):
     """Send one SGR mouse report (1-based cell) and log it for the pointer overlay."""
-    button, end = {"press": (0, "M"), "move": (32, "M"), "release": (0, "m")}[kind]
+    button, end = {"press": (0, "M"), "release": (0, "m")}[kind]
     report = f"\x1b[<{button};{col};{row}{end}"
     pointer.append({"t": round(now(), 3), "col": col, "row": row, "kind": kind})
     frame("send-keys", "-t", "frame", "-H", *(f"{byte:x}" for byte in report.encode()))
@@ -79,40 +79,21 @@ def click(text):
     return action
 
 
-def drag_divider(dx, seconds=0.8):
-    """Drag the rightmost vertical pane divider by dx columns."""
-    def action():
-        lines = screen()
-        row = len(lines) // 2
-        line = lines[row - 1]
-        col = cells(line[:line.rindex("│")]) + 1
-        mouse("press", col, row)
-        start = now()
-        for i in range(1, abs(dx) + 1):
-            wait_until(start + i * seconds / abs(dx))
-            mouse("move", col + i * dx // abs(dx), row)
-        mouse("release", col + dx, row)
-    return action
-
-
 # (seconds, caption, action). Each caption item is drawn as one key cap.
 STEPS = [
-    (1.5, ("Ctrl-s", "↓"), keys("C-s", "Down")),                  # devbox web
-    (3.5, ("Click",), click("api")),                              # local api
-    (5.5, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
-    # web asks its question. The sidebar shows it about 1.5s later, but only while a devbox session
-    # is active: mux15 polls inactive hosts every 10s.
-    (6.0, None, ask),
-    (10.0, ("Ctrl-s", "j"), keys("C-s", "j")),                    # the agent that asked
-    (12.5, ("yes", "⏎"), typed("yes")),
-    (14.5, ("Click",), click("+ window")),
-    (15.5, ("make test", "⏎"), typed("make test")),
-    (18.0, ("Ctrl-b", "%"), keys("C-b", "%")),
-    (19.0, ("git log --oneline", "⏎"), typed("git log --oneline")),
-    (21.0, ("Drag",), drag_divider(-15)),
-    (23.0, ("Ctrl-s", "h"), keys("C-s", "h")),                    # compact strip
-    (25.0, ("Click",), click("1")),
-    (27.0, ("Ctrl-s", "h"), keys("C-s", "h")),
+    # Every session in one window, local or remote.
+    (3.0, ("Ctrl-s", "↓"), keys("C-s", "Down")),                  # devbox web
+    (6.0, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
+    # See which agent needs you. The sidebar shows the question about 1.5s later, but only while a
+    # devbox session is active: mux15 polls inactive hosts every 10s.
+    (8.0, None, ask),
+    # Jump to it and answer.
+    (14.0, ("Ctrl-s", "j"), keys("C-s", "j")),
+    (17.0, ("yes", "⏎"), typed("yes")),
+    # It's still tmux, and the mouse works.
+    (20.0, ("Ctrl-b", "%"), keys("C-b", "%")),
+    (21.5, ("make test", "⏎"), typed("make test")),
+    (26.0, ("Click",), click("api")),
 ]
 
 

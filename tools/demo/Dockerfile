@@ -87,12 +87,6 @@ MAKE
   esac
   touch README.md
   git add -A && git commit -qm "chore: initial import"
-  if [ $project = web ]; then
-    for subject in "feat: add checkout page" "fix: keep cart after login" "perf: cache search results" \
-        "feat: store currency on orders"; do
-      git commit -q --allow-empty -m "$subject"
-    done
-  fi
 done
 PROJECTS
 RUN su julien -c 'bash /tmp/projects.sh laptop api' && su dev -c 'bash /tmp/projects.sh devbox web infra'

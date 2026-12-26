@@ -17,4 +17,4 @@ Show
 # The frame tmux starts play.py on Ctrl+G, so video time and STEPS time match.
 Ctrl+G
 # Keep in sync with SECONDS_RECORDED in render.sh.
-Sleep 29s
+Sleep 30s
