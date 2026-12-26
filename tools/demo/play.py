@@ -86,14 +86,14 @@ STEPS = [
     (6.0, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
     # See which agent needs you. The sidebar shows the question about 1.5s later, but only while a
     # devbox session is active: mux15 polls inactive hosts every 10s.
-    (8.0, None, ask),
+    (7.6, None, ask),
     # Jump to it and answer.
-    (14.0, ("Ctrl-s", "j"), keys("C-s", "j")),
-    (17.0, ("yes", "⏎"), typed("yes")),
+    (12.4, ("Ctrl-s", "j"), keys("C-s", "j")),
+    (15.6, ("yes", "⏎"), typed("yes")),
     # It's still tmux, and the mouse works.
-    (20.0, ("Ctrl-b", "%"), keys("C-b", "%")),
-    (21.5, ("make test", "⏎"), typed("make test")),
-    (26.0, ("Click",), click("api")),
+    (18.6, ("Ctrl-b", "%"), keys("C-b", "%")),
+    (20.0, ("make test", "⏎"), typed("make test")),
+    (24.4, ("Click",), click("api")),
 ]
 
 

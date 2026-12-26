@@ -1,5 +1,5 @@
 #!/bin/bash
-# Records demo-raw.mp4, then draws the mouse pointer into demo.mp4. Runs as root in the build container.
+# Records demo-raw.mp4, then draws the highlights and the mouse pointer into demo.mp4. Runs as root in the build container.
 set -euo pipefail
 SECONDS_RECORDED=30  # the final Sleep in demo.tape
 here=$(dirname "$(readlink -f "$0")")
@@ -19,11 +19,16 @@ duration() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1"; }
 ffmpeg -v error -y -i capture.mp4 -vf "setpts=PTS*$SECONDS_RECORDED/$(duration capture.mp4),fps=30" \
   "${encode[@]}" "$out/demo-raw.mp4"
 
-for image in cursor ring; do rsvg-convert "$here/$image.svg" -o "$image.png"; done
-python3 "$here/pointer.py" > pointer.filter
-ffmpeg -v error -y -i "$out/demo-raw.mp4" -loop 1 -framerate 30 -i cursor.png -loop 1 -framerate 30 -i ring.png \
-  -filter_complex_script pointer.filter -map '[out]' "${encode[@]}" "$out/demo.mp4"
-for t in 1 4 7 12 15 19 24 27; do
+python3 "$here/overlay.py" > overlay.filter
+images=()
+for svg in "$here"/{cursor,ring}.svg highlight-*.svg; do
+  png=$(basename "$svg" .svg).png
+  rsvg-convert "$svg" -o "$png"
+  images+=(-loop 1 -framerate 30 -i "$png")
+done
+ffmpeg -v error -y -i "$out/demo-raw.mp4" "${images[@]}" \
+  -filter_complex_script overlay.filter -map '[out]' "${encode[@]}" "$out/demo.mp4"
+for t in 2 6 8 11 14 18 22 25 28; do
   ffmpeg -v error -y -ss "$t" -i "$out/demo.mp4" -frames:v 1 "$out/check-$t.png"
 done
 duration "$out/demo.mp4"
