@@ -107,8 +107,10 @@ class Adder:
         self._rebuild()
 
     def update(self, workspace: Workspace) -> None:
+        # Before the first snapshot only ADD_HOST exists, so that selection isn't deliberate.
+        choose = self.selected is None or not self.workspace.hosts
         self.workspace = workspace
-        self._rebuild(choose=self.selected is None)
+        self._rebuild(choose=choose)
 
     def _rebuild(self, choose: bool = False) -> None:
         terms = self.query.casefold().split()

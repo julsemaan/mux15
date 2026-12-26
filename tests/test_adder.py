@@ -86,6 +86,12 @@ class AdderTest(unittest.TestCase):
         self.adder.update(adder_workspace(hosts=hosts))
         self.assertEqual(self.adder.selected_row.kind, "session")
 
+    def test_first_snapshot_chooses_best_match_for_early_query(self):
+        adder = Adder(Workspace(loading=True))
+        adder.set_query("fix")
+        adder.update(adder_workspace())
+        self.assertEqual(adder.selected, ("dev-box", "fix-login"))
+
     def test_toggle_collapses_host_and_move_clamps(self):
         self.adder.select(("", "main"))
         self.adder.toggle()
