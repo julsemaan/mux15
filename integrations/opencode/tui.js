@@ -105,7 +105,8 @@ function setup(ctx) {
         const text = summarize(e.data.item.payload?.text);
         setGoal(text);
         state.active = text || "Working";
-        state.blocked = state.error = undefined;
+        state.error = undefined;
+        state.blocked = pendingBlock(cur);
         state.lastActivity = nowUtc();
       } else if (type === "session.execution.started" || type === "session.retry.scheduled"
         || type.startsWith("session.step.") || type.startsWith("session.tool.")) {

@@ -157,6 +157,20 @@ test("subagent question blocks the parent until replied", () => {
   } finally { h.done(); }
 });
 
+test("a queued prompt keeps a pending form blocking", () => {
+  const forms = { s1: [{ id: "f", sessionID: "s1", title: "Q", fields: [{ description: "Pick one?" }] }] };
+  const h = harness({ forms });
+  try {
+    h.route("s1");
+    h.emit("form.created", { form: forms.s1[0] });
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Also this" } } });
+    assert.deepEqual([h.read().task.state, h.read().task.summary], ["input-required", "Pick one?"]);
+    forms.s1 = [];
+    h.emit("form.replied", { id: "f", sessionID: "s1", answer: {} });
+    assert.equal(h.read().task.state, "working");
+  } finally { h.done(); }
+});
+
 test("replying to one blocker keeps the parent blocked on the others", () => {
   const forms = {};
   const permissions = {};
