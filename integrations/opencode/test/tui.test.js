@@ -7,7 +7,7 @@ import path from "node:path";
 import { HEARTBEAT_INTERVAL_MS } from "../index.js";
 import plugin from "../tui.js";
 
-function harness({ messages = {}, roots = {}, status = {}, permissions = {}, forms = {}, families = {}, sync = async () => {} } = {}) {
+function harness({ roots = {}, status = {}, permissions = {}, forms = {}, families = {}, listMessages = async () => ({ data: [] }) } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-opencode-tui-"));
   const old = process.env.MUX15_AGENTS_DIR;
   process.env.MUX15_AGENTS_DIR = dir;
@@ -16,6 +16,7 @@ function harness({ messages = {}, roots = {}, status = {}, permissions = {}, for
   const ctx = {
     location: { directory: "/work/tree" },
     ui: { router: { current: () => route } },
+    client: { message: { list: listMessages } },
     data: {
       listen(fn) { handler = fn; return () => { handler = undefined; }; },
       session: {
@@ -24,7 +25,6 @@ function harness({ messages = {}, roots = {}, status = {}, permissions = {}, for
         family: id => families[id] || [id],
         permission: { list: id => permissions[id] },
         form: { list: id => forms[id] },
-        message: { sync, list: id => messages[id] || [] },
       },
     },
   };
@@ -65,29 +65,27 @@ test("home route writes an idle record", () => {
 });
 
 test("routing to a session restores the goal from messages", async () => {
-  const h = harness({ messages: { s1: [
-    { type: "assistant", text: "hi", time: { created: 0 } },
-    { type: "user", text: "Second", time: { created: 2 } },
-    { type: "user", text: "Original goal", time: { created: 1 } },
-  ] } });
+  const calls = [];
+  const h = harness({ listMessages: async input => { calls.push(input); return { data: [{ type: "user", text: "Original goal" }] }; } });
   try {
     h.route("s1");
     h.emit("noop", {});
     await settle();
+    assert.deepEqual(calls, [{ sessionID: "s1", order: "asc", type: "user", limit: 1 }]);
     const record = h.read();
     assert.equal(record.x_meta.opencode.session_id, "s1");
     assert.deepEqual({ ...record.goal, updated_at: undefined }, { summary: "Original goal", updated_at: undefined, source: "initial-prompt" });
   } finally { h.done(); }
 });
 
-test("follow-up enqueued during a pending sync does not replace the original goal", async () => {
+test("follow-up enqueued during a pending message fetch does not replace the original goal", async () => {
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  const h = harness({ sync: () => pending, messages: { s1: [{ type: "user", text: "Original", time: { created: 1 } }] } });
+  const h = harness({ listMessages: () => pending });
   try {
     h.route("s1");
     h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Follow-up" } } });
-    release();
+    release({ data: [{ type: "user", text: "Original" }] });
     await settle();
     const record = h.read();
     assert.equal(record.goal.summary, "Original");
@@ -268,14 +266,14 @@ test("cleanup deletes the record", () => {
   assert.deepEqual(fs.readdirSync(h.dir), []);
 });
 
-test("cleanup during a pending message sync leaves no record", async () => {
+test("cleanup during a pending message fetch leaves no record", async () => {
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  const h = harness({ sync: () => pending, messages: { s1: [{ type: "user", text: "Goal", time: { created: 1 } }] } });
+  const h = harness({ listMessages: () => pending });
   h.route("s1");
   h.emit("noop", {});
   h.done();
-  release();
+  release({ data: [{ type: "user", text: "Goal" }] });
   await settle();
   assert.deepEqual(fs.readdirSync(h.dir), []);
 });

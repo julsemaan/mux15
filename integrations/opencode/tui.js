@@ -56,13 +56,11 @@ function setup(ctx) {
 
   const restoreGoal = async id => {
     try {
-      await ctx.data.session.message.sync(id);
-      const first = ctx.data.session.message.list(id)
-        ?.filter(message => message.type === "user")
-        .sort((a, b) => a.time.created - b.time.created)[0];
+      // The synced cache holds only the newest page, so ask the server for the oldest prompt.
+      const { data } = await ctx.client.message.list({ sessionID: id, order: "asc", type: "user", limit: 1 });
       if (state.sessionID !== id) return;
-      const summary = summarize(first?.text);
-      // The earliest synced prompt replaces a follow-up enqueued while the sync was pending.
+      const summary = summarize(data[0]?.text);
+      // The earliest prompt replaces a follow-up enqueued while the sync was pending.
       if (!summary || summary === state.goal?.summary) return;
       state.goal = { summary, updated_at: nowUtc(), source: "initial-prompt" };
       flush();
