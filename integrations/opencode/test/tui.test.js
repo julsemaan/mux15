@@ -6,7 +6,7 @@ import path from "node:path";
 
 import plugin from "../tui.js";
 
-function harness({ messages = {}, roots = {}, status = {}, permissions = {} } = {}) {
+function harness({ messages = {}, roots = {}, status = {}, permissions = {}, forms = {}, families = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-opencode-tui-"));
   const old = process.env.MUX15_AGENTS_DIR;
   process.env.MUX15_AGENTS_DIR = dir;
@@ -20,7 +20,9 @@ function harness({ messages = {}, roots = {}, status = {}, permissions = {} } = 
       session: {
         status: id => status[id] || "idle",
         root: id => roots[id] || id,
+        family: id => families[id] || [id],
         permission: { list: id => permissions[id] },
+        form: { list: id => forms[id] },
         message: { sync: async () => {}, list: id => messages[id] || [] },
       },
     },
@@ -133,6 +135,29 @@ test("route change keeps agent id and started_at and picks up live state", () =>
     assert.equal(second.x_meta.opencode.session_id, "s2");
     assert.equal("goal" in second, false);
     assert.equal(second.task.state, "input-required");
+  } finally { h.done(); }
+});
+
+test("route change restores pending forms and subagent permissions", () => {
+  const h = harness({
+    roots: { child: "s2", sub: "s3" },
+    families: { s2: ["s2", "child"], s3: ["s3", "sub"] },
+    forms: { child: [{ id: "f", title: "T", fields: [{ description: "Pick a branch" }] }] },
+    permissions: { sub: [{ id: "p" }] },
+  });
+  try {
+    h.route("s1");
+    h.emit("noop", {});
+    h.route("s2");
+    h.emit("noop", {});
+    let record = h.read();
+    assert.equal(record.task.state, "input-required");
+    assert.equal(record.task.summary, "Pick a branch");
+    h.route("s3");
+    h.emit("noop", {});
+    record = h.read();
+    assert.equal(record.task.state, "input-required");
+    assert.equal(record.task.summary, "Waiting for permission");
   } finally { h.done(); }
 });
 

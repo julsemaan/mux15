@@ -15,6 +15,8 @@ import {
 const ROUTE_POLL_MS = 1_000;
 const BLOCK_CLEARED = new Set(["form.replied", "form.cancelled", "permission.replied"]);
 
+const formSummary = form => summarize(form.fields?.[0]?.description || form.title) || "Waiting for user input";
+
 // One TUI process writes one record for the session on screen. New chats reuse it, so started_at survives /new.
 function setup(ctx) {
   const agentId = createAgentId();
@@ -70,7 +72,11 @@ function setup(ctx) {
     if (!id) return flush();
     state.sessionID = id;
     if (ctx.data.session.status(id) === "running") state.active = "Working";
-    if (ctx.data.session.permission.list(id)?.length) state.blocked = "Waiting for permission";
+    // Same scope as onEvent: the session and its subagents. family() includes the whole tree.
+    const sessions = [id, ...ctx.data.session.family(id).filter(s => s !== id && ctx.data.session.root(s) === id)];
+    const form = sessions.flatMap(s => ctx.data.session.form.list(s) ?? [])[0];
+    if (form) state.blocked = formSummary(form);
+    else if (sessions.some(s => ctx.data.session.permission.list(s)?.length)) state.blocked = "Waiting for permission";
     flush();
     void restoreGoal(id);
   };
@@ -107,8 +113,7 @@ function setup(ctx) {
 
     if (!sid || ctx.data.session.root(sid) !== cur) return;
     if (type === "form.created") {
-      const form = e.data.form;
-      state.blocked = summarize(form.fields?.[0]?.description || form.title) || "Waiting for user input";
+      state.blocked = formSummary(e.data.form);
     } else if (type === "permission.asked") state.blocked = "Waiting for permission";
     else if (BLOCK_CLEARED.has(type)) state.blocked = undefined;
     else return;
