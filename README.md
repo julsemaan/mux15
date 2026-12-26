@@ -2,8 +2,6 @@
 
 [![xkcd 927: Standards](https://imgs.xkcd.com/comics/standards.png)](https://xkcd.com/927/)
 
-There are 14 competing ways to run terminal sessions and coding agents side by side. mux15 is the 15th. The difference is that it isn't a new multiplexer. It's a sidebar on top of tmux, and every session in it is a tmux session you can attach to without it.
-
 This project originates from the friction I've felt trying other terminals and cockpits around tmux. I've never felt they respected the spirit of tmux and allowed me to carry my own tmux configs and workflow. mux15 lives on top of your existing tmux and is made so you have a single view of your agents across all your machines and your agentic tmux workflows.
 
 - **It feels like your tmux.** Your prefix, keybindings, plugins and existing tmux workflows work as usual. mux15 has a light configuration layer it adds on top of it and you can decide to leave it all out.
