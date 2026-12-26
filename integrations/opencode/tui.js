@@ -60,9 +60,12 @@ function setup(ctx) {
       const first = ctx.data.session.message.list(id)
         ?.filter(message => message.type === "user")
         .sort((a, b) => a.time.created - b.time.created)[0];
-      if (state.sessionID !== id || state.goal) return;
-      setGoal(summarize(first?.text));
-      if (state.goal) flush();
+      if (state.sessionID !== id) return;
+      const summary = summarize(first?.text);
+      // The earliest synced prompt replaces a follow-up enqueued while the sync was pending.
+      if (!summary || summary === state.goal?.summary) return;
+      state.goal = { summary, updated_at: nowUtc(), source: "initial-prompt" };
+      flush();
     } catch {}
   };
 

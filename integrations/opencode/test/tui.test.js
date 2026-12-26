@@ -80,6 +80,21 @@ test("routing to a session restores the goal from messages", async () => {
   } finally { h.done(); }
 });
 
+test("follow-up enqueued during a pending sync does not replace the original goal", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const h = harness({ sync: () => pending, messages: { s1: [{ type: "user", text: "Original", time: { created: 1 } }] } });
+  try {
+    h.route("s1");
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "Follow-up" } } });
+    release();
+    await settle();
+    const record = h.read();
+    assert.equal(record.goal.summary, "Original");
+    assert.equal(record.task.summary, "Follow-up");
+  } finally { h.done(); }
+});
+
 test("prompt sets goal and working; success clears the task", () => {
   const h = harness();
   try {
