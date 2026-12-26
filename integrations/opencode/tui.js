@@ -64,9 +64,10 @@ function setup(ctx) {
 
   const sync = () => {
     const route = ctx.ui.router.current();
-    if (route?.type !== "session" || route.sessionID === state.sessionID) return;
-    const id = route.sessionID;
+    const id = route?.type === "session" ? route.sessionID : undefined;
+    if (id === state.sessionID) return;
     for (const key of Object.keys(state)) delete state[key];
+    if (!id) return flush();
     state.sessionID = id;
     if (ctx.data.session.status(id) === "running") state.active = "Working";
     if (ctx.data.session.permission.list(id)?.length) state.blocked = "Waiting for permission";

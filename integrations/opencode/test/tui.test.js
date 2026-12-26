@@ -34,6 +34,7 @@ function harness({ messages = {}, roots = {}, status = {}, permissions = {} } = 
       return JSON.parse(fs.readFileSync(path.join(dir, files[0]), "utf8"));
     },
     route(sessionID) { route = { type: "session", sessionID }; },
+    home() { route = { type: "home" }; },
     emit(type, data) { handler?.({ details: { type, data } }); },
     done() {
       cleanup();
@@ -132,6 +133,23 @@ test("route change keeps agent id and started_at and picks up live state", () =>
     assert.equal(second.x_meta.opencode.session_id, "s2");
     assert.equal("goal" in second, false);
     assert.equal(second.task.state, "input-required");
+  } finally { h.done(); }
+});
+
+test("returning home clears the previous session", () => {
+  const h = harness();
+  try {
+    h.route("s1");
+    h.emit("session.inbox.enqueued", { sessionID: "s1", item: { type: "user", payload: { text: "One" } } });
+    h.home();
+    h.emit("noop", {});
+    let record = h.read();
+    assert.equal("goal" in record, false);
+    assert.equal("task" in record, false);
+    assert.equal("session_id" in record.x_meta.opencode, false);
+    h.emit("session.execution.started", { sessionID: "s1" });
+    record = h.read();
+    assert.equal("task" in record, false);
   } finally { h.done(); }
 });
 
