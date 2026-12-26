@@ -17,7 +17,7 @@ CLAUDE_INSTALL = [
     ("claude", "plugin", "marketplace", "add", agents.MARKETPLACE),
     ("claude", "plugin", "install", agents.PLUGIN),
 ]
-CODEX_LIST = ("codex", "plugin", "list", "--json")
+CODEX_LIST = ("codex", "plugin", "list", "--json", "--marketplace", agents.MARKETPLACE_NAME)
 CODEX_INSTALL = [
     ("codex", "plugin", "marketplace", "add", agents.MARKETPLACE),
     ("codex", "plugin", "add", agents.PLUGIN),
@@ -45,6 +45,7 @@ class AgentsInstallTest(unittest.TestCase):
         self.addCleanup(run.stop)
 
     def fake_run(self, command, **kwargs):
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         command = tuple(command)
         self.calls.append(command)
         return self.responses.get(command, subprocess.CompletedProcess(command, 0, "", ""))
@@ -92,6 +93,18 @@ class AgentsInstallTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(lines[:3], ["claude: already installed", "codex: already installed", "pi: already installed"])
         self.assertEqual(self.calls, [CLAUDE_LIST, CODEX_LIST, PI_LIST])
+
+    def test_names_the_agent_before_running_its_commands(self):
+        self.on_path = {"codex"}
+        output = StringIO()
+
+        def run(command, **_kwargs):
+            self.assertEqual(output.getvalue().splitlines()[-1], "codex: ")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch.object(agents.subprocess, "run", side_effect=run) as commands, redirect_stdout(output):
+            agents.install()
+        self.assertEqual(commands.call_count, 3)
 
     def test_claude_project_scope_install_still_installs_for_user(self):
         self.on_path = {"claude"}
