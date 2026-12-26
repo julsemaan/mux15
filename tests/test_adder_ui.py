@@ -1,0 +1,161 @@
+import curses
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+from mux15 import adder_ui, config, operations, tui
+from mux15.adder import Adder
+from mux15.names import Target
+from mux15.operations import EffectResult
+from mux15.popup_ui import LIST_TOP
+from mux15.sessions import MUX15_MISSING
+from tests.test_adder import adder_workspace
+from tests.test_finder_ui import FakeWindow, frame_text
+
+
+class AdderUITest(unittest.TestCase):
+    def setUp(self):
+        self.workspace = adder_workspace()
+        self.effects = []
+        for name, value in (("curs_set", 1), ("mousemask", (0, 0)),
+                            ("get_escdelay", 1000), ("set_escdelay", None)):
+            patcher = patch.object(curses, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for target, name in ((tui, "init_colors"), (config, "add_host"), (config, "remove_host")):
+            patcher = patch.object(target, name)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+        self.perform = self.patch_perform(lambda effect: EffectResult(effect, ()))
+
+    def patch_perform(self, behavior):
+        def perform(effect):
+            self.effects.append(effect)
+            self.current_at_call = effect.navigation_current()
+            return behavior(effect)
+        patcher = patch.object(operations, "perform", side_effect=perform)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def select(self, query, key):
+        """Keys that type query and then move the selection to key."""
+        adder = Adder(self.workspace)
+        adder.set_query(query)
+        index = [row.key for row in adder.rows].index(key)
+        return list(query) + [curses.KEY_UP] * len(adder.rows) + [curses.KEY_DOWN] * index
+
+    def run_ui(self, keys, size=(20, 80)):
+        window = FakeWindow(list(keys) + [-1] * 1000, size)
+        return adder_ui.run(window, self.workspace), window
+
+    def test_render_shows_tree_reasons_tracked_and_hints(self):
+        result, window = self.run_ui(["\x03"])
+        self.assertFalse(result)
+        text = frame_text(window.frames[0])
+        for expected in ("localhost", "main @localhost", "deploy @dev-box", " tracked", "down: auth failed",
+                         "add host", "Tab", "Ctrl-D", "remove host", "Search hosts and sessions"):
+            self.assertIn(expected, text)
+
+    def test_enter_on_each_row_kind_produces_its_effect(self):
+        cases = [
+            ("main", "add_switch", Target("local", "main"), ""),
+            ("deploy", "switch", Target("ssh", "deploy", "dev-box"), ""),
+            ("zzz", "create", Target("local", "zzz"), ""),
+            ("zzz bare", "create", Target("ssh", "zzz", "bare"), MUX15_MISSING),
+        ]
+        for query, kind, target, message in cases:
+            with self.subTest(query=query):
+                self.effects.clear()
+                result, _ = self.run_ui(list(query) + ["\n"])
+                self.assertTrue(result)
+                effect = self.effects[0]
+                self.assertEqual((effect.kind, effect.target, effect.message), (kind, target, message))
+                self.assertTrue(self.current_at_call)
+
+    def test_error_keeps_popup_open(self):
+        self.perform.side_effect = lambda effect: EffectResult(effect, (), "boom")
+        result, window = self.run_ui(list("main") + ["\n"] + [-1] * 50 + ["\x03"])
+        self.assertFalse(result)
+        self.assertTrue(any("boom" in frame_text(frame) for frame in window.frames))
+
+    def test_ctrl_c_during_add_cancels_and_waits_for_worker(self):
+        started, release = Event(), Event()
+
+        def slow(effect):
+            started.set()
+            release.wait(2)
+            stale = not effect.navigation_current()
+            return EffectResult(effect, (), stale_navigation=stale)
+
+        self.perform.side_effect = slow
+
+        def ctrl_c():
+            started.wait(2)
+            return "\x03"
+
+        def let_go():
+            release.set()
+            return -1
+
+        window = FakeWindow(list("main") + ["\n", ctrl_c, let_go] + [-1] * 1000)
+        self.assertFalse(adder_ui.run(window, self.workspace))
+        self.assertTrue(any("Cancelling…" in frame_text(frame) for frame in window.frames))
+
+    def test_unavailable_host_shows_reason(self):
+        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x03"])
+        self.assertTrue(frame_text(window.frames[-1]).endswith("down: auth failed"))
+        self.perform.assert_not_called()
+
+    def test_ctrl_d_removes_host_only_after_yes(self):
+        self.run_ui(self.select("down", ("down",)) + ["\x04", "n", "\x03"])
+        self.remove_host.assert_not_called()
+        _, window = self.run_ui(self.select("down", ("down",)) + ["\x04", "y", "\x03"])
+        self.remove_host.assert_called_once_with("down")
+        self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
+        # Localhost cannot be removed.
+        _, window = self.run_ui([curses.KEY_UP] * 5 + ["\x04", "y", "\x03"])
+        self.remove_host.assert_called_once()
+        self.assertIn("localhost can't be removed", frame_text(window.frames[-2]))
+
+    def test_host_field_saves_valid_host_and_reports_invalid(self):
+        to_add_host = [curses.KEY_DOWN] * 50 + ["\n"]
+        _, window = self.run_ui(to_add_host + list("me@new") + ["\n", "\x03"])
+        self.add_host.assert_called_once_with("me@new")
+        self.assertIn("Host: ", frame_text(window.frames[-3]))
+        self.assertIn("> ", frame_text(window.frames[-1]))
+        self.add_host.side_effect = SystemExit("Invalid host: 'bad host'")
+        _, window = self.run_ui(to_add_host + list("bad host") + ["\n", "\x03"])
+        self.assertIn("Invalid host", frame_text(window.frames[-1]))
+        # Enter on an empty field returns to the list.
+        self.add_host.reset_mock()
+        _, window = self.run_ui(to_add_host + ["\n", "\x03"])
+        self.add_host.assert_not_called()
+        self.assertIn("Search hosts", frame_text(window.frames[-1]))
+
+    def test_mouse_click_selects_toggles_and_activates(self):
+        # Row 0 is localhost; its disclosure arrow sits at column 0. Row 1 is main.
+        clicks = iter([(0, 0, LIST_TOP, 0, curses.BUTTON1_CLICKED),
+                       (0, 0, LIST_TOP, 0, curses.BUTTON1_CLICKED),
+                       (0, 10, LIST_TOP + 1, 0, curses.BUTTON1_CLICKED)])
+        with patch.object(curses, "getmouse", side_effect=lambda: next(clicks)):
+            result, window = self.run_ui([curses.KEY_MOUSE] * 3)
+        self.assertTrue(result)
+        self.assertEqual(self.effects[0].target, Target("local", "main"))
+        self.assertNotIn("main @localhost", frame_text(window.frames[1]))
+
+    def test_escape_does_nothing(self):
+        result, _ = self.run_ui(["\x1b", "\x03"])
+        self.assertFalse(result)
+        self.perform.assert_not_called()
+
+    def test_main_maps_result_to_exit_status(self):
+        with patch.object(adder_ui.runtime, "WorkspaceReader"), patch.object(adder_ui.locale, "setlocale"), \
+                patch.object(adder_ui.curses, "wrapper", return_value=True):
+            self.assertEqual(adder_ui.main(), 0)
+        with patch.object(adder_ui.runtime, "WorkspaceReader"), patch.object(adder_ui.locale, "setlocale"), \
+                patch.object(adder_ui.curses, "wrapper", return_value=False):
+            self.assertEqual(adder_ui.main(), 130)
+
+
+if __name__ == "__main__":
+    unittest.main()
