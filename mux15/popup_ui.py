@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import curses
 from dataclasses import dataclass
+import os
+import sys
 from threading import Event
 from typing import TypeVar
 import unicodedata
@@ -30,6 +32,14 @@ def right_clicked(buttons: int) -> bool:
     return bool(buttons & (curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED))
 
 
+def motion_tracking(on: bool) -> None:
+    """Toggle any-motion mouse reports (mode 1003); curses only asks the terminal for clicks."""
+    try:
+        os.write(sys.stdout.fileno(), b"\033[?1003h" if on else b"\033[?1003l")
+    except (OSError, ValueError):
+        pass  # Not a terminal; hover just won't highlight.
+
+
 @dataclass
 class MenuItem:
     label: str
@@ -45,7 +55,7 @@ class Menu:
     y: int
     x: int
     items: list[MenuItem]
-    selected: int = 0
+    selected: int | None = 0  # None while the pointer is outside the menu, as in tmux
 
 
 class Popup:
@@ -151,7 +161,13 @@ class Popup:
             self.put(self.height - 1, 0, status, tui.color("danger") if self.error else tui.color("hints"))
 
     def open_menu(self, y: int, x: int, title: str, items: list[MenuItem]) -> None:
-        self.menu = Menu(title, y, x, items) if items else None
+        if items:
+            self.menu = Menu(title, y, x, items)
+            motion_tracking(True)  # Hover moves the highlight, like tmux's display-menu -M
+
+    def close_menu(self) -> None:
+        self.menu = None
+        motion_tracking(False)
 
     def _menu_lines(self) -> list[str]:
         """Item text padded to one width, with "(key)" right-aligned like tmux."""
@@ -193,22 +209,29 @@ class Popup:
         """Drive the open menu like a tmux menu: arrows, Enter, item keys, clicks; Esc, q or an outside click close."""
         menu = self.menu
         if key in (curses.KEY_UP, curses.KEY_DOWN):
-            menu.selected = (menu.selected + (-1 if key == curses.KEY_UP else 1)) % len(menu.items)
+            step = -1 if key == curses.KEY_UP else 1
+            start = menu.selected if menu.selected is not None else (0 if step == -1 else -1)
+            menu.selected = (start + step) % len(menu.items)
         elif key in ("\n", "\r", curses.KEY_ENTER):
-            self._run_menu_item(menu.selected)
+            if menu.selected is not None:
+                self._run_menu_item(menu.selected)
         elif key in ("\x1b", 27, "q"):
-            self.menu = None
+            self.close_menu()
         elif key == curses.KEY_MOUSE:
             event = read_mouse()
-            if event is None or not (clicked(event[2]) or right_clicked(event[2])):
+            if event is None:
                 return
-            x, y, _ = event
+            x, y, buttons = event
             top, left, width = self._menu_box(self._menu_lines())
             index = y - top - 1
-            if left < x <= left + width and 0 <= index < len(menu.items):
-                self._run_menu_item(index)
-            else:
-                self.menu = None
+            inside = left < x <= left + width and 0 <= index < len(menu.items)
+            if clicked(buttons) or right_clicked(buttons):
+                if inside:
+                    self._run_menu_item(index)
+                else:
+                    self.close_menu()
+            elif buttons & curses.REPORT_MOUSE_POSITION:
+                menu.selected = index if inside else None
         else:
             # ponytail: matches printable keys and _KEY_NAMES; other tmux key names only show as hints.
             name = _KEY_NAMES.get(key, key)
@@ -219,7 +242,7 @@ class Popup:
 
     def _run_menu_item(self, index: int) -> None:
         action = self.menu.items[index].action
-        self.menu = None
+        self.close_menu()
         action()
 
     def finish_render(self) -> None:
@@ -291,7 +314,7 @@ def terminal(stdscr) -> Iterator[None]:
     try:
         try:
             old_cursor = curses.curs_set(1)
-            _, old_mouse = curses.mousemask(curses.ALL_MOUSE_EVENTS)
+            _, old_mouse = curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
         except curses.error:
             pass
         yield

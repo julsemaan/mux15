@@ -329,6 +329,8 @@ def run(
                 if popup.cancelling:
                     return False
     finally:
+        if popup.menu is not None:
+            popup.close_menu()  # Turns motion reports back off
         popup.closed.set()
 
 

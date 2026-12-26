@@ -2,9 +2,9 @@ import curses
 from threading import Event
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
-from mux15 import adder_ui, config, operations, tui
+from mux15 import adder_ui, config, operations, popup_ui, tui
 from mux15.adder import Adder
 from mux15.names import Target
 from mux15.operations import EffectResult
@@ -23,7 +23,8 @@ class AdderUITest(unittest.TestCase):
             patcher = patch.object(curses, name, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for target, name in ((tui, "init_colors"), (config, "add_host"), (config, "remove_host")):
+        for target, name in ((tui, "init_colors"), (config, "add_host"), (config, "remove_host"),
+                             (popup_ui, "motion_tracking")):
             patcher = patch.object(target, name)
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
@@ -176,11 +177,11 @@ class AdderUITest(unittest.TestCase):
         run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
         self.remove_host.assert_called_once_with("down")
 
-    def run_menu(self, row_label, keys):
+    def run_menu(self, row_label, keys, mouse=()):
         """Right-click the row labelled row_label, then send keys; wait for any effect before Ctrl-C."""
         rows = Adder(self.workspace).rows
         y = LIST_TOP + [row.label for row in rows].index(row_label)
-        events = iter([(0, 0, y, 0, curses.BUTTON3_PRESSED)])
+        events = iter([(0, 0, y, 0, curses.BUTTON3_PRESSED), *mouse])
         settle = lambda: (time.sleep(0.2), -1)[1]  # noqa: E731
         with patch.object(curses, "getmouse", side_effect=lambda: next(events)):
             return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"])
@@ -213,6 +214,23 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_menu("deploy @dev-box", rename + ["\x1b"])
         self.assertIn("Search hosts and sessions", frame_text(window.frames[-1]))
         self.assertEqual(self.effects, [])
+
+    def test_hover_moves_the_highlight_like_tmux(self):
+        # deploy is the 6th row; its menu opens below it: border, Switch, Rename, Kill.
+        rename_y = LIST_TOP + 5 + 3
+        hover = [(0, 3, rename_y, 0, curses.REPORT_MOUSE_POSITION), (0, 40, rename_y, 0, curses.REPORT_MOUSE_POSITION),
+                 (0, 3, rename_y, 0, curses.REPORT_MOUSE_POSITION)]
+        _, window = self.run_menu("deploy @dev-box", [curses.KEY_MOUSE] * 3 + ["\n"], hover)
+
+        def highlighted(frame):
+            return [text.strip() for _, _, text, attr in frame[0] if attr == popup_ui.Popup.selection_attr()
+                    and text.strip() in ("Switch", "Rename       (e)", "Kill         (x)")]
+
+        self.assertEqual(highlighted(window.frames[1]), ["Switch"])
+        self.assertEqual(highlighted(window.frames[2]), ["Rename       (e)"])
+        self.assertEqual(highlighted(window.frames[3]), [])  # Pointer left the menu
+        self.assertIn("Name: deploy", frame_text(window.frames[-1]))  # Enter ran the hovered item
+        self.assertEqual(self.motion_tracking.call_args_list, [call(True), call(False)])
 
     def test_host_menu_item_keys(self):
         _, window = self.run_menu("localhost", ["\t"])
