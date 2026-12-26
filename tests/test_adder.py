@@ -64,6 +64,10 @@ class AdderTest(unittest.TestCase):
         self.assertIn(("dev-box", "main"), creates)
         self.assertIsNone(create_name(Host("down", False, False, "auth failed"), ["x"]))
 
+    def test_create_keeps_query_case(self):
+        self.adder.set_query("MyProject DEV")
+        self.assertEqual([row.key for row in self.adder.rows if row.kind == "create"], [("dev-box", "MyProject")])
+
     def test_without_matches_selection_goes_to_first_create_row(self):
         self.adder.set_query("zzz")
         self.assertEqual(self.adder.selected, ("", "zzz"))

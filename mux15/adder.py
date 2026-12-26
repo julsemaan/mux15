@@ -58,7 +58,7 @@ def _score(fields: list[tuple[str, int]], terms: list[str]):
 def create_name(host: Host, terms: list[str]) -> str | None:
     """The session name a query offers to create on host, if any."""
     if len(terms) > 1:
-        terms = [term for term in terms if _match(host.label, term) is None]
+        terms = [term for term in terms if _match(host.label, term.casefold()) is None]
     if len(terms) != 1 or not host.addable:
         return None
     name = terms[0]
@@ -113,7 +113,8 @@ class Adder:
         self._rebuild(choose=choose)
 
     def _rebuild(self, choose: bool = False) -> None:
-        terms = self.query.casefold().split()
+        raw = self.query.split()
+        terms = [term.casefold() for term in raw]
         tracked = {session.target for session in self.workspace.sessions}
         groups = []
         for order, host in enumerate(self.workspace.hosts):
@@ -127,7 +128,7 @@ class Adder:
             if terms:
                 sessions.sort(key=lambda item: item[0])
             children = [row for _, row in sessions]
-            name = create_name(host, terms) if terms else None
+            name = create_name(host, raw) if terms else None
             if name is not None:
                 children.insert(0, Row((host.name, name), "create", name, 1, host, name))
             own = _score([(host.label, 0)], terms)
