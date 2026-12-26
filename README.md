@@ -4,29 +4,31 @@
 
 There are 14 competing ways to run terminal sessions and coding agents side by side. mux15 is the 15th. The difference is that it isn't a new multiplexer. It's a sidebar on top of tmux, and every session in it is a tmux session you can attach to without it.
 
-- **It feels like your tmux.** The server your sessions run on loads your `~/.tmux.conf` first, so your prefix, keybindings and plugins work as usual. mux15 then adds its own colors, a new-window button, `mouse on`, `set-clipboard on`, `allow-passthrough on` and bell monitoring. Set `tmux_config_overlay = false` to leave all of that out.
-- **It can't break what you already have running.** Your mux15 sessions live on a separate tmux server, `mux15.inner`, on each machine. mux15 doesn't list or change sessions on your default tmux server.
+This project originates from the friction I've felt trying other terminals and cockpits around tmux. I've never felt they respected the spirit of tmux and allowed me to carry my own tmux configs and workflow. mux15 lives on top of your existing tmux and is made so you have a single view of your agents across all your machines and your agentic tmux workflows.
+
+- **It feels like your tmux.** Your prefix, keybindings, plugins and existing tmux workflows work as usual. mux15 has a light configuration layer it adds on top of it and you can decide to leave it all out.
+- **Try it without any risk.** Your mux15 sessions live on a separate tmux server on each machine. mux15 doesn't list or change sessions on your default tmux server.
 - **It behaves the same on every machine.** mux15 ships its own tmux, so local and remote sessions run on the same version whatever the machine has installed.
 
 ## Install
 
-You need Linux or macOS, and OpenSSH to reach other machines. mux15 bundles tmux for x86_64 and arm64. Other platforms need tmux on PATH.
+It runs on Linux or macOS. You'll need OpenSSH to reach other machines.
+
+Install it with:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh
 ```
 
-Restart your shell, or run `export PATH="$HOME/.local/bin:$PATH"`. Install mux15 the same way on each remote machine where you want sessions. Run the command again to upgrade.
+Restart your shell, or run `export PATH="$HOME/.local/bin:$PATH"`.
+
+If you already use [uv](https://docs.astral.sh/uv/) 0.8.5 or newer, `uv tool install mux15` works too.
 
 To uninstall:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --uninstall
 ```
-
-If you already use [uv](https://docs.astral.sh/uv/) 0.8.5 or newer, `uv tool install mux15` works too.
-
-Coming from letee? See [migrating from letee](https://github.com/julsemaan/mux15/blob/main/docs/migrating-from-letee.md).
 
 ## Open your first session
 
@@ -37,7 +39,7 @@ Coming from letee? See [migrating from letee](https://github.com/julsemaan/mux15
 
 `C-s` is the sidebar's prefix. Your own tmux prefix still works inside the session.
 
-Closing mux15 leaves your sessions running. After a reboot, mux15 [brings them back](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart) with their windows, layout, working directories and pane contents. To attach to one without the sidebar, run `mux15 tmux -L mux15.inner attach -t NAME`.
+Closing mux15 leaves your sessions running. After a reboot, mux15 [brings them back](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart) with their windows, layout, working directories and pane contents.
 
 ## See your coding agents
 
