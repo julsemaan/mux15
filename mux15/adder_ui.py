@@ -151,6 +151,7 @@ class _Popup(Popup):
 
     def ask_remove(self, row: Row) -> None:
         if row.host.name:
+            self.error = ""
             self.removing = row.host.name
         else:
             self.error = "localhost can't be removed"

@@ -138,6 +138,9 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_ui([curses.KEY_UP] * 5 + ["\x04", "y", "\x03"])
         self.remove_host.assert_called_once()
         self.assertIn("localhost can't be removed", frame_text(window.frames[-2]))
+        # A previous error must not hide the confirmation prompt.
+        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x04", "\x03"])
+        self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
 
     def test_host_field_saves_valid_host_and_reports_invalid(self):
         to_add_host = [curses.KEY_DOWN] * 50 + ["\n"]
