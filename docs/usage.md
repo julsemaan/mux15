@@ -90,6 +90,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 init` | Create missing `config.toml` and `wrapper.tmux.conf` files. |
 | `mux15 list` | List discovered local and remote targets. |
 | `mux15 find-work` | Open Find in an existing cockpit. |
+| `mux15 add-session` | Open Add session in an existing cockpit. |
 | `mux15 list-servers` | List running verified mux15 outer servers. |
 | `mux15 agents install` | Install the mux15 plugin into supported coding agents on PATH. See [coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md). |
 | `mux15 agents list` | List the agents reporting on this machine. |
@@ -129,7 +130,7 @@ The keys below are the defaults. They use the default outer prefix, `C-s`.
 | Key | Action |
 | --- | --- |
 | `C-s s` | Show the sidebar and select the active session in Sessions without switching. Recreate it if it was quit. |
-| `C-s +` | Show the sidebar and open the Add session menu. Recreate it if it was quit. |
+| `C-s +` | Open Add session without changing the sidebar layout. |
 | `C-s a` | Show the sidebar and select the active agent in Agents without switching. Recreate it if it was quit. |
 | `C-s f` | Open Find without changing the sidebar layout. |
 | `C-s Left` / `C-s Right` | Jump to the previous or next agent in displayed order across tracked sessions, wrapping at both ends. |
@@ -211,19 +212,16 @@ At startup and during discovery, mux15 automatically recreates absent tracked se
 
 Remove a session from tracking to stop automatic recreation. Killing through mux15 also removes it from that cockpit's tracked list. Another cockpit still tracking the same inner session can recreate it. Killing a tracked session outside mux15 causes it to be recreated. Prefix remove/kill actions use the active right-pane target, never the sidebar selection. For these actions, absent or untracked active targets show a status message and do nothing.
 
-## Add session menu
+## Add session
 
-The Add screen searches discovered sessions and creates new ones:
+Press `C-s +`, click `＋ add` in the sidebar, or run `mux15 add-session` to open the Add session popup. Like Find, it needs an existing cockpit and leaves the sidebar layout unchanged.
 
-- `C-s +` opens a location picker, then the search for the chosen location.
-- `add host` in the picker prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
-- `r` on a remote host row removes it from `hosts` after a `y/N` prompt. Selecting an unavailable host shows why it failed. Localhost can't be removed.
-- Typing searches every discovered session on the chosen host's `mux15.inner` server, including tracked sessions. A `＋` row appears when the typed name is free and valid.
-- `Enter` on a tracked session switches to it without changing tracked-session state.
-- `Enter` on an untracked session tracks it and switches to it.
-- `Enter` on the `＋` row creates, tracks, and switches to a new session. `Esc` goes back one level, or closes the Add screen.
-
-When the Add menu is closed, the independently navigable Agents region remains below the `AGENTS` divider.
+- The tree lists localhost, then each host from `config.toml`, with every session discovered on its `mux15.inner` server. Tracked sessions are marked. Unavailable hosts show why and list no sessions. `Tab` collapses or expands a host.
+- Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, words matching a host narrow creation to that host and the remaining word is the name. For example, `api prod` offers `api` on `prod` only.
+- `Enter` on a tracked session switches to it. `Enter` on an untracked session tracks it and switches to it. `Enter` on a `＋` row creates, tracks, and switches to the new session.
+- `＋ add host` prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
+- `Ctrl-D` on a remote host removes it from `hosts` after a `y/N` prompt. Localhost can't be removed.
+- `Ctrl-C` cancels. `Esc` does nothing.
 
 ## Mouse controls
 
@@ -232,8 +230,8 @@ When the Add menu is closed, the independently navigable Agents region remains b
 - Click a tracked session's `↕` handle, or `:` in ASCII mode, hover the destination, then click the destination row to move it. The source and insertion target highlight while moving.
 - Press `Esc`, click the background, or click the source handle again to cancel a move. Hovering `↑ more` or `↓ more` auto-scrolls.
 - Right-click an agent to open the native tmux `Kill` menu. Confirmation sends `SIGTERM` to the foreground process group while the pane and shell survive. Right-click does not switch the session or agent pane.
-- Click `＋ add`, a location row, `add host`, an untracked session row, or the `＋` create row to activate the same flow as `Enter`.
-- Click `‹ back`, or `< back` in ASCII mode, in the Add-session top bar to go back one level, like `Esc`.
+- Click `＋ add` to open Add session.
+- Click `‹ back`, or `< back` in ASCII mode, in the Rename top bar to go back, like `Esc`.
 - Wheel over Sessions or Agents scrolls the region under the pointer without keyboard focus or changing selection.
 - Right-pane mouse events are forwarded by outer tmux to mouse-aware applications.
 - Live border dragging is disabled, so text selection can cross the sidebar divider without resizing it.

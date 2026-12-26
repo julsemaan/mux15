@@ -32,8 +32,8 @@ Coming from letee? See [migrating from letee](https://github.com/julsemaan/mux15
 
 1. Run `mux15`. The sidebar is on the left and your session goes on the right.
 2. Click `+ add`, or press `C-s +`.
-3. Pick this machine, or `add host` for an SSH alias or `user@host`.
-4. Type a name and press `Enter`. An existing session with that name opens. Otherwise mux15 creates it.
+3. Type a name. To pick the host, add its name as a second word, like `api prod`.
+4. Press `Enter` on an existing session to open it, or on a `＋` row to create it.
 
 `C-s` is the sidebar's prefix. Your own tmux prefix still works inside the session.
 
@@ -77,7 +77,7 @@ For keyboard enthusiasts, these are the default keys.
 
 ### Add session
 
-`C-s +` opens the Add session screen. Pick a location first, or choose `add host` to add an SSH alias or `user@host` without restarting. Typing searches every discovered session on that host, including tracked sessions. Press `Enter` on a tracked match to switch to it, an untracked match to track and open it, or the `＋` row to create and track a new session.
+`C-s +` or the sidebar's `＋ add` button opens a popup that looks like Find. It lists every host with its sessions, localhost first. Typing searches session and host names. Press `Enter` on a tracked session to switch to it, an untracked session to track and open it, or a `＋` row to create and track a new session. `＋ add host` adds an SSH alias or `user@host` without restarting, and `Ctrl-D` removes the selected host.
 
 ### Open selection
 
