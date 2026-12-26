@@ -268,6 +268,10 @@ class AdderUITest(unittest.TestCase):
         self.run_menu("down: auth failed", ["\x04", "y"])
         self.remove_host.assert_called_once_with("down")
 
+    def test_add_host_row_menu_opens(self):
+        _, window = self.run_menu("add host", ["\x1b"])
+        self.assertIn("Add host", frame_text(window.frames[1]))
+
     def test_escape_does_nothing(self):
         result, _ = self.run_ui(["\x1b", "\x03"])
         self.assertFalse(result)

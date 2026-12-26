@@ -168,7 +168,7 @@ class _Popup(Popup):
         self.open_field(_Field("Name: ", "session-name", NAME_RULE, "rename", save, row.session))
 
     def menu_title(self, row: Row) -> str:
-        return f"{row.session}@{row.host.label}" if row.kind == "session" else row.host.label
+        return f"{row.session}@{row.host.label}" if row.kind == "session" else (row.host.label if row.host else row.label)
 
     def menu_items(self, row: Row) -> list[MenuItem]:
         """The row's actions; session items match the sidebar's session menu."""
