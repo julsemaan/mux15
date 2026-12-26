@@ -1,6 +1,6 @@
 {
   "name": "mux15-integrations",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Workspace for mux15's coding agent integrations",
   "license": "Apache-2.0",

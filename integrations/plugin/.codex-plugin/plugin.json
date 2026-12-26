@@ -1,6 +1,6 @@
 {
   "name": "mux15",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Show Codex sessions and their status in mux15.",
   "author": {
     "name": "Julien Semaan",
