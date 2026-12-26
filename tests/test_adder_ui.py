@@ -34,7 +34,7 @@ class AdderUITest(unittest.TestCase):
         self.perform = self.patch_perform(lambda effect: EffectResult(effect, ()))
 
     def patch_perform(self, behavior):
-        def perform(effect):
+        def perform(effect, raise_errors=False):
             self.effects.append(effect)
             self.current_at_call = effect.navigation_current()
             return behavior(effect)
@@ -78,15 +78,32 @@ class AdderUITest(unittest.TestCase):
                 self.assertTrue(self.current_at_call)
 
     def test_error_keeps_popup_open(self):
-        self.perform.side_effect = lambda effect: EffectResult(effect, (), "boom")
+        self.perform.side_effect = lambda effect, raise_errors=False: EffectResult(effect, (), "boom")
         result, window = self.run_ui(list("main") + ["\n"] + [-1] * 50 + ["\x03"])
         self.assertFalse(result)
         self.assertTrue(any("boom" in frame_text(frame) for frame in window.frames))
 
+    def test_transient_error_is_retried(self):
+        calls = iter([popup_ui.TransientError("connection lost"), None])
+
+        def flaky(effect):
+            error = next(calls)
+            if error:
+                raise error
+            return EffectResult(effect, ())
+
+        self.perform = self.patch_perform(flaky)
+        timing = config.Timing(retry_initial_delay=0.01, retry_max_delay=0.01)
+        with patch.object(config, "load_timing", return_value=timing):
+            result, _ = self.run_ui(list("main") + ["\n"])
+        self.assertTrue(result)
+        self.assertEqual(len(self.effects), 2)
+        self.assertEqual(self.perform.call_args.kwargs, {"raise_errors": True})
+
     def test_ctrl_c_during_add_cancels_and_waits_for_worker(self):
         started, release = Event(), Event()
 
-        def slow(effect):
+        def slow(effect, raise_errors=False):
             started.set()
             release.wait(2)
             stale = not effect.navigation_current()

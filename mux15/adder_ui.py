@@ -126,7 +126,7 @@ class _Popup(Popup):
 
         def worker() -> None:
             try:
-                self.results.put(retry(self, lambda: operations.perform(effect)))
+                self.results.put(retry(self, lambda: operations.perform(effect, raise_errors=True)))
             except (SystemExit, Exception) as error:
                 self.results.put(error)
 
