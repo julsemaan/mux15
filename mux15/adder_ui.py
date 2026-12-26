@@ -12,7 +12,7 @@ import time
 from . import config, operations, runtime, tui
 from .adder import Adder, Row
 from .operations import Effect, EffectResult
-from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry, terminal
+from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry, right_clicked, terminal
 from .sessions import MUX15_MISSING
 from .workspace import HOST_RULE, NAME_RULE, Workspace
 
@@ -90,6 +90,7 @@ class _Popup(Popup):
             if is_selected:
                 self.put(y, x, " " * max(0, self.width - x - 1), attr)
         self.render_footer(selected.path if selected else "", self.status())
+        self.render_menu()
         self.finish_render()
 
     def start(self, kind: str, row: Row, message: str = "") -> None:
@@ -124,6 +125,23 @@ class _Popup(Popup):
         else:
             self.start("create", row, MUX15_MISSING if row.host.status == MUX15_MISSING else "")
 
+    def ask_remove(self, row: Row) -> None:
+        if row.host.name:
+            self.removing = row.host.name
+        else:
+            self.error = "localhost can't be removed"
+
+    def menu_items(self, row: Row) -> list[tuple[str, Callable[[], None]]]:
+        """The same actions the keyboard offers for this row."""
+        if row.kind == "session":
+            return [("Switch" if row.tracked else "Track and open", lambda: self.activate(row))]
+        if row.kind == "host":
+            items = [("Collapse" if row.expanded else "Expand", lambda: self.adder.toggle(row.key))] if row.has_children else []
+            if row.host.name:
+                items.append(("Remove host", lambda: self.ask_remove(row)))
+            return items
+        return [("Create" if row.kind == "create" else "Add host", lambda: self.activate(row))]
+
     def save_host(self) -> None:
         host = self.host_field.strip()
         if host:
@@ -155,15 +173,20 @@ class _Popup(Popup):
 
     def mouse(self) -> None:
         event = read_mouse()
-        if event is None or self.wheel(event[2]) or not clicked(event[2]) or self.host_field is not None:
+        if event is None or self.wheel(event[2]) or self.host_field is not None:
             return
-        x, y, _ = event
+        x, y, buttons = event
+        if not (clicked(buttons) or right_clicked(buttons)):
+            return
         index = self.scroll + y - LIST_TOP
         if not (LIST_TOP <= y < LIST_TOP + self.capacity and index < len(self.adder.rows) and 0 <= x < self.width - 1):
             return
         row = self.adder.rows[index]
         self.adder.select(row.key)
         self.follow_selection = True
+        if right_clicked(buttons):
+            self.open_menu(y, x, self.menu_items(row))
+            return
         disclosure = self.disclosures.get(y)
         if disclosure and x == disclosure[0]:
             self.adder.toggle(row.key)
@@ -178,6 +201,8 @@ class _Popup(Popup):
             return True
         if self.removing is not None:
             self.confirm_remove(key)
+        elif self.menu is not None:
+            self.menu_key(key)
         elif key == curses.KEY_MOUSE:
             self.mouse()
         elif key == curses.KEY_RESIZE:
@@ -200,10 +225,7 @@ class _Popup(Popup):
         elif key == "\x04":
             row = self.adder.selected_row
             if row is not None and row.kind == "host":
-                if row.host.name:
-                    self.removing = row.host.name
-                else:
-                    self.error = "localhost can't be removed"
+                self.ask_remove(row)
         else:
             self.edit(key)
         return True

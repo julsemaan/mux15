@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import curses
+from dataclasses import dataclass
 from threading import Event
 from typing import TypeVar
 import unicodedata
@@ -24,6 +25,20 @@ def clicked(buttons: int) -> bool:
     return bool(buttons & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED | curses.BUTTON1_DOUBLE_CLICKED))
 
 
+def right_clicked(buttons: int) -> bool:
+    return bool(buttons & (curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED))
+
+
+@dataclass
+class Menu:
+    """Context menu drawn inside the popup; tmux can't stack display-menu over a popup."""
+
+    y: int
+    x: int
+    items: list[tuple[str, Callable[[], None]]]
+    selected: int = 0
+
+
 class Popup:
     """Base for a popup with an editable text line on row 0 and a scrolling list."""
 
@@ -38,6 +53,7 @@ class Popup:
         self.disclosures: dict[int, tuple[int, int]] = {}
         self.height = self.width = self.capacity = 0
         self.follow_selection = True
+        self.menu: Menu | None = None
 
     # The editable line. Subclasses decide what it edits.
     @property
@@ -124,6 +140,56 @@ class Popup:
         if self.height >= 6:
             self.put(self.height - 2, 0, path, tui.color("hints"))
             self.put(self.height - 1, 0, status, tui.color("danger") if self.error else tui.color("hints"))
+
+    def open_menu(self, y: int, x: int, items: list[tuple[str, Callable[[], None]]]) -> None:
+        self.menu = Menu(y, x, items) if items else None
+
+    def _menu_box(self) -> tuple[int, int, int]:
+        """Return (top, left, width) of the menu border, kept on screen."""
+        menu = self.menu
+        width = max(tui.cell_width(label) for label, _ in menu.items) + 4
+        top = max(0, min(menu.y + 1, self.height - len(menu.items) - 2))
+        left = max(0, min(menu.x, self.width - width - 1))
+        return top, left, width
+
+    def render_menu(self) -> None:
+        if self.menu is None:
+            return
+        top, left, width = self._menu_box()
+        h, v, corners = ("-", "|", "++++") if tui.ascii_mode() else ("─", "│", "┌┐└┘")
+        self.put(top, left, corners[0] + h * (width - 2) + corners[1])
+        for index, (label, _) in enumerate(self.menu.items):
+            attr = self.selection_attr() if index == self.menu.selected else 0
+            self.put(top + 1 + index, left, v)
+            self.put(top + 1 + index, left + 1, " " + label.ljust(width - 3), attr)
+            self.put(top + 1 + index, left + width - 1, v)
+        self.put(top + 1 + len(self.menu.items), left, corners[2] + h * (width - 2) + corners[3])
+
+    def menu_key(self, key) -> None:
+        """Drive the open menu: arrows move, Enter or a click runs an item, Esc or an outside click closes."""
+        menu = self.menu
+        if key in (curses.KEY_UP, curses.KEY_DOWN):
+            menu.selected = (menu.selected + (-1 if key == curses.KEY_UP else 1)) % len(menu.items)
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            self._run_menu_item(menu.selected)
+        elif key in ("\x1b", 27):
+            self.menu = None
+        elif key == curses.KEY_MOUSE:
+            event = read_mouse()
+            if event is None or not (clicked(event[2]) or right_clicked(event[2])):
+                return
+            x, y, _ = event
+            top, left, width = self._menu_box()
+            index = y - top - 1
+            if left < x < left + width - 1 and 0 <= index < len(menu.items):
+                self._run_menu_item(index)
+            else:
+                self.menu = None
+
+    def _run_menu_item(self, index: int) -> None:
+        _, action = self.menu.items[index]
+        self.menu = None
+        action()
 
     def finish_render(self) -> None:
         if self.height and self.width:

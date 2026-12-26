@@ -221,7 +221,8 @@ Press `C-s +`, click `＋ add` in the sidebar, or run `mux15 add-session` to ope
 - `Enter` on a tracked session switches to it. `Enter` on an untracked session tracks it and switches to it. `Enter` on a `＋` row creates, tracks, and switches to the new session.
 - `＋ add host` prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
 - `Ctrl-D` on a remote host removes it from `hosts` after a `y/N` prompt. Localhost can't be removed.
-- `Ctrl-C` cancels. `Esc` does nothing.
+- Right-click a row for a menu with the same actions. `Up` / `Down` and `Enter`, or a click, run one. `Esc` or a click outside closes it.
+- `Ctrl-C` cancels. Outside the menu, `Esc` does nothing.
 
 ## Mouse controls
 

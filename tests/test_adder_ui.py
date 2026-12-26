@@ -143,6 +143,38 @@ class AdderUITest(unittest.TestCase):
         self.assertEqual(self.effects[0].target, Target("local", "main"))
         self.assertNotIn("main @localhost", frame_text(window.frames[1]))
 
+    def test_right_click_menu_offers_row_actions(self):
+        def right_click(y):
+            return (0, 0, y, 0, curses.BUTTON3_PRESSED)
+
+        def left_click(y):
+            return (0, 2, y, 0, curses.BUTTON1_CLICKED)
+
+        def run(events, keys, query=""):
+            events = iter(events)
+            with patch.object(curses, "getmouse", side_effect=lambda: next(events)):
+                return self.run_ui(list(query) + keys + ["\x03"])
+
+        # Session row: Esc closes the menu, Enter runs its action. The menu box starts below the click.
+        _, window = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\x1b"])
+        self.assertIn("Track and open", frame_text(window.frames[1]))
+        self.assertNotIn("Track and open", frame_text(window.frames[2]))
+        self.perform.assert_not_called()
+        result, _ = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\n"])
+        self.assertTrue(result)
+        self.assertEqual((self.effects[0].kind, self.effects[0].target), ("add_switch", Target("local", "main")))
+        # Localhost: clicking Collapse hides its sessions; there is no Remove host.
+        _, window = run([right_click(LIST_TOP), left_click(LIST_TOP + 2)], [curses.KEY_MOUSE] * 2)
+        self.assertIn("Collapse", frame_text(window.frames[1]))
+        self.assertNotIn("Remove host", frame_text(window.frames[1]))
+        self.assertNotIn("main @localhost", frame_text(window.frames[2]))
+        # Remote host: Remove host asks y/N like Ctrl-D.
+        adder = Adder(self.workspace)
+        adder.set_query("down")
+        y = LIST_TOP + [row.key for row in adder.rows].index(("down",))
+        run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
+        self.remove_host.assert_called_once_with("down")
+
     def test_escape_does_nothing(self):
         result, _ = self.run_ui(["\x1b", "\x03"])
         self.assertFalse(result)
