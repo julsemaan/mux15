@@ -164,7 +164,7 @@ class FinderEntrypointsTest(unittest.TestCase):
                 patch.object(tmux, "tmux") as command,
             ):
                 cockpit._install_bindings("C-s", "%left", "%right", {**config.DEFAULT_KEYBINDINGS, "find_work": value})
-                command.assert_any_call(*binding, "run-shell", "-b", cockpit._mux15_command("find-work"))
+                command.assert_any_call(*binding, "run-shell", "-b", f"{cockpit.KEY_BOUND_ENV}=1 {cockpit._mux15_command('find-work')}")
 
     def test_help_merges_incomplete_bindings_with_defaults(self):
         command = cockpit.help_command("C-s", {"focus_agents": "prefix+M-a"}, config.DEFAULT_SIDEBAR_KEYBINDINGS)

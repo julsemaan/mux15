@@ -57,6 +57,17 @@ def _bind_key(key_value: str, *command: str) -> None:
     else:
         tmux.tmux("bind-key", "-n", eff, *command)
 
+
+def _bind_mux15(key_value: str, *args: str, background: bool = False) -> None:
+    _bind_key(key_value, "run-shell", *(("-b",) if background else ()), f"{KEY_BOUND_ENV}=1 {_mux15_command(*args)}")
+
+
+def show_message(message: str, seconds: int) -> None:
+    """Show text on the cockpit's status line."""
+    text = " ".join(message.split()).replace("#", "##").replace("%", "%%")  # tmux expands formats and strftime
+    tmux.tmux("display-message", "-d", str(seconds * 1000), "-t", TARGET, text, check=False)
+
+
 def help_command(prefix: str, keybindings: dict[str, str] | None = None, sidebar_keybindings: dict[str, str] | None = None) -> str:
     ascii_mode = os.environ.get("MUX15_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
     move_handle = "=" if ascii_mode else "↕"
@@ -125,7 +136,7 @@ Recovery
 
 
 SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 sidebar"
-FOCUS_SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 focus-sidebar"
+KEY_BOUND_ENV = "MUX15_KEY_BOUND"  # set on commands run by a key, which have no terminal for errors
 SIDEBAR_ACTION_KEYS = {"remove": "F8", "kill": "F9", "alert": "F10", "previous_agent": "F12", "next_agent": "F5", "previous_session": "F3", "next_session": "F4"}
 TARGET = f"{tmux.SESSION}:{tmux.WINDOW}"
 COCKPIT_OPTION = "@mux15_cockpit"
@@ -185,10 +196,6 @@ def _mux15_command(*args: str) -> str:
 
 def _sidebar_command() -> str:
     return _mux15_command("sidebar")
-
-
-def _focus_sidebar_command(region: str) -> str:
-    return _mux15_command("focus-sidebar", region)
 
 
 def _option(name: str) -> str:
@@ -399,24 +406,24 @@ def _install_bindings(
     )
     tmux.tmux("bind-key", prefix, "send-prefix")
     _bind_key(keybindings["detach"], "detach-client")
-    _bind_key(keybindings["toggle_sidebar"], "run-shell", _mux15_command("toggle-sidebar"))
-    _bind_key(keybindings["find_work"], "run-shell", "-b", _mux15_command("find-work"))
+    _bind_mux15(keybindings["toggle_sidebar"], "toggle-sidebar")
+    _bind_mux15(keybindings["find_work"], "find-work", background=True)
     _bind_key(keybindings["quit"], "kill-session", "-t", tmux.SESSION)
-    _bind_key(keybindings["focus_agents"], "run-shell", _focus_sidebar_command("agents"))
-    _bind_key(keybindings["focus_sessions"], "run-shell", _focus_sidebar_command("sessions"))
-    _bind_key(keybindings["add_session"], "run-shell", "-b", _mux15_command("add-session"))
-    _bind_key(keybindings["remove_active"], "run-shell", _focus_sidebar_command("remove"))
-    _bind_key(keybindings["kill_active"], "run-shell", _focus_sidebar_command("kill"))
-    _bind_key(keybindings["jump_alert"], "run-shell", _focus_sidebar_command("alert"))
-    _bind_key(keybindings["previous_agent"], "run-shell", _focus_sidebar_command("previous_agent"))
-    _bind_key(keybindings["next_agent"], "run-shell", _focus_sidebar_command("next_agent"))
-    _bind_key(keybindings["previous_session"], "run-shell", _focus_sidebar_command("previous_session"))
-    _bind_key(keybindings["next_session"], "run-shell", _focus_sidebar_command("next_session"))
+    _bind_mux15(keybindings["focus_agents"], "focus-sidebar", "agents")
+    _bind_mux15(keybindings["focus_sessions"], "focus-sidebar", "sessions")
+    _bind_mux15(keybindings["add_session"], "add-session", background=True)
+    _bind_mux15(keybindings["remove_active"], "focus-sidebar", "remove")
+    _bind_mux15(keybindings["kill_active"], "focus-sidebar", "kill")
+    _bind_mux15(keybindings["jump_alert"], "focus-sidebar", "alert")
+    _bind_mux15(keybindings["previous_agent"], "focus-sidebar", "previous_agent")
+    _bind_mux15(keybindings["next_agent"], "focus-sidebar", "next_agent")
+    _bind_mux15(keybindings["previous_session"], "focus-sidebar", "previous_session")
+    _bind_mux15(keybindings["next_session"], "focus-sidebar", "next_session")
     right_pane = TARGET + ".{right}"
     _bind_key(keybindings["focus_right"], "select-pane", "-t", right_pane)
     _bind_key(keybindings["help"], "respawn-pane", "-k", "-t", right_pane, help_cmd)
     for slot in range(1, 10):
-        tmux.tmux("bind-key", str(slot), "run-shell", _mux15_command("switch-session", str(slot)))
+        _bind_mux15(f"prefix+{slot}", "switch-session", str(slot))
     new_root_keys = [_split_prefix_value(v)[1] for v in keybindings.values() if not _split_prefix_value(v)[0]]
     if new_root_keys:
         tmux.tmux("set-option", "-t", tmux.SESSION, ROOT_KEYS_OPTION, shlex.join(new_root_keys))

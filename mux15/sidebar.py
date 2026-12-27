@@ -3567,8 +3567,7 @@ def run(stdscr: curses.window) -> None:
         nonlocal last_render_outcome, last_render_log, last_drawn_render_id
         status = (state.status, state.status_deadline) if state.status else None
         if compact and status is not None and status != notified_status:
-            cockpit.tmux.tmux("display-message", "-d", str(status_timeout * 1000), "-t", cockpit.TARGET,
-                              state.status, check=False)
+            cockpit.show_message(state.status, status_timeout)
             notified_status = status
         elif status is None:
             notified_status = None
