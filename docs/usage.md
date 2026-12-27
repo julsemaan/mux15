@@ -220,7 +220,7 @@ Press `C-s +`, click Sessions in the title bar, or run `mux15 add-session` to op
 - Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, the first word is the name and the rest narrow creation to hosts they all match. For example, `api prod` offers `api` on `prod` only.
 - `Enter` on a tracked session switches to it. `Enter` on an untracked session tracks it and switches to it. `Enter` on a `＋` row creates, tracks, and switches to the new session. The footer names what `Enter` does to the selected row.
 - `＋ add host` prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
-- `Ctrl-D` on a remote host removes it from `hosts` after a `y/N` prompt. Localhost can't be removed.
+- `Ctrl-D` on a remote host removes it from `hosts` and untracks its sessions after a `y/N` prompt. Localhost can't be removed.
 - Right-click a row for a menu styled like the sidebar's. A session's menu has `Switch` (or `Track and open`), `Rename` for tracked sessions, and `Kill`, which kills without a further prompt. A host's menu has `Expand` or `Collapse` and `Remove host`. Hovering highlights an item. Pick one with its key, `Up` / `Down` and `Enter`, or a click. `Esc`, `q`, or a click outside closes it.
 - Kill and rename keep the popup open. In the rename and add-host fields, `Esc` goes back to the search.
 - `Ctrl-C` cancels. In the search, `Esc` does nothing.

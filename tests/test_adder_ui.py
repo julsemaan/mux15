@@ -241,6 +241,9 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_ui(self.select("down", ("down",)) + ["\x04", "y", "\x03"])
         self.remove_host.assert_called_once_with("down")
         self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
+        # Removing a host forgets its tracked sessions, so the prompt says so.
+        _, window = self.run_ui(self.select("dev", ("dev-box",)) + ["\x04", "\x03"])
+        self.assertTrue(any("remove host dev-box and untrack 1 session? y/N" in frame_text(frame) for frame in window.frames))
         # Localhost cannot be removed.
         _, window = self.run_ui([curses.KEY_UP] * 5 + ["\x04", "y", "\x03"])
         self.remove_host.assert_called_once()

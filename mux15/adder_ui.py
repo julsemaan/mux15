@@ -72,7 +72,10 @@ class _Popup(Popup):
         if self.adding:
             return _BUSY[self.busy] + " " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
         if self.removing is not None:
-            return f"remove host {self.removing}? y/N"
+            # Counts saved tracked sessions, so an offline host reports them too.
+            count = sum(session.target.host == self.removing for session in self.adder.workspace.sessions)
+            untrack = f" and untrack {count} session{'s' if count > 1 else ''}" if count else ""
+            return f"remove host {self.removing}{untrack}? y/N"
         if self.notice:
             return self.notice
         row = self.adder.selected_row
