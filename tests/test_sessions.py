@@ -1432,6 +1432,7 @@ class SSHPreparationTest(unittest.TestCase):
         self.assertEqual(output, "Authenticating me@dev...\n")
         self.assertIn("BatchMode=no", run.call_args.args[0])
         self.assertNotIn("stdin", run.call_args.kwargs)
+        run.assert_called_once()
         pause.assert_not_called()
 
     def test_authenticate_explains_failures_and_pauses(self):
@@ -1448,6 +1449,18 @@ class SSHPreparationTest(unittest.TestCase):
                 self.assertEqual("ssh-keygen -R dev\n" in output, hint)
                 self.assertIn("BatchMode=yes", run.call_args.args[0])
                 pause.assert_called_once()
+
+    def test_authenticate_without_persistence_requires_a_working_batch_connection(self):
+        denied = Mock(returncode=255, stderr="dev: Permission denied (password).\n")
+        for probe, expected in ((denied, False), (Mock(returncode=0, stderr=""), True)):
+            with self.subTest(expected=expected), patch.object(sessions, "load_persistent_ssh", return_value=False):
+                authenticated, output, run, pause = self.authenticate(Mock(returncode=0), probe)
+                self.assertEqual(authenticated, expected)
+                self.assertEqual(run.call_count, 2)
+                self.assertIn("BatchMode=yes", run.call_args.args[0])
+                self.assertNotIn("ControlPath=none", run.call_args.args[0])
+                self.assertEqual("need persistent_ssh = true" in output, not expected)
+                self.assertEqual(pause.call_count, 0 if expected else 1)
 
     def test_authenticate_cancelled_with_ctrl_c_does_not_pause(self):
         authenticated, _, run, pause = self.authenticate(KeyboardInterrupt())

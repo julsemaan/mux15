@@ -450,14 +450,18 @@ def authenticate(host: str) -> bool:
     print(f"Authenticating {host}...", flush=True)
     try:
         ensure_ssh_agent()
-        if prepare_host(host):
+        if prepare_host(host) and load_persistent_ssh():
             return True
-        # The interactive check leaves stderr on the terminal, so ask again for a reason to explain.
+        # Without persistence, a password or 2FA login leaves nothing for discovery to reuse, so check that a
+        # batch connection works. After a failure this also gets the reason, which went to the terminal.
         try:
-            stderr = subprocess.run(
+            result = subprocess.run(
                 ssh_command("-n", host, "true", batch=True), check=False, capture_output=True, text=True,
                 timeout=load_timing().remote_command_timeout,
-            ).stderr
+            )
+            if result.returncode == 0:
+                return True
+            stderr = result.stderr
         except subprocess.TimeoutExpired as error:
             diagnostics.error(error, handling="reported", stage="authentication_reason")
             stderr = "timed out"
@@ -466,6 +470,8 @@ def authenticate(host: str) -> bool:
         if reason == HOST_KEY_CHANGED:
             print("The host presents a different key than the one in known_hosts. If you expected this,\n"
                   f"remove the old key and try again, for example: ssh-keygen -R {host.rpartition('@')[2]}")
+        if reason == AUTH_FAILED and not load_persistent_ssh():
+            print("Password and 2FA logins need persistent_ssh = true so later connections can reuse this one.")
         input("\nPress Enter to continue.")
     except KeyboardInterrupt:
         pass
