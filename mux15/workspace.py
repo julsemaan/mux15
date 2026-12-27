@@ -103,7 +103,12 @@ def unavailable_reason(source: SourceSnapshot | None) -> str:
         return "connecting…"
     if source.status:
         return source.status
-    return failure_reason(source.error or "") or "unavailable"
+    error = source.error or ""
+    reason = failure_reason(error)
+    # Discovery sets status for ssh's own auth failures. Here "permission denied" came from tmux.
+    if reason in AUTH_STATUSES:
+        reason = error.strip().splitlines()[-1]
+    return reason or "unavailable"
 
 
 def valid_session_name(name: str) -> bool:

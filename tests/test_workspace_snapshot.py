@@ -101,7 +101,8 @@ class WorkspaceSnapshotTest(unittest.TestCase):
             "dev": SourceSnapshot(True, (self.target,), frozenset()),
             "pending": None,
             "bare": SourceSnapshot(False, (), frozenset(), status=MUX15_MISSING),
-            "down": SourceSnapshot(False, (), frozenset(), error="ssh: Permission denied (publickey)"),
+            "down": SourceSnapshot(False, (), frozenset(), error="ssh: Permission denied (publickey)", status="auth failed"),
+            "denied": SourceSnapshot(False, (), frozenset(), error="tmux: permission denied"),
         })
         workspace = build_workspace(snapshot, [])
         self.assertEqual(workspace.hosts, (
@@ -110,6 +111,7 @@ class WorkspaceSnapshotTest(unittest.TestCase):
             Host("pending", False, False, "connecting…"),
             Host("bare", False, True, MUX15_MISSING),
             Host("down", False, False, "auth failed"),
+            Host("denied", False, False, "tmux: permission denied"),
         ))
         self.assertEqual(workspace_from_json(workspace_to_json(workspace)), workspace)
 
