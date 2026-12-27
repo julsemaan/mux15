@@ -5,19 +5,23 @@ import sys
 
 
 def run_warm(argv: list[str]) -> int | None:
-    if not argv or argv[0] not in ("warm-attach", "warm-control"):
+    if not argv or argv[0] not in ("warm-attach", "warm-control", "link"):
         return None
     import subprocess
     try:
         if argv == ["warm-control"]:
             from .broker import serve
             return serve()
+        if argv == ["link"]:
+            from . import agent_requests  # noqa: F401  Registers its feed and op.
+            from .link import serve
+            return serve()
         if len(argv) == 6 and argv[0] == "warm-attach" and argv[-1] in ("0", "1"):
             from .warm_remote import attach
             return attach(*argv[1:])
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    print("mux15: remote attachment helper failed", file=sys.stderr)
+    print(f"mux15: {argv[0]} helper failed", file=sys.stderr)
     return 1
 
 

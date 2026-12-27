@@ -1,5 +1,6 @@
 import importlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from mux15 import runtime, tmux
+from mux15 import agent_requests, config, runtime, tmux
 from mux15.discovery import SessionSnapshot, SourceSnapshot
 from mux15.names import Target
 from mux15.workspace import Session, Workspace, workspace_to_json
@@ -293,6 +294,102 @@ class WorkspaceTransportTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIs(importlib.import_module("mux15.runtime"), runtime)
+
+
+class RequestServerTests(unittest.TestCase):
+    ID = "a" * 32
+
+    def receive(self, event, host=None, **run):
+        """Run one event through a server and return the command it ran and its response."""
+        link = Mock(host=host)
+        result = run or {"return_value": Mock(returncode=0)}
+        with patch.object(runtime.subprocess, "run", **result) as command:
+            runtime.RequestServer("all")._handle(link, event)
+        return command, link.call.call_args and link.call.call_args.kwargs["result"]
+
+    def test_mode_selects_which_links_are_watched(self):
+        for mode, local, remote in (("off", False, False), ("local", True, False), ("all", True, True)):
+            for host, expected in ((None, local), ("dev", remote)):
+                with self.subTest(mode=mode, host=host):
+                    link = Mock(host=host)
+                    runtime.RequestServer(mode).attach(link)
+                    self.assertEqual(link.watch.called, expected)
+                    if expected:
+                        self.assertEqual(link.watch.call_args.args[0], "requests")
+                        self.assertEqual(link.watch.call_args.kwargs, {"server": config.current_server()})
+
+    def test_here_becomes_the_host_that_sent_the_request(self):
+        for host, expected in ((None, "local:work"), ("me@dev", "ssh:me@dev:work")):
+            with self.subTest(host=host):
+                command, _ = self.receive({"id": self.ID, "argv": ["track", "here:work"]}, host)
+                self.assertEqual(command.call_args.args[0], [
+                    sys.executable, "-m", "mux15", "-L", config.current_server(), "track", expected])
+                self.assertFalse(command.call_args.kwargs.get("shell"))
+                self.assertEqual(command.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_rejected_commands_never_run_and_get_an_answer(self):
+        for argv in (None, [], "list", ["tmux", "kill-server"], ["init"], ["-L", "work", "list"], [["list"]],
+                     ["list"] * 17, ["track", "x" * 257], ["track", "here:a\0b"], ["track", 1]):
+            with self.subTest(argv=argv):
+                command, result = self.receive({"id": self.ID, "argv": argv})
+                command.assert_not_called()
+                self.assertEqual(result["code"], 2)
+
+    def test_malformed_events_are_ignored(self):
+        for event in (None, [], "x", {}, {"id": 1, "argv": ["list"]}, {"id": "../" + self.ID, "argv": ["list"]}):
+            with self.subTest(event=event):
+                command, result = self.receive(event)
+                command.assert_not_called()
+                self.assertIsNone(result)
+
+    def test_output_is_captured_and_capped(self):
+        def run(argv, *, stdout, stderr, **_):
+            stdout.write(b"o" * (runtime.RequestServer.OUTPUT_LIMIT + 1))
+            stderr.write(b"bad \xff")
+            return Mock(returncode=5)
+
+        _, result = self.receive({"id": self.ID, "argv": ["list"]}, side_effect=run)
+        self.assertEqual(result, {"code": 5, "stdout": "o" * runtime.RequestServer.OUTPUT_LIMIT, "stderr": "bad \ufffd"})
+
+    def test_timeout_is_reported(self):
+        _, result = self.receive({"id": self.ID, "argv": ["list"]}, side_effect=subprocess.TimeoutExpired("x", 45))
+        self.assertEqual(result["code"], 1)
+        self.assertIn("list timed out after 45 seconds", result["stderr"])
+
+    def test_requests_from_one_link_run_one_at_a_time_off_the_reader(self):
+        link, running, order, release = Mock(host=None), [], [], threading.Event()
+
+        def handle(self_, link_, event):
+            running.append(event)
+            order.append(len(running))
+            release.wait(2)
+            running.remove(event)
+
+        with patch.object(runtime.RequestServer, "_handle", handle), \
+             patch.object(runtime.RequestServer, "MAX_PENDING", 2):
+            runtime.RequestServer("local").attach(link)
+            receive = link.watch.call_args.args[1]
+            for event in ("a", "b", "dropped"):
+                receive(event)
+            wait_for(lambda: order)
+            release.set()
+            wait_for(lambda: len(order) == 2 and not running)
+        self.assertEqual(order, [1, 1])
+
+    def test_submitted_command_runs_through_a_real_link(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            # The sidebar's own $TMUX names the outer server, so the child must not forward again.
+            os.environ, MUX15_AGENTS_DIR=directory, MUX15_CONFIG_DIR=directory, TMUX="/tmp/none/mux15@v1,1,0",
+        ):
+            link = runtime.HostLink()
+            try:
+                runtime.RequestServer("local").attach(link)
+                with patch.object(sys, "stdout"), patch.object(sys, "stderr"):
+                    self.assertEqual(agent_requests.submit("default", ["host", "add", "dev"]), 0)
+                self.assertEqual(config.load_hosts(), ["dev"])
+            finally:
+                link.close()
+                link._thread.join(5)
 
 
 if __name__ == "__main__":

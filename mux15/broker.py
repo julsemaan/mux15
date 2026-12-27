@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
+from functools import partial
 import fcntl
 import hashlib
 import json
@@ -15,34 +16,13 @@ import sys
 import threading
 from uuid import uuid4
 
+from .link import decode, encode
 from .paste_paths import KEY_RE, private_directory
 
 _LIMIT = 65536
 _MAX_PENDING = 32
-
-
-def _encode(frame: dict) -> bytes:
-    try:
-        data = json.dumps({**frame, 'v': 1}, separators=(',', ':'), allow_nan=False).encode() + b'\n'
-    except (TypeError, RecursionError) as exc:
-        raise ValueError('Invalid control message') from exc
-    if len(data) > _LIMIT:
-        raise ValueError('Oversized control message')
-    return data
-
-
-def _decode(data: bytes) -> dict:
-    if not data:
-        raise OSError('Control channel closed')
-    if len(data) > _LIMIT or not data.endswith(b'\n'):
-        raise ValueError('Invalid control frame')
-    try:
-        frame = json.loads(data)
-    except RecursionError as exc:
-        raise ValueError('Invalid control message') from exc
-    if not isinstance(frame, dict) or frame.get('v') != 1:
-        raise ValueError('Invalid control version')
-    return frame
+_encode = partial(encode, limit=_LIMIT)
+_decode = partial(decode, limit=_LIMIT)
 
 
 def _identity(message: dict) -> tuple[str, str]:

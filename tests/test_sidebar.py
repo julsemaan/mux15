@@ -25,6 +25,7 @@ from mux15.names import PaneTarget, Target
 
 _overlay_patch = None
 _publisher_patch = None
+_links_patch = None
 
 
 class OperationTestCase(unittest.TestCase):
@@ -38,15 +39,18 @@ def setUpModule():
     use_bare_inner_tmux()
     disable_session_restore()
     # Exact-command assertions assume the overlay is off; overlay tests enable it locally.
-    global _overlay_patch, _publisher_patch
+    global _overlay_patch, _publisher_patch, _links_patch
     _overlay_patch = patch.object(sidebar.sessions, "load_tmux_config_overlay", return_value=False)
     _overlay_patch.start()
     # Sidebar loop tests must never publish to a host tmux server.
     _publisher_patch = patch.object(sidebar.runtime, "WorkspacePublisher")
     _publisher_patch.start()
+    _links_patch = patch.object(sidebar, "LinkPool")
+    _links_patch.start()
 
 
 def tearDownModule():
+    _links_patch.stop()
     _publisher_patch.stop()
     _overlay_patch.stop()
 

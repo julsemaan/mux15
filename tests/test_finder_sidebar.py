@@ -25,6 +25,8 @@ class FinderSidebarTest(OperationTestCase):
         ), {})
         return target, pane, data
 
+    link_pool = Mock()
+
     def run_sidebar(self, keys, mouse=(), *, state=None, tick=None, launch_error=None, popup_exit=None):
         target, _, data = self.data()
         screen = FakeScreen([*keys, STOP], size=(14, 40))
@@ -43,6 +45,7 @@ class FinderSidebarTest(OperationTestCase):
                 stack.enter_context(patch.object(sidebar, name, return_value=value))
             stack.enter_context(patch.object(sidebar.config, "load_sessions", return_value=[target]))
             stack.enter_context(patch.object(sidebar.runtime, "WorkspacePublisher", return_value=publisher))
+            stack.enter_context(patch.object(sidebar, "LinkPool", self.link_pool))
             stack.enter_context(patch.object(sidebar.curses, "curs_set"))
             stack.enter_context(patch.object(sidebar.curses, "beep"))
             stack.enter_context(patch.object(sidebar.curses, "getmouse", side_effect=mouse))
@@ -99,6 +102,26 @@ class FinderSidebarTest(OperationTestCase):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         layout.assert_not_called()
+
+    def test_agent_commands_all_links_available_hosts_and_closes_on_exit(self):
+        def tick(now, poller):
+            dev = poller.snapshot.local
+            poller.snapshot = SessionSnapshot(dev, {
+                "up": dev, "down": SourceSnapshot(False, (), frozenset(), "offline"), "unknown": None})
+            return True
+
+        for mode, expected in (("all", [["up"]]), ("local", []), ("off", [])):
+            hosts = []
+            with (
+                self.subTest(mode=mode),
+                patch.object(sidebar.config, "load_agent_commands", return_value=mode),
+                patch.object(self, "link_pool", Mock()),
+            ):
+                pool = self.link_pool.return_value
+                pool.sync.side_effect = lambda available: hosts.append(list(available))
+                self.run_sidebar([-1], tick=tick)
+                self.assertEqual(hosts[-1:], expected)
+                pool.close.assert_called_once_with()
 
     def test_add_launch_error_is_visible_status(self):
         screen, _, _, _ = self.run_sidebar(

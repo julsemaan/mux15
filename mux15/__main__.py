@@ -9,7 +9,7 @@ import signal
 import subprocess
 import sys
 
-from . import __version__, agents, build_info, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, runtime, sessions, tmux
+from . import __version__, agent_requests, agents, build_info, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, runtime, sessions, tmux
 from .config import ensure_config
 from .discovery import discover
 from .entrypoint import run_warm
@@ -213,15 +213,21 @@ def _configure_server(server: str | None) -> None:
     tmux.set_server(selected)
 
 
+def _without_server(argv: list[str]) -> list[str]:
+    """The command and its arguments, after any leading `-L <name>`."""
+    index = 0
+    while index < len(argv) and argv[index].startswith("-L"):
+        index += 2 if argv[index] == "-L" else 1
+    return argv[index:]
+
+
 def _tmux_arguments(argv: list[str]) -> list[str] | None:
     """Arguments after a `tmux` subcommand, passed to tmux verbatim.
 
     argparse would reject tmux's own options, so this runs before parsing.
     """
-    index = 0
-    while index < len(argv) and argv[index].startswith("-L"):
-        index += 2 if argv[index] == "-L" else 1
-    return argv[index + 1:] if index < len(argv) and argv[index] == "tmux" else None
+    command = _without_server(argv)
+    return command[1:] if command[:1] == ["tmux"] else None
 
 
 def _reject_socket_options(args: list[str]) -> None:
@@ -251,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
         diagnostics.flush()
         os.execvpe(command[0], command, sessions.bundle_env())
     args = build_parser().parse_args(argv)
+    if args.command in agent_requests.FORWARDED and agent_requests.inside_session():
+        return agent_requests.submit(normalize_server(args.server), _without_server(argv))
     if args.command == "open-file":
         return open_file.dispatch(args, tmux=tmux.tmux_executable())
     if args.command == "paste-image":

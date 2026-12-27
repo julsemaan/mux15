@@ -29,6 +29,7 @@ ssh_image_paste = true
 tmux_config_overlay = true
 session_restore = true
 session_restore_pane_contents = true
+agent_commands = "local"
 
 [timing]
 ssh_connect_timeout = 2
@@ -64,6 +65,7 @@ The `MUX15_CONFIG_DIR` environment variable can override `~/.config/mux15` when 
 | `tmux_config_overlay` | `true` | Sources mux15's tmux settings on managed local and remote tmux servers. |
 | `session_restore` | `true` | Saves `mux15.inner` sessions and restores them after a restart. See [restore after a restart](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart). The local cockpit's setting applies to remote hosts too. |
 | `session_restore_pane_contents` | `true` | Saves and restores what each pane showed, including scrollback. Like `session_restore`, the local setting applies to remote hosts. |
+| `agent_commands` | `"local"` | Which machines can run cockpit commands from inside their mux15 sessions. `"off"` allows none, `"local"` allows this machine and its sandboxes, and `"all"` adds every configured SSH host. With `"all"`, anything running under your account on one of those hosts can create, kill and switch sessions here and on your other hosts. See [mux15 from a coding agent](agent-cli.md#from-the-sandbox-and-remote-hosts). |
 
 `agent_panel_resize_step` affects the current sidebar process only. With the default, `[` and `]` change the Agents share from `40%` to `45%` to `50%`. Rerun `mux15` after changing configuration other than `hosts`.
 
@@ -73,7 +75,7 @@ Configuration, hosts, prefix, dimensions, timeout, and SSH settings are shared b
 
 Both limits take nonnegative integers. Set either to `0` to disable parking without changing SSH connection reuse. The limits don't restrict how many sessions you can track. mux15 keeps only terminals you visit and drops the least recently used parked terminal first. Parked terminals expire after 10 minutes.
 
-Each warm terminal uses an SSH session channel. Each cockpit also uses one control channel per master. OpenSSH normally allows 10 channels per connection. Lower the per-host limit if your server allows fewer, or if multiple cockpits compete with discovery and restore commands. The defaults are starting points, not measured capacity limits.
+Each warm terminal uses an SSH session channel. Each cockpit also uses one control channel per master. OpenSSH normally allows 10 channels per connection. Lower the per-host limit if your server allows fewer, or if multiple cockpits compete with discovery and restore commands. The defaults are starting points, not measured capacity limits. `agent_commands = "all"` holds one more channel per host for each cockpit.
 
 Update mux15 on both ends to enable parking. Older remotes and `persistent_ssh = false` use a new attachment on every switch.
 

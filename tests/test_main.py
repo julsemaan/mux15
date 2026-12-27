@@ -702,6 +702,42 @@ class MainTest(unittest.TestCase):
             ["local unavailable: permission denied", "ssh:dev:work", "ssh:off unavailable: offline"],
         )
 
+    def test_cockpit_commands_inside_a_session_are_handed_to_the_cockpit(self):
+        for argv, server, forwarded in (
+            (["track", "here:work"], "default", ["track", "here:work"]),
+            (["-L", "work", "list", "--json"], "work", ["list", "--json"]),
+            (["-Lwork", "create", "local", "--", "-V"], "work", ["create", "local", "--", "-V"]),
+        ):
+            with (
+                self.subTest(argv=argv),
+                patch.dict(os.environ, TMUX="/tmp/tmux-1000/mux15.inner,12,0"),
+                patch.object(MAIN_MODULE.agent_requests, "submit", return_value=7) as submit,
+            ):
+                self.assertEqual(main(argv), 7)
+                submit.assert_called_once_with(server, forwarded)
+
+    def test_commands_run_directly_outside_a_session(self):
+        # The sidebar runs forwarded commands with $TMUX naming its own outer server.
+        for tmux in ("/tmp/tmux-1000/mux15@v1,12,0", "/tmp/tmux-1000/default,12,0", None):
+            with (
+                self.subTest(tmux=tmux),
+                patch.dict(os.environ, {"TMUX": tmux} if tmux else {}),
+                patch.object(MAIN_MODULE.agent_requests, "submit") as submit,
+                patch.object(MAIN_MODULE.operations, "track") as track,
+            ):
+                self.assertEqual(main(["track", "here:work"]), 0)
+                submit.assert_not_called()
+                track.assert_called_once_with(Target("local", "work"))
+
+    def test_commands_that_are_not_forwarded_run_inside_a_session(self):
+        with (
+            patch.dict(os.environ, TMUX="/tmp/tmux-1000/mux15.inner,12,0"),
+            patch.object(MAIN_MODULE.agent_requests, "submit") as submit,
+            redirect_stdout(StringIO()),
+        ):
+            self.assertEqual(main(["version"]), 0)
+        submit.assert_not_called()
+
     def test_session_commands_dispatch_to_operations(self):
         work = Target("local", "work")
         cases = (

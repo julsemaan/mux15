@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -11,8 +12,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, replace
 
-from . import cockpit, diagnostics, tmux
+from . import agent_requests, cockpit, config, diagnostics, tmux
 from .discovery import DiscoveryPoller, SessionSnapshot
+from .link import HostLink
 from .names import PaneTarget, Target
 from .workspace import Workspace, workspace_from_json, workspace_to_json
 
@@ -472,3 +474,80 @@ class WorkspaceReader:
     def close(self) -> None:
         self._stopped.set()
 
+
+class RequestServer:
+    """Run cockpit commands that agents submit from inside mux15 sessions.
+
+    Requests can come from a remote host, so everything in an event is untrusted.
+    """
+
+    COMMAND_TIMEOUT = 45
+    OUTPUT_LIMIT = 256 * 1024
+    MAX_PENDING = 32
+
+    def __init__(self, mode: str) -> None:
+        self._mode = mode
+
+    def attach(self, link: HostLink) -> None:
+        """Accept requests from a link if agent_commands allows its host."""
+        if self._mode == "off" or (self._mode == "local" and link.host is not None):
+            return
+        # ponytail: one command at a time per host, so a slow one delays the rest. Run reads in parallel if that hurts.
+        turn = threading.Lock()
+        slots = threading.BoundedSemaphore(self.MAX_PENDING)
+
+        def handle(event: object) -> None:
+            try:
+                with turn:
+                    self._handle(link, event)
+            finally:
+                slots.release()
+
+        def receive(event: object) -> None:
+            # Never block the link's reader: it also delivers the replies that commands wait for.
+            if slots.acquire(blocking=False):
+                threading.Thread(target=handle, args=(event,), name="mux15-agent-request", daemon=True).start()
+            else:
+                diagnostics.log("agent_request_dropped", host=link.host)
+
+        link.watch("requests", receive, server=config.current_server())
+
+    def _handle(self, link: HostLink, event: object) -> None:
+        key = event.get("id") if isinstance(event, dict) else None
+        if not isinstance(key, str) or not agent_requests.ID_RE.fullmatch(key):
+            diagnostics.log("agent_request_rejected", host=link.host, reason="invalid_id")
+            return
+        argv = event.get("argv")
+        if (isinstance(argv, list) and 1 <= len(argv) <= 16
+                and all(isinstance(arg, str) and len(arg) <= 256 and "\0" not in arg for arg in argv)
+                and argv[0] in agent_requests.FORWARDED):
+            here = f"ssh:{link.host}:" if link.host else "local:"
+            argv = [here + arg.removeprefix("here:") if arg.startswith("here:") else arg for arg in argv]
+            with diagnostics.operation("agent_request", host=link.host, command=argv[0]):
+                result = self._execute(argv)
+        else:
+            diagnostics.log("agent_request_rejected", host=link.host, reason="invalid_command")
+            result = {"code": 2, "stdout": "", "stderr": "mux15: the cockpit does not accept this command\n"}
+        try:
+            link.call("respond", 10, request=key, result=result)
+        except (OSError, ValueError) as error:
+            diagnostics.error(error, handling="ignore", operation="agent_request_respond", host=link.host)
+
+    def _execute(self, argv: list[str]) -> dict:
+        # Files, not pipes: an SSH master the command starts would keep a pipe open past its exit.
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            note = ""
+            try:
+                code = subprocess.run(
+                    [sys.executable, "-m", "mux15", "-L", config.current_server(), *argv],
+                    stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=self.COMMAND_TIMEOUT,
+                ).returncode
+            except subprocess.TimeoutExpired:
+                code, note = 1, f"mux15: {argv[0]} timed out after {self.COMMAND_TIMEOUT} seconds\n"
+            except OSError as error:
+                code, note = 1, f"mux15: {error.strerror}\n"
+            texts = []
+            for output in (stdout, stderr):
+                output.seek(0)
+                texts.append(output.read(self.OUTPUT_LIMIT).decode(errors="replace"))
+        return {"code": code, "stdout": texts[0], "stderr": texts[1] + note}
