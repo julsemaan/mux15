@@ -55,6 +55,15 @@ class AdderTest(unittest.TestCase):
         self.adder.set_query("fix new dev")
         self.assertFalse(any(row.kind == "create" for row in self.adder.rows))
 
+    def test_first_word_is_the_name_even_when_it_matches_a_host(self):
+        self.adder.set_query("dev dev-box")
+        self.assertEqual([row.key for row in self.adder.rows if row.kind == "create"], [("dev-box", "dev")])
+        hosts = (Host("api", True, True, None), Host("prod", True, True, None))
+        adder = Adder(adder_workspace(sessions=(), hosts=hosts))
+        adder.set_query("api prod")
+        self.assertEqual([row.key for row in adder.rows if row.kind == "create"], [("prod", "api")])
+        self.assertEqual(adder.selected, ("prod", "api"))
+
     def test_create_row_hidden_for_invalid_or_existing_name(self):
         self.adder.set_query("bad.name")
         self.assertFalse(any(row.kind == "create" for row in self.adder.rows))

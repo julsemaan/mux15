@@ -217,7 +217,7 @@ Remove a session from tracking to stop automatic recreation. Killing through mux
 Press `C-s +`, click Sessions in the title bar, or run `mux15 add-session` to open the Sessions popup. Like Find, it needs an existing cockpit and leaves the sidebar layout unchanged.
 
 - The tree lists localhost, then each host from `config.toml`, with every session discovered on its `mux15.inner` server. Tracked sessions are marked. Unavailable hosts show why and list no sessions. `Tab` collapses or expands a host.
-- Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, words matching a host narrow creation to that host and the remaining word is the name. For example, `api prod` offers `api` on `prod` only.
+- Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, the first word is the name and the rest narrow creation to hosts they all match. For example, `api prod` offers `api` on `prod` only.
 - `Enter` on a tracked session switches to it. `Enter` on an untracked session tracks it and switches to it. `Enter` on a `＋` row creates, tracks, and switches to the new session. The footer names what `Enter` does to the selected row.
 - `＋ add host` prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
 - `Ctrl-D` on a remote host removes it from `hosts` after a `y/N` prompt. Localhost can't be removed.
