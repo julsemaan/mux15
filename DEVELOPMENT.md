@@ -429,7 +429,7 @@ To try a local change:
 | Claude Code | `claude --plugin-dir integrations/plugin`, then `/reload-plugins` after a change |
 | Codex | `codex plugin marketplace add .` and `codex plugin add mux15@mux15`. Remove and add it again after a change, then trust it in `/hooks` |
 | Pi | `pi -e ./integrations/pi/index.js` |
-| OpenCode | `"plugin": ["file:///path/to/mux15/integrations/opencode"]` in `opencode.json` |
+| OpenCode | `"plugins": ["/path/to/mux15/integrations/opencode"]` in `opencode.json` (a directory) |
 
 `claude plugin validate .` checks the marketplace file. Use `mux15 agents list` to see what an agent reports.
 
@@ -437,11 +437,17 @@ How agent events map to states:
 
 - **Working.** A prompt, tool use or retry.
 - **Input required.** A question tool, a permission request, or a final message ending in `?`.
-- **Submitted.** Claude Code stopped with background work, or OpenCode is idle with open todos.
+- **Submitted.** Claude Code stopped with background work.
 - **No task.** The turn ended. In Pi that is `agent_settled`, because `agent_end` can come before retries.
 - **File deleted.** The session ended.
 
 The goal is the first prompt. It survives resume and compact, and a clear resets it.
+
+## Recording the demo
+
+`make demo` renders the demo video in Docker and writes it to `tools/demo/out/`. `demo.mp4` has the highlights and mouse pointer drawn on, `demo-raw.mp4` doesn't. Both are silent.
+
+To change the timeline, edit `STEPS` in `tools/demo/play.py` and `HIGHLIGHTS` in `tools/demo/overlay.py`. The check PNGs next to the videos show the main moments.
 
 ## Preparing a release
 

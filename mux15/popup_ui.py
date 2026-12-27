@@ -181,9 +181,9 @@ class Popup:
             self.dragging = False
             motion_tracking(False)
             if not buttons & curses.BUTTON1_RELEASED:
-                return False  # Let a wheel or click after a lost release do its own thing
+                return self.scrollbar_mouse(x, y, buttons)  # The release was lost; handle this as a fresh event
         elif not self.dragging:
-            if not (on_bar and buttons & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
+            if not (on_bar and clicked(buttons)):
                 return False
             if buttons & curses.BUTTON1_PRESSED:
                 self.dragging = True
@@ -252,7 +252,7 @@ class Popup:
         elif key in ("\n", "\r", curses.KEY_ENTER):
             if menu.selected is not None:
                 self._run_menu_item(menu.selected)
-        elif key in ("\x1b", 27, "q"):
+        elif key in ("\x1b", 27):
             self.close_menu()
         elif key == curses.KEY_MOUSE:
             event = read_mouse()
@@ -276,6 +276,9 @@ class Popup:
                 if item.key is not None and name == item.key:
                     self._run_menu_item(index)
                     break
+            else:
+                if key == "q":  # Item keys win; q is a valid sidebar key
+                    self.close_menu()
 
     def _run_menu_item(self, index: int) -> None:
         action = self.menu.items[index].action

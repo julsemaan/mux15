@@ -1,4 +1,5 @@
 import curses
+from dataclasses import replace
 from threading import Event
 import time
 import unittest
@@ -49,9 +50,9 @@ class AdderUITest(unittest.TestCase):
         index = [row.key for row in adder.rows].index(key)
         return list(query) + [curses.KEY_UP] * len(adder.rows) + [curses.KEY_DOWN] * index
 
-    def run_ui(self, keys, size=(20, 80)):
+    def run_ui(self, keys, size=(20, 80), bindings=config.DEFAULT_SIDEBAR_KEYBINDINGS):
         window = FakeWindow(list(keys) + [-1] * 1000, size)
-        return adder_ui.run(window, self.workspace), window
+        return adder_ui.run(window, self.workspace, keys=bindings), window
 
     def test_render_shows_tree_reasons_tracked_and_hints(self):
         result, window = self.run_ui(["\x03"])
@@ -92,7 +93,37 @@ class AdderUITest(unittest.TestCase):
                          (0, bar, LIST_TOP, 0, curses.BUTTON1_CLICKED),
                          (0, bar, bottom, 0, curses.BUTTON1_CLICKED)])
         self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[3], [0], [3]])
+
+        # A click on the bar after a lost release scrolls too, and so does a double click.
+        _, window = run([(0, bar, LIST_TOP, 0, curses.BUTTON1_PRESSED),
+                         (0, bar, bottom, 0, curses.BUTTON1_CLICKED),
+                         (0, bar, LIST_TOP, 0, curses.BUTTON1_DOUBLE_CLICKED)])
+        self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[0], [3], [0]])
         self.assertEqual(self.effects, [])  # Scrollbar clicks never activate a row
+
+    def test_live_update_follows_only_a_changed_selection(self):
+        hosts = tuple(replace(host, sessions=tuple(name for name in host.sessions if name != "deploy"))
+                      for host in self.workspace.hosts)
+        without_deploy = adder_workspace(sessions=(), hosts=hosts)
+
+        def last_frames(keys):
+            """Send keys, then drop deploy; return the frames before and after the update."""
+            updates = iter([None] * (len(keys) + 1) + [without_deploy])
+            window = FakeWindow(keys + [-1, "\x03"], (9, 80))  # 4 list rows
+            with patch.object(curses, "getmouse", return_value=(0, 10, LIST_TOP, 0, curses.BUTTON5_PRESSED)):
+                adder_ui.run(window, self.workspace, read_workspace=lambda: next(updates))
+            return [frame_text(frame) for frame in window.frames[-2:]]
+
+        # deploy was selected, so the selection falls back to main, which was scrolled away.
+        before, after = last_frames([curses.KEY_DOWN] * 4)
+        self.assertIn("deploy @dev-box", before)
+        self.assertNotIn("main @localhost", before)
+        self.assertIn("main @localhost", after)
+        # main stays selected, so the wheel position is kept.
+        before, after = last_frames([curses.KEY_MOUSE])
+        self.assertNotIn("main @localhost", before)
+        self.assertNotIn("main @localhost", after)
+        self.assertNotIn("deploy @dev-box", after)
 
     def test_enter_on_each_row_kind_produces_its_effect(self):
         cases = [
@@ -277,14 +308,14 @@ class AdderUITest(unittest.TestCase):
         run([right_click(y)], [curses.KEY_MOUSE, curses.KEY_DOWN, "\n", "y"], query="down")
         self.remove_host.assert_called_once_with("down")
 
-    def run_menu(self, row_label, keys, mouse=()):
+    def run_menu(self, row_label, keys, mouse=(), **kwargs):
         """Right-click the row labelled row_label, then send keys; wait for any effect before Ctrl-C."""
         rows = Adder(self.workspace).rows
         y = LIST_TOP + [row.label for row in rows].index(row_label)
         events = iter([(0, 0, y, 0, curses.BUTTON3_PRESSED), *mouse])
         settle = lambda: (time.sleep(0.2), -1)[1]  # noqa: E731
         with patch.object(curses, "getmouse", side_effect=lambda: next(events)):
-            return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"])
+            return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"], **kwargs)
 
     def test_session_menu_matches_sidebar_and_kills_with_its_key(self):
         _, window = self.run_menu("deploy @dev-box", ["x"])
@@ -298,6 +329,14 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_menu("main @localhost", ["\x1b"])
         self.assertNotIn("Rename", frame_text(window.frames[1]))
         self.assertIn("Kill", frame_text(window.frames[1]))
+
+    def test_q_closes_the_menu_unless_an_item_uses_it(self):
+        _, window = self.run_menu("deploy @dev-box", ["q"])
+        self.assertIn("(x)", frame_text(window.frames[1]))
+        self.assertNotIn("(x)", frame_text(window.frames[2]))
+        self.assertEqual(self.effects, [])
+        self.run_menu("deploy @dev-box", ["q"], bindings={**config.DEFAULT_SIDEBAR_KEYBINDINGS, "kill": "q"})
+        self.assertEqual([effect.kind for effect in self.effects], ["kill"])
 
     def test_menu_rename_edits_name_and_rejects_conflicts(self):
         rename = [curses.KEY_DOWN, "\n"]  # Second item; the field starts with the current name.

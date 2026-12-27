@@ -72,12 +72,10 @@ def _score(fields: list[tuple[str, int]], terms: list[str]):
 
 
 def create_name(host: Host, terms: list[str]) -> str | None:
-    """The session name a query offers to create on host, if any."""
-    if len(terms) > 1:
-        terms = [term for term in terms if _match(host.label, term.casefold()) is None]
-    if len(terms) != 1 or not host.addable:
+    """The session name a query offers to create on host: its first word, when the rest match the host."""
+    name, *selectors = terms
+    if not host.addable or any(_match(host.label, term.casefold()) is None for term in selectors):
         return None
-    name = terms[0]
     return name if valid_session_name(name) and name not in host.sessions else None
 
 

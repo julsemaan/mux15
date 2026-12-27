@@ -929,6 +929,80 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         switch.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work])
 
+    def test_cancelled_remote_create_resets_only_its_own_restoring_placeholder(self):
+        target = Target("ssh", "new", "dev")
+        for cancel_in, superseded, resets in (
+            ("restore", False, True), ("create", False, True), ("restore", True, False),
+        ):
+            with self.subTest(cancel_in=cancel_in, superseded=superseded):
+                closed = []
+
+                def step(name):
+                    if name == cancel_in:
+                        closed.append(True)
+                        if superseded:
+                            operations._advance(config.load_operations(), explicit=target)
+
+                with patch.object(config, "load_session_restore", return_value=True), \
+                     patch.object(operations.sessions, "restore_remote", side_effect=lambda _: step("restore")), \
+                     patch.object(operations.sessions, "ensure_created", side_effect=lambda _: step("create")) as ensure, \
+                     patch.object(cockpit, "switch_reconnecting") as placeholder, \
+                     patch.object(cockpit, "reset_to_help") as reset, \
+                     patch.object(cockpit, "switch") as switch:
+                    result = operations.perform(operations.Effect("create", target, navigation_current=lambda: not closed))
+                self.assertTrue(result.stale_navigation)
+                placeholder.assert_called_once()
+                self.assertEqual(ensure.called, cancel_in == "create")
+                switch.assert_not_called()
+                self.assertEqual([call.args for call in reset.call_args_list], [(target,)] if resets else [])
+                self.assertEqual(config.load_sessions(), [self.work])
+
+        for cancelled in (True, False):
+            for error in (subprocess.TimeoutExpired("ssh", 1), errors.TransientError("busy")):
+                for raise_errors in (True, False):
+                    with self.subTest(cancelled=cancelled, error=error, raise_errors=raise_errors):
+                        closed = []
+
+                        def fail(_):
+                            if cancelled:
+                                closed.append(True)
+                            raise error
+
+                        with patch.object(config, "load_session_restore", return_value=True), \
+                             patch.object(operations.sessions, "restore_remote", return_value=None), \
+                             patch.object(operations.sessions, "ensure_created", side_effect=fail), \
+                             patch.object(cockpit, "switch_reconnecting"), \
+                             patch.object(cockpit, "reset_to_help") as reset, \
+                             patch.object(cockpit, "current_target", side_effect=lambda: None if reset.called else target), \
+                             patch.object(cockpit, "show_unavailable") as unavailable:
+                            effect = operations.Effect("create", target, navigation_current=lambda: not closed)
+                            if raise_errors:
+                                with self.assertRaises(type(error)):
+                                    operations.perform(effect, raise_errors=True)
+                            else:
+                                self.assertTrue(operations.perform(effect).error)
+                        self.assertEqual([call.args for call in reset.call_args_list], [(target,)] if cancelled else [])
+                        if not cancelled:
+                            unavailable.assert_called_once_with(target, operations.effect_error(effect, error))
+                        elif raise_errors:
+                            unavailable.assert_not_called()
+
+    def test_cancel_after_remote_create_attached_keeps_the_new_session(self):
+        target = Target("ssh", "new", "dev")
+        closed = []
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", return_value=None), \
+             patch.object(operations.sessions, "ensure_created"), \
+             patch.object(operations.sessions, "attach_command", return_value="attach"), \
+             patch.object(cockpit, "switch_reconnecting") as placeholder, \
+             patch.object(cockpit, "reset_to_help") as reset, \
+             patch.object(cockpit, "switch", side_effect=lambda *_, **__: closed.append(True)) as switch:
+            result = operations.perform(operations.Effect("create", target, navigation_current=lambda: not closed))
+        self.assertFalse(result.stale_navigation)
+        placeholder.assert_called_once()
+        switch.assert_called_once()
+        reset.assert_not_called()
+
     def test_cli_create_does_not_track(self):
         with patch.object(operations.sessions, "create"), patch.object(cockpit, "require_cockpit"), patch.object(cockpit, "switch"):
             operations.create_and_switch(Target("local", "new"))
