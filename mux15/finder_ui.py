@@ -19,6 +19,7 @@ from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry as _retry, ter
 from .workspace import Identity, Workspace
 
 FINDER_SCOPE_OPTION = "@mux15_finder_scope"
+UNAVAILABLE = "Unavailable"
 Commit = Callable[[Callable[[], bool]], None]
 FINDER_FILTERS_OPTION = "@mux15_finder_filters"
 
@@ -142,7 +143,7 @@ class _Popup(Popup):
                 if self.retrying:
                     status += "  retrying: " + self.retrying
             elif self.finder.unavailable:
-                status = "Unavailable"
+                status = UNAVAILABLE
             elif self.finder.workspace.loading:
                 status = "Loading..."
             elif not rows:
@@ -155,7 +156,7 @@ class _Popup(Popup):
             return
         row = self.finder.selected_row
         if row is None or not row.available:
-            self.error = "Unavailable"
+            self.error = UNAVAILABLE
             return
         self.error = ""
         self.opening = row.key
@@ -321,7 +322,7 @@ def run(
                     return True
                 destination = popup.finder.destination(popup.opening)
                 if error is None and (destination is None or not destination.available):
-                    popup.error = "Unavailable"
+                    popup.error = UNAVAILABLE
                 elif error is None:
                     committing = True
                     Thread(target=commit_worker, args=(commit,), name="mux15-finder-commit", daemon=True).start()
@@ -360,7 +361,7 @@ def _prepare_destination(row: Row, current_workspace: Callable[[], Workspace]) -
         # install an obsolete current-target marker in the existing sidebar.
         latest = Finder(current_workspace()).destination(row.key)
         if latest is None or not latest.available:
-            raise SystemExit("Destination is unavailable")
+            raise SystemExit(UNAVAILABLE)
         identity = dict(session_id=row.session.session_id, socket_path=row.session.socket_path,
                         window_id=row.window.window_id if row.window else "")
         if latest.agent is not None:

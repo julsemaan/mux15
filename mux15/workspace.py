@@ -92,8 +92,6 @@ class Workspace:
     hosts: tuple[Host, ...] = ()
 
 
-NAME_RULE = "Letters, numbers, _ -"  # names.SESSION_NAME_RE
-HOST_RULE = "SSH alias or user@host: letters, numbers, _ . - @"  # names.validate_host
 
 
 def addable(source: SourceSnapshot | None) -> bool:

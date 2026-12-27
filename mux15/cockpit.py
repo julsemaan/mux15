@@ -524,12 +524,8 @@ def _right_pane_death_action(
     )
 
 
-def _missing_command(target: Target) -> str:
-    return _animated_command(target, "Session missing", "Waiting for session")
-
-
 def _reconnecting_command(target: Target, status: str = "") -> str:
-    if status == "restoring…":
+    if status == sessions.RESTORING:
         command = _animated_command(
             target, f"Restoring sessions on {target.host}…", "Recovering saved windows and panes · ",
             "You can switch to another session while this finishes.")
@@ -809,7 +805,7 @@ def _prepare_remote_hosts(hosts: list[str]) -> None:
     print(f"{summary}, {len(missing)} mux15 missing." if missing else f"{summary}.", flush=True)
     for host in hosts:
         if host in missing:
-            print(f"Install mux15 on {host}: {sessions.INSTALL_COMMAND}", flush=True)
+            print(sessions.install_hint(host), flush=True)
     if failed:
         print(f"Failed hosts remain unavailable. Run `ssh {failed[0]}` to diagnose.", flush=True)
     print("Starting mux15...", flush=True)
@@ -1496,15 +1492,6 @@ def show_unavailable(target: Target, reason: str = "") -> None:
     pane = _require_right_pane()
     replacement = _record_attachment_replacement(pane, reason="unavailable")
     tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target, reason))
-    if replacement:
-        diagnostics.log("attachment_replaced", **replacement)
-
-
-@diagnostics.operation("cockpit.show_missing")
-def show_missing(target: Target) -> None:
-    pane = _require_right_pane()
-    replacement = _record_attachment_replacement(pane, reason="missing")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _missing_command(target))
     if replacement:
         diagnostics.log("attachment_replaced", **replacement)
 

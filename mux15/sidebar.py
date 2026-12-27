@@ -30,8 +30,8 @@ from .config import (
     load_status_timeout,
     load_timing,
 )
-from .names import PaneTarget, Target, validate_session_name
-from .workspace import NAME_RULE, RETRYING_STATUSES, AgentActivity, name_conflicts, visible_agents
+from .names import NAME_RULE, PaneTarget, Target, validate_session_name
+from .workspace import RETRYING_STATUSES, AgentActivity, name_conflicts, visible_agents
 from .runtime import _focused_agent_id as _focused_agent_id
 
 
@@ -43,6 +43,10 @@ _ORDER_GAP = "  "
 _COLLAPSE = {False: "«", True: "<<"}  # keyed by ASCII mode
 _MORE = {"up": {False: "↑ more", True: "^ more"}, "down": {False: "↓ more", True: "v more"}}  # keyed by ASCII mode
 _SEPARATOR = {False: " · ", True: " - "}  # keyed by ASCII mode
+_ACTION_RUNNING = "another action is still running"
+_SESSIONS_CHANGING = "another action is still changing sessions"
+_RENAME_UNAVAILABLE = "Session unavailable; rename a running session"
+_KILL_UNAVAILABLE = "Session unavailable; press {} to remove"
 MOVE_SCROLL_INTERVAL = 0.2
 MOVE_HANDLE_WIDTH = 3
 MOUSE_RECOVERY_WINDOW = 1.0
@@ -732,7 +736,7 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
     slots = {target: slot for slot, target in enumerate(favorites[:9], 1)}
     out: list[Entry] = []
     for target in favorites:
-        status = "restoring…" if sessions.remote_restoring(target) else _target_status(target, snapshot)
+        status = sessions.RESTORING if sessions.remote_restoring(target) else _target_status(target, snapshot)
         out.append(Entry(
             target.session,
             "session",
@@ -3288,9 +3292,9 @@ def run(stdscr: curses.window) -> None:
         if not queue_effect(effect, input_id):
             if effect.kind == "save_favorites" and effect.previous_favorites is not None:
                 _apply_effect(EffectResult(
-                    effect, effect.previous_favorites, error="another action is still running",
+                    effect, effect.previous_favorites, error=_ACTION_RUNNING,
                 ), state, poller, status_timeout)
-            show_status("another action is still running")
+            show_status(_ACTION_RUNNING)
             return False
         if effect.kind in ("switch", "add_switch", "show_reconnecting") and isinstance(effect.target, Target):
             pending_navigation = (effect.target, None, None)
@@ -3361,14 +3365,14 @@ def run(stdscr: curses.window) -> None:
             entry = entries[index]
             if action == "remove":
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                     return None
                 return _transition(state, "remove_session", current_target)
             if entry.target not in poller.snapshot.sessions:
-                show_status(f"Session unavailable; press {sidebar_keys['remove']} to remove")
+                show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                 return None
             if actions.busy:
-                show_status("another action is still running")
+                show_status(_ACTION_RUNNING)
                 return None
             if read_prompt(f"kill {current_target.format()}? y/N").key_code != ord("y"):
                 return None
@@ -3504,7 +3508,7 @@ def run(stdscr: curses.window) -> None:
         if source is None:
             return
         if actions.blocks_favorite_changes:
-            show_status("another action is still changing sessions")
+            show_status(_SESSIONS_CHANGING)
         elif source not in state.favorites:
             show_status("session disappeared during move")
         elif destination in state.favorites and source != destination:
@@ -4049,7 +4053,7 @@ def run(stdscr: curses.window) -> None:
                     else:
                         if effect:
                             if actions.busy:
-                                show_status("another action is still running")
+                                show_status(_ACTION_RUNNING)
                             else:
                                 sync_cursor()
                                 mark_input(dispatch(effect, input_id), "submit_effect")
@@ -4651,7 +4655,7 @@ def run(stdscr: curses.window) -> None:
                     entry = agent_entries[state.agent_selected_index]
                     if entry.kind == "agent" and entry.pane_target:
                         if actions.busy:
-                            show_status("another action is still running", "agents")
+                            show_status(_ACTION_RUNNING, "agents")
                         else:
                             confirmation = read_prompt(
                                 f"kill {entry.label} in {entry.pane_target.target.format()}? y/N",
@@ -4699,21 +4703,21 @@ def run(stdscr: curses.window) -> None:
                 mark_input(True, "navigate")
             elif key == ord(sidebar_keys["move_up"]):
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                 else:
                     effect = _transition(state, "move_session_up")
             elif key == ord(sidebar_keys["move_down"]):
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                 else:
                     effect = _transition(state, "move_session_down")
             elif key == ord(sidebar_keys["rename"]) and state.focused_region == "sessions" and entries:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target and entry.tracked:
                     if actions.blocks_favorite_changes:
-                        show_status("another action is still changing sessions")
+                        show_status(_SESSIONS_CHANGING)
                     elif entry.target not in poller.snapshot.sessions:
-                        show_status("Session unavailable; rename a running session")
+                        show_status(_RENAME_UNAVAILABLE)
                     else:
                         _start_rename(state, entry.target)
                         sync_cursor()
@@ -4722,7 +4726,7 @@ def run(stdscr: curses.window) -> None:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target:
                     if actions.blocks_favorite_changes:
-                        show_status("another action is still changing sessions")
+                        show_status(_SESSIONS_CHANGING)
                     else:
                         effect = _transition(state, "remove_session", entry.target)
             elif key in (10, 13, curses.KEY_ENTER):
@@ -4750,7 +4754,7 @@ def run(stdscr: curses.window) -> None:
                 if entry.kind != "session" or not entry.target:
                     continue
                 if entry.target not in poller.snapshot.sessions:
-                    show_status(f"Session unavailable; press {sidebar_keys['remove']} to remove")
+                    show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                     continue
                 if read_prompt(f"kill {entry.target.format()}? y/N").key_code != ord("y"):
                     continue

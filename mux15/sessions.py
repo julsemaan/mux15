@@ -535,6 +535,7 @@ INSTALL_COMMAND = f"curl -LsSf {INSTALL_URL} | sh"
 _INSTALL_SCRIPT = f'script=$(curl -LsSf {INSTALL_URL}) && sh -c "$script"'
 INSTALL_REMOTE_COMMAND = f"sh -c {shlex.quote(_INSTALL_SCRIPT)}"
 MUX15_MISSING = "mux15 missing"
+RESTORING = "restoring…"
 AUTH_FAILED = "auth failed"
 HOST_KEY_UNKNOWN = "unknown host key"
 HOST_KEY_CHANGED = "host key changed"
@@ -567,6 +568,10 @@ def auth_status(stderr: str) -> str | None:
     """The reason ssh failed when authenticating interactively can help, else None."""
     reason = failure_reason(stderr)
     return reason if reason in AUTH_STATUSES else None
+
+
+def install_hint(host: str) -> str:
+    return f"mux15 is not installed on {host} (or not on its login PATH). Install it there with: {INSTALL_COMMAND}"
 
 
 def install_argv(host: str) -> tuple[str, ...]:
@@ -695,8 +700,7 @@ def remote_tmux(
                      if line.startswith(TMUX_PATH_MARKER)), "")
         if result.returncode != 0 or not path:
             span.outcome = "missing"
-            raise RemoteMux15Missing(f"mux15 is not installed on {host} (or not on its login PATH). "
-                                     f"Install it there with: {INSTALL_COMMAND}")
+            raise RemoteMux15Missing(install_hint(host))
         entry = {"path": path, "capability": WARM_MARKER} if WARM_MARKER in result.stdout.splitlines() else path
         with _REMOTE_TMUX_CACHE_LOCK:
             _save_remote_tmux(_load_remote_tmux() | {host: entry})

@@ -49,8 +49,8 @@ class RemoteInstallTest(unittest.TestCase):
     def test_only_i_starts_install(self):
         output, run, *_ = self.run_screen([b"x", None, b"q"])
         run.assert_not_called()
-        self.assertIn("Press i to install mux15 on dev.", output)
-        self.assertIn(f"Or run on dev: {sessions.INSTALL_COMMAND}", output)
+        self.assertIn("Press i to install it now.", output)
+        self.assertIn(sessions.install_hint("dev"), output)
 
         _, run, *_ = self.run_screen([b"x", b"i"], returncodes=[0])
         run.assert_called_once_with(sessions.install_argv("dev"))
@@ -87,7 +87,7 @@ class RemoteInstallTest(unittest.TestCase):
 
     def test_screen_shows_header_and_spinner(self):
         output, *_ = self.run_screen([None])
-        self.assertIn("mux15 not installed", output)
+        self.assertIn(sessions.MUX15_MISSING, output)
         self.assertIn("dev", output)
         self.assertIn(remote_install.PROGRESS, output)
 

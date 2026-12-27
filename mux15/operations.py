@@ -213,9 +213,9 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                 if not remote.ready:
                     if not effect.automatic and effect.kind != "ensure_created":
-                        cockpit.switch_reconnecting(target, "restoring…", launch_id=state["launch"])
+                        cockpit.switch_reconnecting(target, sessions.RESTORING, launch_id=state["launch"])
                     elif effect.automatic and cockpit.current_target() == target:
-                        cockpit.show_reconnecting(target, "restoring…")
+                        cockpit.show_reconnecting(target, sessions.RESTORING)
             restore_outcome = sessions.RestoreOutcome() if remote.ready else sessions.restore_remote(target)
         with config.sessions_lock():
             favorites = tuple(config.load_sessions())

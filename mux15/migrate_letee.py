@@ -70,7 +70,7 @@ def _migrate_host(host: str, flags: tuple[str, ...]) -> tuple[str, bool]:
     if result.returncode == _SSH_FAILED:
         return "unreachable", False
     if result.returncode == _COMMAND_NOT_FOUND:
-        return "mux15 not installed", False
+        return sessions.install_hint(host), False
     lines = (result.stdout if result.returncode == 0 else result.stderr).strip().splitlines()
     return lines[-1] if lines else f"failed with exit status {result.returncode}", result.returncode == 0
 

@@ -14,9 +14,9 @@ from . import config, operations, runtime, sessions, tui
 from .adder import Adder, Row
 from .operations import Effect, EffectResult
 from .popup_ui import LIST_TOP, MenuItem, Popup, clicked, read_mouse, retry, right_clicked, terminal
-from .names import validate_session_name
+from .names import HOST_RULE, NAME_RULE, validate_session_name
 from .sessions import AUTH_STATUSES, MUX15_MISSING
-from .workspace import HOST_RULE, NAME_RULE, Workspace, name_conflicts
+from .workspace import Workspace, name_conflicts
 
 HINTS = [("Tab", "expand"), ("Enter", "add"), ("Ctrl-D", "remove host"), ("Ctrl-C", "cancel")]
 ENTER = ("\n", "\r", curses.KEY_ENTER)

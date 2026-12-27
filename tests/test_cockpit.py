@@ -397,7 +397,7 @@ class CockpitStartupTest(unittest.TestCase):
         self.assertIn("[1/2] dev — ready", output)
         self.assertIn("[2/2] prod — mux15 missing", output)
         self.assertIn("SSH check complete: 1 ready, 0 failed, 1 mux15 missing.", output)
-        self.assertIn(f"Install mux15 on prod: {cockpit.sessions.INSTALL_COMMAND}", output)
+        self.assertIn(cockpit.sessions.install_hint("prod"), output)
 
     def test_only_failed_probes_retry_sequentially_after_agent_setup(self):
         order = []
@@ -2592,7 +2592,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         self.assertFalse(any(cockpit.ATTACHMENT_ID_OPTION in str(c) for c in command.call_args_list))
 
     def test_placeholder_respawns_do_not_write_identity_and_complete_only_after_success(self):
-        for show in (cockpit.show_missing, cockpit.show_reconnecting, cockpit.show_unavailable):
+        for show in (cockpit.show_reconnecting, cockpit.show_unavailable):
             with self.subTest(show=show.__name__):
                 with (
                     patch.object(cockpit, "_require_right_pane", return_value="%2"),

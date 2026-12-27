@@ -53,10 +53,10 @@ def install(host: str) -> int:
 
 def main(target: Target) -> int:
     host = target.host
-    header, states = attachment.animation_data(target, "mux15 not installed")
-    manual = f"Or run on {host}: {sessions.INSTALL_COMMAND}"
+    header, states = attachment.animation_data(target, sessions.MUX15_MISSING)
+    hint = sessions.install_hint(host)
     sys.stdout.write(header)
-    _show(f"Press i to install mux15 on {host}.\n{manual}")
+    _show(f"{hint}\n\nPress i to install it now.")
     while True:
         _spin(states, until_key=True)
         sys.stdout.write(_CLEAR_SCREEN)
@@ -66,4 +66,4 @@ def main(target: Target) -> int:
             # The sidebar replaces this pane once discovery finds mux15 on the host.
             _show(f"\nmux15 installed on {host}. Connecting...")
             _spin(states, until_key=False)
-        _show(f"\nInstall failed with exit status {returncode}. Press i to try again.\n{manual}")
+        _show(f"\nInstall failed with exit status {returncode}. Press i to try again.\n{hint}")
