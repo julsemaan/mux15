@@ -74,6 +74,8 @@ class Popup:
         self.height = self.width = self.capacity = 0
         self.follow_selection = True
         self.menu: Menu | None = None
+        self.list_count = 0  # Rows in the list, recorded by render_scrollbar
+        self.dragging = False
 
     # The editable line. Subclasses decide what it edits.
     @property
@@ -155,6 +157,35 @@ class Popup:
         for text, style in chunks:
             x += self.put(y, x, text, style)
         return x
+
+    def render_scrollbar(self, count: int) -> None:
+        """Draw a track and thumb in the list's last column when rows overflow."""
+        self.list_count = count
+        if count <= self.capacity or self.capacity < 2:
+            return
+        track, thumb = ("|", "#") if tui.ascii_mode() else ("│", "█")
+        size = max(1, self.capacity * self.capacity // count)
+        top = round(self.scroll * (self.capacity - size) / (count - self.capacity))
+        for row in range(self.capacity):
+            on_thumb = top <= row < top + size
+            self.put(LIST_TOP + row, self.width - 2, thumb if on_thumb else track,
+                     tui.color("hints") | (curses.A_BOLD if on_thumb else curses.A_DIM))
+
+    def scrollbar_mouse(self, x: int, y: int, buttons: int) -> bool:
+        """Click or drag the scrollbar to scroll; return True when the event was the scrollbar's."""
+        overflow = self.list_count - self.capacity
+        on_bar = x == self.width - 2 and LIST_TOP <= y < LIST_TOP + self.capacity and overflow > 0
+        if not self.dragging and not (on_bar and buttons & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
+            return False
+        if buttons & curses.BUTTON1_PRESSED and not self.dragging:
+            self.dragging = True
+            motion_tracking(True)  # Drag motion only arrives with motion reports on
+        elif buttons & (curses.BUTTON1_RELEASED | curses.BUTTON1_CLICKED) and self.dragging:
+            self.dragging = False
+            motion_tracking(False)
+        row = max(0, min(self.capacity - 1, y - LIST_TOP))
+        self.scroll = round(row * max(0, overflow) / max(1, self.capacity - 1))
+        return True
 
     def render_footer(self, path: str, status: str) -> None:
         if self.height >= 6:

@@ -61,6 +61,33 @@ class AdderUITest(unittest.TestCase):
                          "add host", "Tab", "Ctrl-D", "remove host", "Search hosts and sessions"):
             self.assertIn(expected, text)
 
+    def test_scrollbar_drags_and_clicks_the_list(self):
+        bar = 78  # width - 2
+
+        def thumb_rows(frame):
+            return [y - LIST_TOP for y, x, text, _ in frame[0] if x == bar and text == "█"]
+
+        def run(events):
+            events = iter(events)
+            with patch.object(curses, "getmouse", side_effect=lambda: next(events)), \
+                    patch.object(tui, "ascii_mode", return_value=False):
+                return self.run_ui([curses.KEY_MOUSE] * 3 + ["\x03"], size=(9, 80))
+
+        bottom = LIST_TOP + 3  # capacity is 4 rows
+        _, window = run([(0, bar, LIST_TOP, 0, curses.BUTTON1_PRESSED),
+                         (0, 10, bottom + 5, 0, curses.REPORT_MOUSE_POSITION),
+                         (0, 10, bottom, 0, curses.BUTTON1_RELEASED)])
+        self.assertEqual(thumb_rows(window.frames[0]), [0])
+        self.assertEqual(thumb_rows(window.frames[-1]), [3])
+        self.assertIn("add host", frame_text(window.frames[-1]))
+        self.assertEqual(self.motion_tracking.call_args_list, [call(True), call(False)])
+
+        _, window = run([(0, bar, bottom, 0, curses.BUTTON1_CLICKED),
+                         (0, bar, LIST_TOP, 0, curses.BUTTON1_CLICKED),
+                         (0, bar, bottom, 0, curses.BUTTON1_CLICKED)])
+        self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[3], [0], [3]])
+        self.assertEqual(self.effects, [])  # Scrollbar clicks never activate a row
+
     def test_enter_on_each_row_kind_produces_its_effect(self):
         cases = [
             ("main", "add_switch", Target("local", "main"), ""),

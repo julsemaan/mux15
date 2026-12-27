@@ -130,6 +130,8 @@ class _Popup(Popup):
             if selected:
                 # Extend the selection bar across the row, like the sidebar.
                 self.put(y, x, " " * max(0, self.width - x - 1), attr)
+        if not self.filters_open:
+            self.render_scrollbar(len(rows))
         if not self.filters_open and not rows and self.capacity:
             self.put(LIST_TOP, 0, "Loading..." if self.finder.workspace.loading else "No destinations", tui.color("hints"))
         status = self.error
@@ -185,7 +187,7 @@ class _Popup(Popup):
                         self.filter_index = index
                         self.toggle_filter()
             return
-        if self.wheel(buttons):
+        if self.scrollbar_mouse(x, y, buttons) or self.wheel(buttons):
             return
         if clicked(buttons):
             if y == 1 and self.filters_x <= x < self.width - 1:

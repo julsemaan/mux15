@@ -113,6 +113,7 @@ class _Popup(Popup):
                 x += self.put(y, x, " " + tui.icons()["unavailable"], attr)
             if is_selected:
                 self.put(y, x, " " * max(0, self.width - x - 1), attr)
+        self.render_scrollbar(len(rows))
         self.render_footer(selected.path if selected else "", self.status())
         self.render_menu()
         self.finish_render()
@@ -227,7 +228,7 @@ class _Popup(Popup):
 
     def mouse(self) -> None:
         event = read_mouse()
-        if event is None or self.wheel(event[2]) or self.field is not None:
+        if event is None or self.scrollbar_mouse(*event) or self.wheel(event[2]) or self.field is not None:
             return
         x, y, buttons = event
         if not (clicked(buttons) or right_clicked(buttons)):
