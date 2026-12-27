@@ -93,6 +93,12 @@ class AdderUITest(unittest.TestCase):
                          (0, bar, LIST_TOP, 0, curses.BUTTON1_CLICKED),
                          (0, bar, bottom, 0, curses.BUTTON1_CLICKED)])
         self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[3], [0], [3]])
+
+        # A click on the bar after a lost release scrolls too, and so does a double click.
+        _, window = run([(0, bar, LIST_TOP, 0, curses.BUTTON1_PRESSED),
+                         (0, bar, bottom, 0, curses.BUTTON1_CLICKED),
+                         (0, bar, LIST_TOP, 0, curses.BUTTON1_DOUBLE_CLICKED)])
+        self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[0], [3], [0]])
         self.assertEqual(self.effects, [])  # Scrollbar clicks never activate a row
 
     def test_live_update_follows_only_a_changed_selection(self):

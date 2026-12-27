@@ -181,9 +181,9 @@ class Popup:
             self.dragging = False
             motion_tracking(False)
             if not buttons & curses.BUTTON1_RELEASED:
-                return False  # Let a wheel or click after a lost release do its own thing
+                return self.scrollbar_mouse(x, y, buttons)  # The release was lost; handle this as a fresh event
         elif not self.dragging:
-            if not (on_bar and buttons & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
+            if not (on_bar and clicked(buttons)):
                 return False
             if buttons & curses.BUTTON1_PRESSED:
                 self.dragging = True
