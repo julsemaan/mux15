@@ -139,9 +139,9 @@ class WindowTarget:
 
 def parse_target(text: str) -> Target:
     parts = text.split(":")
-    if len(parts) == 2 and parts[0] == "local":
+    if len(parts) == 2 and parts[0] in ("local", "here"):
         return Target("local", validate_name(parts[1], "session"))
     if len(parts) == 3 and parts[0] == "ssh":
         return Target("ssh", validate_name(parts[2], "session"), validate_host(parts[1]))
     diagnostics.error(handling="exit", reason="invalid_target_format")
-    raise SystemExit("Invalid target. Use local:<session> or ssh:<host>:<session>")
+    raise SystemExit("Invalid target. Use here:<session>, local:<session> or ssh:<host>:<session>")

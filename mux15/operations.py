@@ -9,8 +9,8 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from . import cockpit, config, diagnostics, errors, parking, sessions
-from .names import PaneTarget, Target, validate_session_name
+from . import cockpit, config, diagnostics, discovery, errors, parking, sessions
+from .names import PaneTarget, Target, WindowTarget, validate_session_name
 
 
 @dataclass(frozen=True)
@@ -161,8 +161,13 @@ def needs_remote_recovery(effect: Effect) -> bool:
             and config.load_session_restore())
 
 
+def _explicit_background(effect: Effect) -> bool:
+    """A requested create that leaves the right pane, and so its launch, alone."""
+    return effect.kind == "ensure_created" and not effect.automatic
+
+
 def _recovery_current(effect: Effect, state: dict, target: Target) -> bool:
-    return (effect.recovery_launch == state["launch"]
+    return ((effect.recovery_launch == state["launch"] or _explicit_background(effect))
             and effect.recovery_revision == state.get("revisions", {}).get(target.format(), ""))
 
 
@@ -189,7 +194,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     if effect.navigation_current is not None and not effect.navigation_current():
                         return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     if not effect.automatic:
-                        _advance(state, explicit=target)
+                        _advance(state, explicit=target, new_launch=not _explicit_background(effect))
                     else:
                         revision = state.get("revisions", {}).get(target.format(), "")
                         if (effect.launch_id != state["launch"] or effect.target_revision != revision
@@ -496,6 +501,66 @@ def kill(target: Target) -> None:
 
 def rename(target: Target, name: str) -> None:
     perform(Effect("rename", target, message=name), raise_errors=True)
+
+
+def track(target: Target) -> None:
+    """Create the session if missing and track it, leaving the right pane alone."""
+    result = perform(Effect("ensure_created", target), raise_errors=True)
+    if result.stale_navigation:
+        raise SystemExit(f"{target.format()} changed while it was being created")
+    _report(result)
+    with config.sessions_lock():
+        favorites = config.load_sessions()
+        if target not in favorites:
+            config.save_sessions([*favorites, target])
+        # An earlier untrack or kill blocks automatic recreation until this clears it.
+        _advance(_state(), explicit=target, new_launch=False)
+
+
+def _require_tracked(target: Target) -> list[Target]:
+    favorites = config.load_sessions()
+    if target not in favorites:
+        raise SystemExit(f"Session not tracked: {target.format()}")
+    return favorites
+
+
+def untrack(target: Target) -> None:
+    _require_tracked(target)
+    perform(Effect("save_favorites", target), raise_errors=True)
+
+
+def move(target: Target, slot: int) -> None:
+    favorites = _require_tracked(target)
+    if not 1 <= slot <= len(favorites):
+        raise SystemExit(f"Slot must be from 1 to {len(favorites)}")
+    perform(Effect("save_favorites", favorite_move=(target, favorites[slot - 1])), raise_errors=True)
+
+
+def _find_pane(target: Target, *, window_id: str = "", pane_id: str = "") -> PaneTarget:
+    """Resolve a window or pane ID through a fresh look at the target's own host."""
+    source = discovery.remote_snapshot(target.host) if target.host else discovery.local_snapshot()
+    if not source.available:
+        raise SystemExit(f"{target.format()} unavailable: {source.error or 'unknown error'}")
+    for pane in source.panes:
+        if pane.target == target and (pane.pane_id == pane_id if pane_id else pane.window_id == window_id):
+            return pane
+    raise SystemExit(f"{pane_id or window_id} not found in {target.format()}")
+
+
+def switch_exact(target: Target, *, window_id: str = "", pane_id: str = "") -> None:
+    pane = _find_pane(target, window_id=window_id, pane_id=pane_id)
+
+    def prepare() -> str:
+        if pane_id:
+            return sessions.existing_pane_attach_command(pane)
+        return sessions.window_attach_command(WindowTarget(target, pane.session_id, pane.window_id, pane.socket_path))
+
+    navigate(pane if pane_id else target, attach_command=prepare if parking.candidate(target) else prepare(),
+             session_id=pane.session_id, socket_path=pane.socket_path, window_id=pane.window_id)
+
+
+def kill_agent(target: Target, pane_id: str) -> None:
+    perform(Effect("kill_agent", _find_pane(target, pane_id=pane_id)), raise_errors=True)
 
 
 def synchronize_target() -> Target | None:

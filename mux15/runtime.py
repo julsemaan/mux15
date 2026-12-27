@@ -371,7 +371,7 @@ def _write_workspace(payload: str, path: Path) -> None:
     tmux.tmux("set-option", "-t", tmux.SESSION, WORKSPACE_OPTION, str(path), capture=True)
 
 
-def _read_workspace() -> str:
+def read_workspace() -> str:
     path = tmux.out("show-options", "-qv", "-t", tmux.SESSION, WORKSPACE_OPTION)
     return Path(path).read_text(encoding="utf-8")
 
@@ -436,7 +436,7 @@ class WorkspaceReader:
     """Read the advertised snapshot file in the background, retaining the latest good value."""
 
     def __init__(self, reader: Callable[[], str] | None = None) -> None:
-        self._reader = reader or _read_workspace
+        self._reader = reader or read_workspace
         self._lock = threading.Lock()
         self._stopped = threading.Event()
         self._current = Workspace(loading=True)

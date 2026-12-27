@@ -621,6 +621,48 @@ class MainTest(unittest.TestCase):
             ["local unavailable: permission denied", "ssh:dev:work", "ssh:off unavailable: offline"],
         )
 
+    def test_session_commands_dispatch_to_operations(self):
+        work = Target("local", "work")
+        cases = (
+            (["track", "here:work"], "track", (work,), {}),
+            (["untrack", "ssh:dev:work"], "untrack", (Target("ssh", "work", "dev"),), {}),
+            (["move", "local:work", "2"], "move", (work, 2), {}),
+            (["kill-agent", "local:work", "%4"], "kill_agent", (work, "%4"), {}),
+            (["switch", "local:work", "--window", "@3"], "switch_exact", (work,), {"window_id": "@3", "pane_id": ""}),
+            (["switch", "local:work", "--pane", "%4"], "switch_exact", (work,), {"window_id": "", "pane_id": "%4"}),
+        )
+        for argv, name, args, kwargs in cases:
+            with self.subTest(argv=argv), patch.object(MAIN_MODULE.operations, name) as operation:
+                self.assertEqual(main(argv), 0)
+                operation.assert_called_once_with(*args, **kwargs)
+
+    def test_switch_accepts_only_one_exact_destination(self):
+        with patch.object(MAIN_MODULE.operations, "switch_exact") as switch, self.assertRaises(SystemExit):
+            main(["switch", "local:work", "--window", "@3", "--pane", "%4"])
+        switch.assert_not_called()
+
+    def test_host_commands_edit_and_list_configured_hosts(self):
+        main(["host", "add", "dev"])
+        main(["host", "add", "me@prod"])
+        main(["host", "remove", "dev"])
+        output = StringIO()
+        with redirect_stdout(output):
+            main(["host", "list"])
+        self.assertEqual(output.getvalue(), "me@prod\n")
+
+    def test_list_json_prints_the_published_workspace(self):
+        output = StringIO()
+        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value='{"version":1}'), redirect_stdout(output):
+            main(["list", "--json"])
+        self.assertEqual(output.getvalue(), '{"version":1}\n')
+
+    def test_list_json_without_a_sidebar_names_the_cockpit(self):
+        # No server, and a server whose sidebar has not published yet.
+        for result in ({"side_effect": subprocess.CalledProcessError(1, ["tmux"])}, {"return_value": ""}):
+            with self.subTest(**result), patch.object(MAIN_MODULE.tmux, "out", **result), \
+                 self.assertRaisesRegex(SystemExit, "^No running sidebar in cockpit work$"):
+                main(["-L", "work", "list", "--json"])
+
     def test_list_servers_shows_only_verified_servers_and_attachment_state(self):
         with tempfile.TemporaryDirectory() as tempdir:
             socket_dir = Path(tempdir) / "tmux-1000"

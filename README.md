@@ -98,6 +98,7 @@ For keyboard enthusiasts, these are the default keys.
 - [Configuration](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md)
 - [Usage reference](https://github.com/julsemaan/mux15/blob/main/docs/usage.md)
 - [Coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md)
+- [mux15 from a coding agent](https://github.com/julsemaan/mux15/blob/main/docs/agent-cli.md)
 - [Development guide](https://github.com/julsemaan/mux15/blob/main/DEVELOPMENT.md)
 
 ## License

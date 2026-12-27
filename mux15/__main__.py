@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-from . import __version__, agents, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, sessions, tmux
+from . import __version__, agents, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, runtime, sessions, tmux
 from .config import ensure_config
 from .discovery import discover
 from .entrypoint import run_warm
@@ -69,12 +69,17 @@ def build_parser() -> argparse.ArgumentParser:
         default="sessions",
     )
     sub.add_parser("init", help="create missing config files")
-    sub.add_parser("list", help="list discovered targets")
+    list_parser = sub.add_parser("list", help="list discovered targets")
+    list_parser.add_argument("--json", action="store_true",
+                             help="print tracked sessions with their windows and agents, as the sidebar last saw them")
     sub.add_parser("list-servers", help="list running mux15 servers")
     sub.add_parser("kill-server", help="kill selected mux15 server")
 
     switch = sub.add_parser("switch", help="switch cockpit target")
     switch.add_argument("target")
+    exact = switch.add_mutually_exclusive_group()
+    exact.add_argument("--window", metavar="WINDOW_ID", default="", help="open this window, such as @3")
+    exact.add_argument("--pane", metavar="PANE_ID", default="", help="open this pane, such as %%5")
 
     switch_star = sub.add_parser("switch-session", help="switch to numbered tracked target")
     switch_star.add_argument("slot", type=int, choices=range(1, 10))
@@ -85,6 +90,26 @@ def build_parser() -> argparse.ArgumentParser:
     rename_parser = sub.add_parser("rename", help="rename target tmux session")
     rename_parser.add_argument("target")
     rename_parser.add_argument("new_name")
+
+    track = sub.add_parser("track", help="track target without switching, creating it if missing")
+    track.add_argument("target")
+
+    untrack = sub.add_parser("untrack", help="stop tracking target without killing it")
+    untrack.add_argument("target")
+
+    move = sub.add_parser("move", help="move tracked target to a numbered slot")
+    move.add_argument("target")
+    move.add_argument("slot", type=int)
+
+    kill_agent = sub.add_parser("kill-agent", help="terminate the foreground job in a target's pane")
+    kill_agent.add_argument("target")
+    kill_agent.add_argument("pane", metavar="pane-id")
+
+    host = sub.add_parser("host", help="manage configured SSH hosts")
+    host_sub = host.add_subparsers(dest="host_action", required=True)
+    for action, text in (("add", "add an SSH alias or user@host"), ("remove", "remove a host")):
+        host_sub.add_parser(action, help=text).add_argument("host")
+    host_sub.add_parser("list", help="list configured hosts")
 
     create = sub.add_parser("create", help="create target then switch")
     create_sub = create.add_subparsers(dest="create_kind", required=True)
@@ -302,6 +327,13 @@ def main(argv: list[str] | None = None) -> int:
                 result.stderr,
             )
         return 0
+    if args.command == "list" and args.json:
+        try:
+            print(runtime.read_workspace())
+        except (OSError, subprocess.CalledProcessError) as error:
+            diagnostics.error(error, handling="exit", operation="read_workspace")
+            raise SystemExit(f"No running sidebar in cockpit {config.current_server()}") from error
+        return 0
     if args.command == "list":
         snapshot = discover()
         if not snapshot.local.available:
@@ -319,7 +351,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "switch":
         target = parse_target(args.target)
-        operations.navigate(target)
+        if args.window or args.pane:
+            operations.switch_exact(target, window_id=args.window, pane_id=args.pane)
+        else:
+            operations.navigate(target)
         return 0
     if args.command == "switch-session":
         operations.navigate(slot=args.slot)
@@ -331,6 +366,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "rename":
         target = parse_target(args.target)
         operations.rename(target, args.new_name)
+        return 0
+    if args.command == "track":
+        operations.track(parse_target(args.target))
+        return 0
+    if args.command == "untrack":
+        operations.untrack(parse_target(args.target))
+        return 0
+    if args.command == "move":
+        operations.move(parse_target(args.target), args.slot)
+        return 0
+    if args.command == "kill-agent":
+        operations.kill_agent(parse_target(args.target), args.pane)
+        return 0
+    if args.command == "host":
+        if args.host_action == "list":
+            for host in config.load_hosts():
+                print(host)
+        else:
+            {"add": config.add_host, "remove": config.remove_host}[args.host_action](args.host)
         return 0
     if args.command == "create":
         target = Target("local", args.session) if args.create_kind == "local" else Target("ssh", args.session, args.host)

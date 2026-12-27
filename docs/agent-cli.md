@@ -1,0 +1,50 @@
+# mux15 from a coding agent
+
+Agents inside a mux15 session can manage windows, panes and tracked sessions with the `mux15` command. Paste what your agents need into their instructions file.
+
+Always name the target. Without `-t`, tmux picks one for you, and it may be the window you are typing in. `switch`, `switch-session` and `create` move your right pane, so tell agents to run them only when you ask.
+
+## Windows and panes
+
+`mux15 tmux` runs mux15's tmux with the caller's environment, so inside a session it already talks to the right server.
+
+```sh
+mux15 tmux rename-window -t "$TMUX_PANE" 'fix login'            # name my window
+mux15 tmux new-window -d -P -F '#{pane_id}' -n tests            # open one in the background, print its pane
+mux15 tmux send-keys -t %12 'make test' Enter                   # type into a pane
+mux15 tmux capture-pane -p -t %12 -S -100                       # read its last 100 lines and the screen
+```
+
+For another host's tmux, run it there:
+
+```sh
+ssh dev mux15 tmux -L mux15.inner list-panes -a
+```
+
+## Tracked sessions
+
+Run these on the machine that runs the cockpit. For a named cockpit, put `-L <name>` before the command.
+
+| Command | Action |
+| --- | --- |
+| `mux15 list --json` | Print tracked sessions, windows and agents as the sidebar last saw them. |
+| `mux15 track <target>` | Track a session without switching to it, creating it if missing. |
+| `mux15 untrack <target>` | Stop tracking a session without killing it. |
+| `mux15 move <target> <slot>` | Move a tracked session to a slot, counting from 1. |
+| `mux15 rename <target> <name>` | Rename a tracked session. |
+| `mux15 kill <target>` | Kill a session and stop tracking it. |
+| `mux15 kill-agent <target> <pane-id>` | Send `SIGTERM` to a pane's foreground job. The shell survives. |
+| `mux15 switch <target> [--window @N \| --pane %N]` | Show a session, or one exact window or pane, in the right pane. |
+| `mux15 host add\|remove <host>`, `mux15 host list` | Edit or print the configured SSH hosts. |
+
+A target is `here:<session>`, `local:<session>` or `ssh:<host>:<session>`. `here:` is the machine you type the command on.
+
+## Finding yourself
+
+`list --json` identifies a session by `socket_path` and `session_id`. This prints yours:
+
+```sh
+mux15 tmux display-message -p -t "$TMUX_PANE" '#{socket_path} #{session_id}'
+```
+
+Session IDs are only unique per host, so also check `kind` and `host`. Each window lists its agents with their `pane_id` and `state`.

@@ -59,6 +59,11 @@ class SessionNameTest(unittest.TestCase):
             self.assertEqual(names.parse_target(text).format(), text)
         self.assertEqual(names.validate_host("dev.example"), "dev.example")
 
+    def test_here_is_the_local_host(self):
+        self.assertEqual(names.parse_target("here:work"), Target("local", "work"))
+        with self.assertRaises(SystemExit):
+            names.parse_target("here:dev:work")
+
     def test_hosts_accept_one_optional_user_prefix(self):
         for value in ("julien@example.com", "a_b@dev.example", "dev.example"):
             with self.subTest(value=value):

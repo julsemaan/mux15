@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from tests import disable_session_restore, use_bare_inner_tmux
 from mux15 import config, cockpit, errors, operations
-from mux15.names import PaneTarget, Target
+from mux15.discovery import SourceSnapshot
+from mux15.names import PaneTarget, Target, WindowTarget
 
 
 
@@ -984,3 +985,108 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             operations.create_and_switch(target)
         ensure.assert_called_once_with(target)
         self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_creates_and_appends_without_touching_the_right_pane(self):
+        launch = operations.launch_identity()
+        for restore in (False, True):
+            for target in (Target("local", f"new-{restore}"), Target("ssh", f"new-{restore}", "dev")):
+                with self.subTest(target=target, restore=restore), \
+                     patch.object(config, "load_session_restore", return_value=restore), \
+                     patch.object(operations.sessions, "remote_state", return_value=operations.sessions.RemoteState()), \
+                     patch.object(operations.sessions, "restore_remote", return_value=operations.sessions.RestoreOutcome()), \
+                     patch.object(operations.sessions, "ensure_created") as ensure, \
+                     patch.object(cockpit, "current_target", return_value=self.work), \
+                     patch.object(cockpit, "show_reconnecting") as overlay, \
+                     patch.object(cockpit, "switch") as switch:
+                    operations.track(target)
+                    operations.track(target)
+                self.assertEqual(config.load_sessions().count(target), 1)
+                self.assertEqual(config.load_sessions()[-1], target)
+                ensure.assert_called_with(target)
+                switch.assert_not_called()
+                overlay.assert_not_called()
+        # A new launch would discard the active attachment's failure and startup state.
+        self.assertEqual(operations.launch_identity(), launch)
+
+    def test_track_survives_navigation_elsewhere_during_remote_restore(self):
+        target = Target("ssh", "new", "dev")
+
+        def navigate_away(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), explicit=self.work)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=navigate_away), \
+             patch.object(operations.sessions, "ensure_created") as ensure:
+            operations.track(target)
+        ensure.assert_called_once_with(target)
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
+    def test_track_allows_recreation_again_after_untrack(self):
+        with patch.object(operations.sessions, "ensure_created"), \
+             patch.object(cockpit, "current_target", return_value=None):
+            operations.untrack(self.work)
+            self.assertEqual(config.load_sessions(), [])
+            operations.track(self.work)
+            recreated = operations.perform(operations.Effect("ensure_created", self.work, automatic=True))
+        self.assertFalse(recreated.stale_navigation)
+
+    def test_failed_track_does_not_save_the_target(self):
+        with patch.object(operations.sessions, "ensure_created", side_effect=SystemExit("create failed")), \
+             self.assertRaisesRegex(SystemExit, "create failed"):
+            operations.track(Target("local", "new"))
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_move_places_the_target_in_the_requested_slot(self):
+        a, b, c = targets = [Target("local", name) for name in "abc"]
+        for target, slot, expected in ((a, 3, [b, c, a]), (c, 1, [c, a, b]), (a, 2, [b, a, c]), (b, 2, [a, b, c])):
+            with self.subTest(target=target, slot=slot):
+                config.save_sessions(targets)
+                operations.move(target, slot)
+                self.assertEqual(config.load_sessions(), expected)
+        for slot in (0, 4):
+            with self.subTest(slot=slot), self.assertRaisesRegex(SystemExit, "^Slot must be from 1 to 3$"):
+                operations.move(a, slot)
+
+    def test_untracked_targets_cannot_be_untracked_or_moved(self):
+        other = Target("local", "other")
+        for action in (lambda: operations.untrack(other), lambda: operations.move(other, 1)):
+            with self.assertRaisesRegex(SystemExit, "^Session not tracked: local:other$"):
+                action()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_exact_window_and_pane_resolve_on_the_targets_own_host(self):
+        for target, probe in ((self.work, "local_snapshot"), (Target("ssh", "work", "dev"), "remote_snapshot")):
+            panes = (
+                PaneTarget(Target("local", "decoy"), "@2", "%5", "/tmp/inner", session_id="$1"),
+                PaneTarget(target, "@2", "%4", "/tmp/inner", session_id="$3"),
+                PaneTarget(target, "@2", "%5", "/tmp/inner", session_id="$3"),
+            )
+            snapshot = SourceSnapshot(True, (target,), frozenset(), panes=panes)
+            with self.subTest(target=target), \
+                 patch.object(operations.discovery, probe, return_value=snapshot), \
+                 patch.object(operations.sessions, "validate_destination") as validate, \
+                 patch.object(operations.sessions, "existing_pane_attach_command", return_value="pane") as pane_command, \
+                 patch.object(operations.sessions, "window_attach_command", return_value="window") as window_command, \
+                 patch.object(operations.parking, "candidate", return_value=False), \
+                 patch.object(operations.sessions, "kill_agent") as kill_agent, \
+                 patch.object(cockpit, "require_cockpit"), \
+                 patch.object(cockpit, "switch") as switch:
+                operations.switch_exact(target, pane_id="%5")
+                pane_command.assert_called_once_with(panes[2])
+                self.assertEqual(switch.call_args.args[:2], (target, "pane"))
+                validate.assert_called_with(target, session_id="$3", socket_path="/tmp/inner", window_id="@2", pane_id="%5")
+                operations.switch_exact(target, window_id="@2")
+                window_command.assert_called_once_with(WindowTarget(target, "$3", "@2", "/tmp/inner"))
+                self.assertEqual(switch.call_args.args[:2], (target, "window"))
+                operations.kill_agent(target, "%5")
+                kill_agent.assert_called_once_with(panes[2])
+                with self.assertRaisesRegex(SystemExit, "^%9 not found in "):
+                    operations.kill_agent(target, "%9")
+
+    def test_exact_navigation_reports_an_unavailable_host(self):
+        with patch.object(operations.discovery, "remote_snapshot",
+                          return_value=SourceSnapshot(False, (), frozenset(), "timed out")), \
+             self.assertRaisesRegex(SystemExit, "^ssh:dev:work unavailable: timed out$"):
+            operations.switch_exact(Target("ssh", "work", "dev"), window_id="@1")
