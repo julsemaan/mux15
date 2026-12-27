@@ -534,6 +534,25 @@ class OperationsTest(unittest.TestCase):
                 self.assertFalse(operations.perform(operations.Effect("switch", self.work), ()).error)
             switch.assert_called_once()
 
+    def test_remove_host_untracks_only_its_sessions(self):
+        active, other = Target("ssh", "work", "dev"), Target("ssh", "docs", "dev")
+        kept = Target("ssh", "work", "prod")
+        config.add_host("dev")
+        config.add_host("prod")
+        config.save_sessions([self.work, active, kept, other])
+        with patch.object(cockpit, "current_target", return_value=active), \
+             patch.object(cockpit, "reset_to_help") as reset, \
+             patch.object(operations.parking, "invalidate"), \
+             patch.object(operations.sessions, "kill") as kill:
+            operations.remove_host("dev")
+            with self.assertRaisesRegex(SystemExit, "not configured"):
+                operations.remove_host("dev")
+
+        self.assertEqual(config.load_hosts(), ["prod"])
+        self.assertEqual(config.load_sessions(), [self.work, kept])
+        reset.assert_called_once_with(active)
+        kill.assert_not_called()
+
     def test_remove_probe_failure_keeps_tracking_and_operation_state(self):
         state = config.load_operations()
         with patch.object(cockpit, "current_target", side_effect=OSError("probe failed")), \

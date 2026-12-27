@@ -26,7 +26,7 @@ class AdderUITest(unittest.TestCase):
             patcher = patch.object(curses, name, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for target, name in ((tui, "init_colors"), (config, "add_host"), (config, "remove_host"),
+        for target, name in ((tui, "init_colors"), (config, "add_host"), (operations, "remove_host"),
                              (popup_ui, "motion_tracking")):
             patcher = patch.object(target, name)
             setattr(self, name, patcher.start())

@@ -243,7 +243,7 @@ class _Popup(Popup):
         if key not in ("y", "Y"):
             return
         try:
-            config.remove_host(host)
+            operations.remove_host(host)
         except SystemExit as error:
             self.error = str(error)
 

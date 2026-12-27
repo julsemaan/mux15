@@ -490,6 +490,16 @@ def rename(target: Target, name: str) -> None:
     perform(Effect("rename", target, message=name), raise_errors=True)
 
 
+def remove_host(host: str) -> None:
+    """Remove host from the config and untrack its sessions, which keep running."""
+    config.remove_host(host)
+    with config.sessions_lock():
+        tracked = config.load_sessions()
+    for target in tracked:
+        if target.host == host and (error := perform(Effect("save_favorites", target)).error):
+            raise SystemExit(error)
+
+
 def synchronize_target() -> Target | None:
     with config.sessions_lock():
         return cockpit.current_target(repair=True)

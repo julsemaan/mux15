@@ -77,7 +77,7 @@ For keyboard enthusiasts, these are the default keys.
 
 ### Sessions popup
 
-`C-s +` or the sidebar's Sessions button opens a popup that looks like Find. It lists every host with its sessions, localhost first. Typing searches session and host names. Press `Enter` on a tracked session to switch to it, an untracked session to track and open it, or a `＋` row to create and track a new session. `＋ add host` adds an SSH alias or `user@host` without restarting, and `Ctrl-D` removes the selected host.
+`C-s +` or the sidebar's Sessions button opens a popup that looks like Find. It lists every host with its sessions, localhost first. Typing searches session and host names. Press `Enter` on a tracked session to switch to it, an untracked session to track and open it, or a `＋` row to create and track a new session. `＋ add host` adds an SSH alias or `user@host` without restarting, and `Ctrl-D` removes the selected host and untracks its sessions.
 
 ### Open selection
 
