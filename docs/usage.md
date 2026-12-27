@@ -227,7 +227,7 @@ Press `C-s +`, click Sessions in the title bar, or run `mux15 add-session` to op
 
 ### Authenticate a host
 
-A host that needs you to type something shows `auth failed` or `unknown host key`. Press `Enter` on it in the Sessions popup, or on one of its sessions in the sidebar, and answer the SSH prompts. Its sessions then connect without a restart.
+A host that needs you to type something shows `auth failed` or `unknown host key`, with `↵ to fix` beside it in the sidebar. Press `Enter` on it in the Sessions popup, or on one of its sessions in the sidebar, and answer the SSH prompts. Its sessions then connect without a restart.
 
 A host showing `host key changed` no longer presents the key in your `known_hosts`. If you expected that, for example after a reinstall, remove the old key with `ssh-keygen -R <host>` and authenticate again. mux15 never edits `known_hosts`.
 

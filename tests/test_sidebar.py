@@ -6363,6 +6363,23 @@ class SidebarDrawTest(OperationTestCase):
                     _draw(screen, kwargs.pop("entries"), 0, "", agent_entries=agents, **kwargs)
                 self.assertEqual(row_text(screen, 9), expected)
 
+    def test_rows_enter_can_fix_say_so(self):
+        for status, action in (("auth failed", "authenticate"), ("unknown host key", "authenticate"),
+                               ("host key changed", "authenticate"), ("mux15 missing", "install"),
+                               ("reconnecting…", None), ("refused", None)):
+            entry = Entry("work", "session", Target("ssh", "work", "dev"), "dev",
+                          unavailable_favorite=True, tracked=True, status=status)
+            for ascii_mode, enter, fix in ((False, "↵", " · ↵ to fix"), (True, "Enter", " - Enter to fix")):
+                screen = FakeScreen(size=(10, 60))
+                with self.subTest(status=status, ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
+                    line = _entry_lines(entry, False, set(), None, 40)[1]
+                    _draw(screen, [entry], 0, "", agent_entries=[])
+                    if action:
+                        self.assertTrue(line.endswith(status + fix), line)
+                    else:
+                        self.assertNotIn("to fix", line)
+                    self.assertTrue(row_text(screen, 9).startswith(f"{enter} {action or 'open'}  e rename"))
+
     def test_footer_drops_trailing_hints_that_do_not_fit(self):
         screen = FakeScreen(size=(10, 20))
         _draw(screen, [Entry("work", "session", Target("local", "work"), tracked=True)], 0, "", agent_entries=[])

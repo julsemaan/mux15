@@ -43,6 +43,8 @@ _ORDER_GAP = "  "
 _COLLAPSE = {False: "«", True: "<<"}  # keyed by ASCII mode
 _MORE = {"up": {False: "↑ more", True: "^ more"}, "down": {False: "↓ more", True: "v more"}}  # keyed by ASCII mode
 _SEPARATOR = {False: " · ", True: " - "}  # keyed by ASCII mode
+# Host problems Enter starts fixing, with the footer's word for what it does.
+_ENTER_FIXES = {**dict.fromkeys(sessions.AUTH_STATUSES, "authenticate"), sessions.MUX15_MISSING: "install"}
 _ACTION_RUNNING = "another action is still running"
 _SESSIONS_CHANGING = "another action is still changing sessions"
 _RENAME_UNAVAILABLE = "Session unavailable; rename a running session"
@@ -749,7 +751,7 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
         ))
     return out or [
         Entry("No sessions yet", "empty"),
-        Entry(f"Press {'Enter' if _ascii() else '↵'} or click Sessions", "hint"),
+        Entry(f"Press {_enter_key()} or click Sessions", "hint"),
     ]
 
 
@@ -2300,6 +2302,10 @@ _cell_width = tui.cell_width
 _format_duration = tui.format_duration
 
 
+def _enter_key() -> str:
+    return "Enter" if _ascii() else "↵"
+
+
 def _truncate_cells(text: str, width: int) -> str:
     return tui.truncate_cells(text, width, ascii=_ascii())
 
@@ -2346,7 +2352,8 @@ def _entry_lines(
                 return [first]
             status = (entry.status or "unavailable").replace("…", "...") if _ascii() else (entry.status or "unavailable")
             branch = "`-" if _ascii() else "└─"
-            return [first, _truncate_cells(f"  {branch} {status}", width)]
+            fix = f"{_SEPARATOR[_ascii()]}{_enter_key()} to fix" if entry.status in _ENTER_FIXES else ""
+            return [first, _truncate_cells(f"  {branch} {status}{fix}", width)]
         prefix = f"{pointer} {icon[kind]} "
         first = prefix + _truncate_cells(entry.label, max(0, width - _cell_width(prefix) - _cell_width(bell))) + bell
         return [first]
@@ -2535,7 +2542,7 @@ def _draw_entries(
 
 def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) -> list[tuple[str, str]]:
     """Key hints for the focused row; `entry` is None when nothing actionable is selected."""
-    enter = "Enter" if _ascii() else "↵"
+    enter = _enter_key()
     if moving:
         return [("click", "place"), ("Esc", "cancel")]
     resize = (f"{keys['resize_inc']}/{keys['resize_dec']}", "resize")
@@ -2545,7 +2552,7 @@ def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) ->
         return [("Left/Right" if _ascii() else "←/→", "order"), resize]
     if entry.kind == "agent":
         return [(enter, "jump"), (keys["kill"], "kill"), resize]
-    hints = [(enter, "open"), (keys["rename"], "rename")]
+    hints = [(enter, _ENTER_FIXES.get(entry.status, "open")), (keys["rename"], "rename")]
     if entry.tracked:
         hints.append((keys["remove"], "remove"))
     return hints + [(keys["kill"], "kill")]
