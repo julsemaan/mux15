@@ -92,8 +92,6 @@ class Workspace:
     hosts: tuple[Host, ...] = ()
 
 
-
-
 def addable(source: SourceSnapshot | None) -> bool:
     # Sessions on a host without mux15 are added now and created after installing mux15.
     return source is not None and (source.available or source.status == MUX15_MISSING)

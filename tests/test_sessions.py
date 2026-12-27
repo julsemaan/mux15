@@ -1422,14 +1422,14 @@ class SSHPreparationTest(unittest.TestCase):
             patch("builtins.input", side_effect=[enter]) as pause,
             redirect_stdout(io.StringIO()) as output,
         ):
-            authenticated = sessions.authenticate("dev")
+            authenticated = sessions.authenticate("me@dev")
         agent.assert_called_once_with()
         return authenticated, output.getvalue(), run, pause
 
     def test_authenticate_lets_ssh_prompt_and_returns_without_pausing(self):
         authenticated, output, run, pause = self.authenticate(Mock(returncode=0))
         self.assertTrue(authenticated)
-        self.assertEqual(output, "Authenticating dev...\n")
+        self.assertEqual(output, "Authenticating me@dev...\n")
         self.assertIn("BatchMode=no", run.call_args.args[0])
         self.assertNotIn("stdin", run.call_args.kwargs)
         pause.assert_not_called()
@@ -1444,8 +1444,8 @@ class SSHPreparationTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 authenticated, output, run, pause = self.authenticate(Mock(returncode=255), probe)
                 self.assertFalse(authenticated)
-                self.assertIn(f"Could not authenticate dev: {reason}\n", output)
-                self.assertEqual("ssh-keygen -R dev" in output, hint)
+                self.assertIn(f"Could not authenticate me@dev: {reason}\n", output)
+                self.assertEqual("ssh-keygen -R dev\n" in output, hint)
                 self.assertIn("BatchMode=yes", run.call_args.args[0])
                 pause.assert_called_once()
 

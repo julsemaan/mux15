@@ -465,7 +465,7 @@ def authenticate(host: str) -> bool:
         print(f"\nCould not authenticate {host}: {reason or 'ssh failed'}")
         if reason == HOST_KEY_CHANGED:
             print("The host presents a different key than the one in known_hosts. If you expected this,\n"
-                  f"remove the old key and try again, for example: ssh-keygen -R {host}")
+                  f"remove the old key and try again, for example: ssh-keygen -R {host.rpartition('@')[2]}")
         input("\nPress Enter to continue.")
     except KeyboardInterrupt:
         pass
