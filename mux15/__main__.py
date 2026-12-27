@@ -34,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("sidebar", help=argparse.SUPPRESS)
     sub.add_parser("finder", help=argparse.SUPPRESS)
     sub.add_parser("adder", help=argparse.SUPPRESS)
+    for name in ("auth-host", "auth-host-prompt"):
+        sub.add_parser(name, help=argparse.SUPPRESS).add_argument("host")
     sub.add_parser("tmux-path", help=argparse.SUPPRESS)
     install_remote = sub.add_parser("install-remote", help=argparse.SUPPRESS)
     install_remote.add_argument("host")
@@ -274,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         return cockpit.find_work()
     if args.command == "add-session":
         return cockpit.add_session()
+    if args.command == "auth-host":
+        return cockpit.auth_host(args.host)
+    if args.command == "auth-host-prompt":
+        return 0 if sessions.authenticate(args.host) else 1
     if args.command in (None, "cockpit"):
         return cockpit.cockpit()
     if args.command == "init":

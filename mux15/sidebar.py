@@ -3520,12 +3520,12 @@ def run(stdscr: curses.window) -> None:
     published_state: tuple[object, ...] | None = None
     popup_process: subprocess.Popen | None = None
 
-    def open_popup(command: str, name: str) -> None:
+    def open_popup(name: str, *command: str) -> None:
         """Start a popup launcher unless one is already showing."""
         nonlocal popup_process
         if popup_process is None:
             try:
-                popup_process = _launch_popup(command)
+                popup_process = _launch_popup(*command)
             except OSError as error:
                 show_status(f"Could not open {name}: {error}")
 
@@ -3654,6 +3654,7 @@ def run(stdscr: curses.window) -> None:
         while True:
             if popup_process is not None and popup_process.poll() is not None:
                 popup_process = None
+                poller.refresh()  # The popup may have authenticated a host.
             if last_event is not None:
                 safe_event = event_burst_safe(last_event)
                 if safe_event:
@@ -4379,7 +4380,7 @@ def run(stdscr: curses.window) -> None:
                     and find_bounds[0] <= mouse_col < find_bounds[1]
                 ):
                     if _mouse_activates(mouse_state):
-                        open_popup("find-work", "Find")
+                        open_popup("Find", "find-work")
                         trace_mouse_decision(mouse_input_id, "find_work", row, mouse_col)
                         mark_input(True, "find_work")
                     continue
@@ -4471,7 +4472,7 @@ def run(stdscr: curses.window) -> None:
                     and mouse_col >= add_col
                 ):
                     if _mouse_activates(mouse_state):
-                        open_popup("add-session", "Sessions")
+                        open_popup("Sessions", "add-session")
                         trace_mouse_decision(mouse_input_id, "open_add", row, mouse_col)
                         mark_input(True, "open_add")
                     else:
@@ -4718,7 +4719,7 @@ def run(stdscr: curses.window) -> None:
                 state.scroll_offset = None
                 mark_layout_dirty()
                 if state.add_button_selected:
-                    open_popup("add-session", "Sessions")
+                    open_popup("Sessions", "add-session")
                     mark_input(True, "activate_add_button")
                     continue
                 if not entries:
@@ -4728,6 +4729,8 @@ def run(stdscr: curses.window) -> None:
                 if entry.target:
                     if entry.status in RETRYING_STATUSES:
                         effect = Effect("show_reconnecting", target=entry.target, message=entry.status)
+                        if entry.status in sessions.AUTH_STATUSES:
+                            open_popup("Authenticate", "auth-host", entry.target.host)
                     else:
                         effect = _transition(state, "switch", entry.target)
             elif key == ord(sidebar_keys["kill"]):
@@ -4761,10 +4764,10 @@ def run(stdscr: curses.window) -> None:
         debug.flush()
 
 
-def _launch_popup(command: str) -> subprocess.Popen:
-    """Run a popup launcher (find-work, add-session) without blocking the sidebar."""
+def _launch_popup(*command: str) -> subprocess.Popen:
+    """Run a popup launcher (find-work, add-session, auth-host) without blocking the sidebar."""
     return subprocess.Popen(
-        shlex.split(cockpit._mux15_command(command)),
+        shlex.split(cockpit._mux15_command(*command)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

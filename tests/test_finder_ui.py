@@ -29,6 +29,9 @@ class FakeWindow:
     def erase(self):
         self.writes = []
 
+    def clear(self):
+        self.erase()
+
     def addstr(self, y, x, text, attr=0):
         h, w = self.size
         assert 0 <= y < h and 0 <= x < w

@@ -6684,6 +6684,29 @@ class SidebarDrawTest(OperationTestCase):
 
         launch.assert_called_once_with("add-session")
 
+    def test_enter_on_session_needing_authentication_opens_prompt_and_auth_screen(self):
+        target = Target("ssh", "work", "dev")
+        for status, launched in (("auth failed", True), ("unknown host key", True), ("reconnecting…", False)):
+            screen = FakeScreen([curses.KEY_ENTER, STOP])
+            with (
+                self.subTest(status=status),
+                patch("mux15.sidebar.curses.curs_set"),
+                patch("mux15.sidebar._init_colors"),
+                patch("mux15.sidebar._entries", return_value=[Entry("work", "session", target, status=status)]),
+                patch("mux15.sidebar._bell_targets", return_value=set()),
+                patch("mux15.cockpit.current_target", return_value=None),
+                patch("mux15.sidebar._draw", return_value=(2, None)),
+                patch.object(sidebar, "_launch_popup") as launch,
+                patch.object(sidebar.EffectRunner, "submit", return_value=True) as submit,
+            ):
+                run(screen)
+                if launched:
+                    launch.assert_called_once_with("auth-host", "dev")
+                else:
+                    launch.assert_not_called()
+                self.assertIn(Effect("show_reconnecting", target, message=status),
+                              [submitted.args[0] for submitted in submit.call_args_list])
+
     def test_rename_typing_handles_queued_keys_without_background_polling(self):
         screen = FakeScreen([ord("e"), *map(ord, "fast"), 27, STOP])
         poller = unittest.mock.Mock(launch_id=None, )

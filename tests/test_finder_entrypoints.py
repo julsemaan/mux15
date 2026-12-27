@@ -98,6 +98,28 @@ class FinderEntrypointsTest(unittest.TestCase):
         self.assertEqual(args[:4], ("display-popup", "-E", "-T", " Sessions "))
         self.assertEqual(args[-1], cockpit._mux15_command("adder"))
 
+    def test_auth_host_opens_the_prompt_for_its_host_in_the_shared_popup(self):
+        with (
+            patch.object(cockpit, "_valid", return_value=True),
+            patch.object(tmux, "out", return_value="100 30"),
+            patch.object(tmux, "tmux", return_value=subprocess.CompletedProcess([], 1)) as command,
+            patch("mux15.__main__._configure_server"),
+        ):
+            self.assertEqual(main(["auth-host", "me@dev"]), 1)
+        args = command.call_args.args
+        self.assertEqual(args[:4], ("display-popup", "-E", "-T", " Authenticate "))
+        self.assertEqual(args[-1], cockpit._mux15_command("auth-host-prompt", "me@dev"))
+
+    def test_auth_host_prompt_exits_with_the_authentication_result(self):
+        for authenticated, status in ((True, 0), (False, 1)):
+            with (
+                self.subTest(authenticated=authenticated),
+                patch("mux15.__main__.sessions.authenticate", return_value=authenticated) as authenticate,
+                patch("mux15.__main__._configure_server"),
+            ):
+                self.assertEqual(main(["auth-host-prompt", "dev"]), status)
+                authenticate.assert_called_once_with("dev")
+
     def test_add_session_and_adder_dispatch(self):
         worker = types.ModuleType("mux15.adder_ui")
         with (

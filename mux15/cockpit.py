@@ -871,7 +871,11 @@ def add_session() -> int:
     return _popup(" Sessions ", "adder")
 
 
-def _popup(title: str, command: str) -> int:
+def auth_host(host: str) -> int:
+    return _popup(" Authenticate ", "auth-host-prompt", host)
+
+
+def _popup(title: str, *command: str) -> int:
     """Preserve layout and focus on opening/cancellation; focus the terminal on selection."""
     if not _valid():
         raise SystemExit(NO_COCKPIT)
@@ -883,7 +887,7 @@ def _popup(title: str, command: str) -> int:
     ).split()
     status = tmux.tmux(
         "display-popup", "-E", "-T", title, *FIND_POPUP_STYLE, "-w", width, "-h", height, "-x", "C", "-y", "C",
-        _mux15_command(command), check=False, timeout=None,
+        _mux15_command(*command), check=False, timeout=None,
     ).returncode
     if status == 0:
         # Modal popups block pane selection; cache promotion may replace the pane.

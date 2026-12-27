@@ -2,7 +2,7 @@ import curses
 from threading import Event
 import time
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from mux15 import adder_ui, config, operations, popup_ui, tui
 from mux15.adder import Adder
@@ -126,7 +126,7 @@ class AdderUITest(unittest.TestCase):
         self.assertNotIn("Add host", frame_text(window.frames[-1]))
         _, window = self.run_ui(self.select("dev", ("dev-box",)) + ["\x04", "\x03"])
         self.assertNotIn("Collapse dev-box", frame_text(window.frames[-1]))
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\x03"])
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\x03"])
         self.assertNotIn(" Enter  ", frame_text(window.frames[-1]))
 
     def test_status_names_the_running_action(self):
@@ -183,8 +183,25 @@ class AdderUITest(unittest.TestCase):
         self.assertTrue(any("Cancelling…" in frame_text(frame) for frame in window.frames))
 
     def test_unavailable_host_shows_reason(self):
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x03"])
-        self.assertTrue(frame_text(window.frames[-1]).endswith("down: auth failed"))
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\n", "\x03"])
+        self.assertTrue(frame_text(window.frames[-1]).endswith("pending: connecting…"))
+        self.perform.assert_not_called()
+
+    def test_enter_or_menu_authenticates_host_in_the_popup_terminal(self):
+        calls = Mock()
+        for authenticated, status in ((True, "down: authenticated, reconnecting…"), (False, "down: auth failed")):
+            calls.authenticate.return_value = authenticated
+            with patch.object(curses, "endwin", calls.endwin), \
+                    patch.object(adder_ui.sessions, "authenticate", calls.authenticate):
+                for run in (lambda: self.run_ui(self.select("down", ("down",)) + ["\n", "\x03"]),
+                            lambda: self.run_menu("down: auth failed", ["\n"])):
+                    with self.subTest(authenticated=authenticated):
+                        calls.reset_mock()
+                        result, window = run()
+                        self.assertFalse(result)
+                        # curses must leave the terminal before ssh prompts in it.
+                        self.assertEqual(calls.mock_calls, [call.endwin(), call.authenticate("down")])
+                        self.assertTrue(frame_text(window.frames[-1]).endswith(status))
         self.perform.assert_not_called()
 
     def test_ctrl_d_removes_host_only_after_yes(self):
@@ -198,8 +215,8 @@ class AdderUITest(unittest.TestCase):
         self.remove_host.assert_called_once()
         self.assertIn("localhost can't be removed", frame_text(window.frames[-2]))
         # A previous error must not hide the confirmation prompt.
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x04", "\x03"])
-        self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\n", "\x04", "\x03"])
+        self.assertTrue(any("remove host pending? y/N" in frame_text(frame) for frame in window.frames))
 
     def test_host_field_saves_valid_host_and_reports_invalid(self):
         to_add_host = [curses.KEY_DOWN] * 50 + ["\n"]
@@ -257,7 +274,7 @@ class AdderUITest(unittest.TestCase):
         adder = Adder(self.workspace)
         adder.set_query("down")
         y = LIST_TOP + [row.key for row in adder.rows].index(("down",))
-        run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
+        run([right_click(y)], [curses.KEY_MOUSE, curses.KEY_DOWN, "\n", "y"], query="down")
         self.remove_host.assert_called_once_with("down")
 
     def run_menu(self, row_label, keys, mouse=()):

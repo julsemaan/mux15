@@ -10,12 +10,12 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 import time
 
-from . import config, operations, runtime, tui
+from . import config, operations, runtime, sessions, tui
 from .adder import Adder, Row
 from .operations import Effect, EffectResult
 from .popup_ui import LIST_TOP, MenuItem, Popup, clicked, read_mouse, retry, right_clicked, terminal
 from .names import validate_session_name
-from .sessions import MUX15_MISSING
+from .sessions import AUTH_STATUSES, MUX15_MISSING
 from .workspace import HOST_RULE, NAME_RULE, Workspace, name_conflicts
 
 HINTS = [("Tab", "expand"), ("Enter", "add"), ("Ctrl-D", "remove host"), ("Ctrl-C", "cancel")]
@@ -159,12 +159,21 @@ class _Popup(Popup):
             if row.has_children:
                 self.adder.toggle(row.key)
                 self.follow_selection = True
+            elif row.host.status in AUTH_STATUSES:
+                self.authenticate(row.host.name)
             elif not row.available:
                 self.error = f"{row.host.label}: {row.host.status}"
         elif row.kind == "session":
             self.start("switch" if row.tracked else "add_switch", row)
         else:
             self.start("create", row, MUX15_MISSING if row.host.status == MUX15_MISSING else "")
+
+    def authenticate(self, host: str) -> None:
+        """Hand the popup's terminal to ssh; the sidebar's next poll updates the host row."""
+        curses.endwin()
+        if sessions.authenticate(host):
+            self.notice = f"{host}: authenticated, reconnecting…"
+        self.screen.clear()  # The next refresh repaints everything ssh wrote over.
 
     def ask_remove(self, row: Row) -> None:
         if row.host.name:
@@ -195,7 +204,11 @@ class _Popup(Popup):
                 items.append(MenuItem("Rename", self.keys["rename"], lambda: self.rename(row)))
             return items + [MenuItem("Kill", self.keys["kill"], lambda: self.start("kill", row))]
         if row.kind == "host":
-            items = [MenuItem(row.action, "Tab", lambda: self.adder.toggle(row.key))] if row.has_children else []
+            items = []
+            if row.has_children:
+                items.append(MenuItem(row.action, "Tab", lambda: self.adder.toggle(row.key)))
+            elif row.action:
+                items.append(MenuItem(row.action, None, lambda: self.activate(row)))
             if row.host.name:
                 items.append(MenuItem("Remove host", "C-d", lambda: self.ask_remove(row)))
             return items

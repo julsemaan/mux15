@@ -31,6 +31,7 @@ class FinderSidebarTest(OperationTestCase):
         poller = Mock(snapshot=data, current_target=target, current_agent=None,
                       pending_agent=None, bell_target=None, pane_active=True,
                       startup_deadline=None, launch_id=None, attachment_failed=False)
+        self.poller = poller
         poller.tick.side_effect = (lambda now: tick(now, poller)) if tick else (lambda now: False)
         publisher = Mock()
         with ExitStack() as stack:
@@ -170,6 +171,8 @@ class FinderSidebarTest(OperationTestCase):
         )
         self.assertEqual(popen.call_count, 2)
         popen.return_value.wait.assert_not_called()
+        # The popup may have authenticated a host, so discovery must not sit out its backoff.
+        self.assertEqual(self.poller.refresh.call_count, 2)
 
     def test_find_launch_error_is_visible_status_and_cleanup_still_runs(self):
         screen, publisher, _, layout = self.run_sidebar(
