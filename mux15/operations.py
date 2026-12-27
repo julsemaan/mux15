@@ -174,78 +174,82 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
     remote_exists = False
     create_placeholder = False  # A cancelled create must not leave its "restoring…" screen up.
     try:
-        recovery = needs_remote_recovery(effect)
-        inline_remote = (recovery and not effect.automatic and isinstance(effect.target, Target)
-                         and effect.kind in ("switch", "add_switch"))
-        if (recovery and not effect.automatic and isinstance(effect.target, PaneTarget)
-                and parking.candidate(effect.target.target)):
-            recovery = False
-        if recovery and not inline_remote:
-            target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
-            validate_session_name(target.session)
+        try:
+            recovery = needs_remote_recovery(effect)
+            inline_remote = (recovery and not effect.automatic and isinstance(effect.target, Target)
+                             and effect.kind in ("switch", "add_switch"))
+            if (recovery and not effect.automatic and isinstance(effect.target, PaneTarget)
+                    and parking.candidate(effect.target.target)):
+                recovery = False
+            if recovery and not inline_remote:
+                target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
+                validate_session_name(target.session)
+                with config.sessions_lock():
+                    state = _state()
+                    if effect.navigation_current is not None and not effect.navigation_current():
+                        return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
+                    if not effect.automatic:
+                        _advance(state, explicit=target)
+                    else:
+                        revision = state.get("revisions", {}).get(target.format(), "")
+                        if (effect.launch_id != state["launch"] or effect.target_revision != revision
+                                or target.format() in state["invalidated"]
+                                or (effect.kind != "ensure_created" and cockpit.current_target() != target)):
+                            return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
+                        deadline = cockpit.startup_deadline(target)
+                        if (deadline is not None and time.monotonic() < deadline
+                                and not cockpit.attachment_failed(target, state["launch"])):
+                            return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
+                        if effect.kind == "ensure_created" and target not in config.load_sessions() and cockpit.current_target() != target:
+                            return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
+                    effect = replace(effect, recovery_launch=state["launch"],
+                                     recovery_revision=state.get("revisions", {}).get(target.format(), ""))
+                remote = sessions.remote_state(target)
+                remote_exists = remote.ready and remote.session_exists
+                with config.sessions_lock():
+                    state = _state()
+                    if (not _recovery_current(effect, state, target)
+                            or (effect.navigation_current is not None and not effect.navigation_current())
+                            or (effect.automatic and effect.kind != "ensure_created"
+                                and cockpit.current_target() != target)):
+                        return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
+                    if not remote.ready:
+                        if not effect.automatic and effect.kind != "ensure_created":
+                            cockpit.switch_reconnecting(target, "restoring…", launch_id=state["launch"])
+                            create_placeholder = effect.kind == "create"
+                        elif effect.automatic and cockpit.current_target() == target:
+                            cockpit.show_reconnecting(target, "restoring…")
+                restore_outcome = sessions.RestoreOutcome() if remote.ready else sessions.restore_remote(target)
             with config.sessions_lock():
+                favorites = tuple(config.load_sessions())
+                fallback = favorites
                 state = _state()
                 if effect.navigation_current is not None and not effect.navigation_current():
-                    return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
-                if not effect.automatic:
-                    _advance(state, explicit=target)
-                else:
-                    revision = state.get("revisions", {}).get(target.format(), "")
-                    if (effect.launch_id != state["launch"] or effect.target_revision != revision
-                            or target.format() in state["invalidated"]
-                            or (effect.kind != "ensure_created" and cockpit.current_target() != target)):
-                        return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
-                    deadline = cockpit.startup_deadline(target)
-                    if (deadline is not None and time.monotonic() < deadline
-                            and not cockpit.attachment_failed(target, state["launch"])):
-                        return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
-                    if effect.kind == "ensure_created" and target not in config.load_sessions() and cockpit.current_target() != target:
-                        return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
-                effect = replace(effect, recovery_launch=state["launch"],
-                                 recovery_revision=state.get("revisions", {}).get(target.format(), ""))
-            remote = sessions.remote_state(target)
-            remote_exists = remote.ready and remote.session_exists
-            with config.sessions_lock():
-                state = _state()
-                if (not _recovery_current(effect, state, target)
-                        or (effect.navigation_current is not None and not effect.navigation_current())
-                        or (effect.automatic and effect.kind != "ensure_created"
-                            and cockpit.current_target() != target)):
-                    return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
-                if not remote.ready:
-                    if not effect.automatic and effect.kind != "ensure_created":
-                        cockpit.switch_reconnecting(target, "restoring…", launch_id=state["launch"])
-                        create_placeholder = effect.kind == "create"
-                    elif effect.automatic and cockpit.current_target() == target:
-                        cockpit.show_reconnecting(target, "restoring…")
-            restore_outcome = sessions.RestoreOutcome() if remote.ready else sessions.restore_remote(target)
-        with config.sessions_lock():
-            favorites = tuple(config.load_sessions())
-            fallback = favorites
-            state = _state()
-            if effect.navigation_current is not None and not effect.navigation_current():
-                if create_placeholder and _recovery_current(effect, state, target):
-                    cockpit.reset_to_help(target)
-                return EffectResult(effect, favorites, stale_navigation=True, launch_id=state["launch"])
-            if effect.recovery_launch is not None:
-                target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
-                if not _recovery_current(effect, state, target):
-                    return EffectResult(effect, favorites, stale_navigation=True, launch_id=effect.recovery_launch)
-                token = sessions.remote_restore_prepared.set(True)
-                try:
-                    result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
-                                               remote_exists=remote_exists)
-                    if create_placeholder and result.stale_navigation:
+                    return EffectResult(effect, favorites, stale_navigation=True, launch_id=state["launch"])
+                if effect.recovery_launch is not None:
+                    target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
+                    if not _recovery_current(effect, state, target):
+                        return EffectResult(effect, favorites, stale_navigation=True, launch_id=effect.recovery_launch)
+                    token = sessions.remote_restore_prepared.set(True)
+                    try:
+                        result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
+                                                   remote_exists=remote_exists)
+                        if result.error and cockpit.current_target() == target:
+                            cockpit.show_unavailable(target)
+                        if restore_outcome and restore_outcome.error and not result.error:
+                            result = replace(result, error=f"Remote restore failed: {restore_outcome.error}", partial_success=True)
+                        return result
+                    finally:
+                        sessions.remote_restore_prepared.reset(token)
+                return _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
+                                         inline_remote=inline_remote)
+        finally:
+            # Every exit of a cancelled create clears the "restoring…" screen it showed. A finished create
+            # or a newer navigation advanced the launch, so this never resets someone else's pane.
+            if create_placeholder and effect.navigation_current is not None and not effect.navigation_current():
+                with config.sessions_lock():
+                    if _recovery_current(effect, _state(), target):
                         cockpit.reset_to_help(target)
-                    if result.error and cockpit.current_target() == target:
-                        cockpit.show_unavailable(target)
-                    if restore_outcome and restore_outcome.error and not result.error:
-                        result = replace(result, error=f"Remote restore failed: {restore_outcome.error}", partial_success=True)
-                    return result
-                finally:
-                    sessions.remote_restore_prepared.reset(token)
-            return _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
-                                     inline_remote=inline_remote)
     except (Exception, SystemExit) as error:
         if effect.recovery_launch is not None and cockpit.current_target() == target:
             cockpit.show_unavailable(target)
