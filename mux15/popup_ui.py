@@ -20,10 +20,6 @@ LIST_TOP = 3  # query, popup-specific row, key hints
 _KEY_NAMES = {"\t": "Tab", "\x04": "C-d"}  # Menu item keys written as tmux shows them
 
 
-def _safe(text: str) -> str:
-    return "".join(char if char.isprintable() else " " for char in text)
-
-
 def clicked(buttons: int) -> bool:
     return bool(buttons & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED | curses.BUTTON1_DOUBLE_CLICKED))
 
@@ -89,7 +85,7 @@ class Popup:
     def put(self, y: int, x: int, text: str, attr: int = 0) -> int:
         if not (0 <= y < self.height and 0 <= x < self.width - 1):
             return 0
-        text = tui.truncate_cells(_safe(text), self.width - x - 1)
+        text = tui.truncate_cells(tui.printable(text), self.width - x - 1)
         if not text:
             return 0
         try:
@@ -229,7 +225,7 @@ class Popup:
         top, left, width = self._menu_box(lines)
         h, v, corners = ("-", "|", "++++") if tui.ascii_mode() else ("─", "│", "╭╮╰╯")  # menu-border-lines rounded
         border = tui.color("menu_border")
-        title = tui.truncate_cells(f" {_safe(self.menu.title)} ", width)
+        title = tui.truncate_cells(f" {tui.printable(self.menu.title)} ", width)
         before = (width - tui.cell_width(title)) // 2
         self.put(top, left, corners[0] + h * before, border)
         self.put(top, left + 1 + before, title, curses.A_BOLD)

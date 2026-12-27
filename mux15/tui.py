@@ -134,6 +134,11 @@ def truncate(text: str, width: int, *, ascii: bool | None = None) -> str:
     return ellipsis[:width] if width <= len(ellipsis) else text[: width - len(ellipsis)] + ellipsis
 
 
+def printable(text: str) -> str:
+    """Replace control characters, newlines included, with spaces."""
+    return "".join(char if char.isprintable() else " " for char in text)
+
+
 def cell_width(text: str) -> int:
     return sum(0 if unicodedata.combining(char) else 2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
 

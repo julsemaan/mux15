@@ -1942,6 +1942,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertIn("Session ssh:dev:work is unavailable.", command[4])
         self.assertIn("Select another session", command[4])
         self.assertIn("is unavailable.\nauth failed\n", cockpit._unavailable_command(cockpit.Target("local", "x"), "auth failed"))
+        self.assertIn("is unavailable.\nbad [2J text more\n", cockpit._unavailable_command(reason="bad\x1b[2J\rtext\nmore"))
 
     def test_current_target_recovers_wrapped_arbitrary_socket_attachment(self):
         target = Target("ssh", "work", "dev")

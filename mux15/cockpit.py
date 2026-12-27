@@ -460,6 +460,7 @@ def _install_bell_hook() -> None:
 
 def _unavailable_command(target: Target | None = None, reason: str = "") -> str:
     name = f"Session {target.format()}" if target else "Active session"
+    reason = tui.printable(reason)
     text = f"{name} is unavailable.\n" + (f"{reason}\n" if reason else "") + "\nSelect another session from the sidebar.\n"
     return f"printf %s {shlex.quote(text)}; exec sh"
 
