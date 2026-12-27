@@ -108,6 +108,19 @@ class AdderTest(unittest.TestCase):
         self.adder.move(100)
         self.assertEqual(self.adder.selected, ADD_HOST)
 
+    def test_summary_says_what_enter_does(self):
+        def summary(key):
+            return next(row.summary for row in self.adder.rows if row.key == key)
+
+        for key, expected in (("dev-box", "deploy"), "Switch to deploy on dev-box"), \
+                (("", "main"), "Track and open main on localhost"), \
+                (("",), "Collapse localhost"), (("down",), "down"), (ADD_HOST, "Add host"):
+            self.assertEqual(summary(key), expected)
+        self.adder.toggle(("",))
+        self.assertEqual(summary(("",)), "Expand localhost")
+        self.adder.set_query("feat-x")
+        self.assertEqual(summary(("", "feat-x")), "Create feat-x on localhost")
+
     def test_no_hosts_still_offers_add_host(self):
         adder = Adder(Workspace())
         self.assertEqual(view(adder), [("add_host", ADD_HOST)])

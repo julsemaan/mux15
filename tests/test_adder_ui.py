@@ -110,6 +110,23 @@ class AdderUITest(unittest.TestCase):
         self.assertFalse(result)
         self.assertTrue(any("boom" in frame_text(frame) for frame in window.frames))
 
+    def test_footer_names_the_enter_action(self):
+        _, window = self.run_ui(["\x03"])
+        self.assertIn("Track and open main on localhost", frame_text(window.frames[0]))
+
+    def test_status_names_the_running_action(self):
+        def fail(effect):
+            time.sleep(0.05)  # Leave time for a frame with the spinner
+            raise SystemExit("boom")
+
+        self.perform = self.patch_perform(fail)
+        settle = lambda: (time.sleep(0.2), -1)[1]  # noqa: E731
+        for query, verb in (("feat-x", "Creating"), ("main", "Opening"), ("deploy", "Opening")):
+            with self.subTest(query=query):
+                _, window = self.run_ui(list(query) + ["\n", settle, -1, "\x03"])
+                self.assertIn(f"{verb} ", frame_text(window.frames[len(query) + 1]))
+                self.assertIn(f"{verb} failed: boom", frame_text(window.frames[-1]))
+
     def test_transient_error_is_retried(self):
         calls = iter([popup_ui.TransientError("connection lost"), None])
 
@@ -210,7 +227,8 @@ class AdderUITest(unittest.TestCase):
         # Session row: Esc closes the menu, Enter runs its action. The menu box starts below the click.
         _, window = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\x1b"])
         self.assertIn("Track and open", frame_text(window.frames[1]))
-        self.assertNotIn("Track and open", frame_text(window.frames[2]))
+        self.assertIn("main@localhost", frame_text(window.frames[1]))
+        self.assertNotIn("main@localhost", frame_text(window.frames[2]))  # Menu title; the footer repeats the action
         self.perform.assert_not_called()
         result, _ = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\n"])
         self.assertTrue(result)
@@ -297,7 +315,8 @@ class AdderUITest(unittest.TestCase):
 
     def test_add_host_row_menu_opens(self):
         _, window = self.run_menu("add host", ["\x1b"])
-        self.assertIn("Add host", frame_text(window.frames[1]))
+        self.assertIn("╭", frame_text(window.frames[1]))  # The footer says "Add host" too
+        self.assertEqual(frame_text(window.frames[1]).count("Add host"), 2)
 
     def test_escape_does_nothing(self):
         result, _ = self.run_ui(["\x1b", "\x03"])

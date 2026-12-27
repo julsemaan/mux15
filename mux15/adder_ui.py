@@ -22,7 +22,7 @@ HINTS = [("Tab", "expand"), ("Enter", "add"), ("Ctrl-D", "remove host"), ("Ctrl-
 ENTER = ("\n", "\r", curses.KEY_ENTER)
 # Effects that finish by switching the right pane, which closes the popup.
 _NAVIGATING = ("switch", "add_switch", "create")
-_BUSY = {"kill": "Killing", "rename": "Renaming"}
+_BUSY = {"switch": "Opening", "add_switch": "Opening", "create": "Creating", "kill": "Killing", "rename": "Renaming"}
 
 
 @dataclass
@@ -70,7 +70,7 @@ class _Popup(Popup):
         if self.cancelling:
             return "Cancelling…"
         if self.adding:
-            return _BUSY.get(self.busy, "Adding") + " " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
+            return _BUSY[self.busy] + " " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
         if self.removing is not None:
             return f"remove host {self.removing}? y/N"
         if self.notice:
@@ -114,7 +114,7 @@ class _Popup(Popup):
             if is_selected:
                 self.put(y, x, " " * max(0, self.width - x - 1), attr)
         self.render_scrollbar(len(rows))
-        self.render_footer(selected.path if selected else "", self.status())
+        self.render_footer(selected.summary if selected else "", self.status())
         self.render_menu()
         self.finish_render()
 
@@ -174,17 +174,16 @@ class _Popup(Popup):
     def menu_items(self, row: Row) -> list[MenuItem]:
         """The row's actions; session items match the sidebar's session menu."""
         if row.kind == "session":
-            items = [MenuItem("Switch" if row.tracked else "Track and open", None, lambda: self.activate(row))]
+            items = [MenuItem(row.action, None, lambda: self.activate(row))]
             if row.tracked:  # Renaming updates the tracked list, so it needs a tracked session.
                 items.append(MenuItem("Rename", self.keys["rename"], lambda: self.rename(row)))
             return items + [MenuItem("Kill", self.keys["kill"], lambda: self.start("kill", row))]
         if row.kind == "host":
-            items = [MenuItem("Collapse" if row.expanded else "Expand", "Tab", lambda: self.adder.toggle(row.key))] \
-                if row.has_children else []
+            items = [MenuItem(row.action, "Tab", lambda: self.adder.toggle(row.key))] if row.has_children else []
             if row.host.name:
                 items.append(MenuItem("Remove host", "C-d", lambda: self.ask_remove(row)))
             return items
-        return [MenuItem("Create" if row.kind == "create" else "Add host", None, lambda: self.activate(row))]
+        return [MenuItem(row.action, None, lambda: self.activate(row))]
 
     def open_field(self, field: _Field) -> None:
         self.field = field
@@ -319,7 +318,7 @@ def run(
                     continue
                 kind, popup.busy = popup.busy, None
                 if isinstance(result, BaseException):
-                    popup.error = f"{_BUSY.get(kind, 'Adding')} failed: " + (str(result) or type(result).__name__)
+                    popup.error = f"{_BUSY[kind]} failed: " + (str(result) or type(result).__name__)
                 elif result.error:
                     popup.error = result.error
                 elif kind not in _NAVIGATING:

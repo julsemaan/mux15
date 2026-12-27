@@ -35,10 +35,23 @@ class Row:
         return self.host.target(self.session) if self.host and self.session else None
 
     @property
-    def path(self) -> str:
+    def action(self) -> str:
+        """What Enter does to the row, as a menu label; empty when it does nothing."""
+        if self.kind == "session":
+            return "Switch" if self.tracked else "Track and open"
+        if self.kind == "host":
+            return ("Collapse" if self.expanded else "Expand") if self.has_children else ""
+        return "Create" if self.kind == "create" else "Add host"
+
+    @property
+    def summary(self) -> str:
+        """The action spelled out with its session and host, for the footer."""
         if self.host is None:
-            return ""
-        return self.host.label + (f" / {self.session}" if self.session else "")
+            return self.action
+        if not self.session:
+            return f"{self.action} {self.host.label}".lstrip()
+        verb = "Switch to" if self.tracked else self.action
+        return f"{verb} {self.session} on {self.host.label}"
 
 
 def _score(fields: list[tuple[str, int]], terms: list[str]):
