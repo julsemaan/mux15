@@ -132,7 +132,7 @@ class TmuxTests(unittest.TestCase):
 
         self.assertEqual(
             str(raised.exception),
-            f"{TMUX_MODULE.tmux_executable()} -L mux15@v1 list-sessions timed out after 2 seconds",
+            "tmux list-sessions timed out after 2 seconds",
         )
         self.assertIsNone(raised.exception.__cause__)
 

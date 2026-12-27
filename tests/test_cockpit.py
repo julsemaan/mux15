@@ -234,6 +234,22 @@ class CockpitStartupTest(unittest.TestCase):
 
         ensure_cockpit.assert_called_once_with(restart_sidebar=True)
 
+    def test_invalid_config_stops_startup_but_not_reattaching(self):
+        with (
+            patch.object(cockpit, "ensure_config"),
+            patch.object(cockpit.shutil, "get_terminal_size", return_value=type("Size", (), {"columns": 100})()),
+            patch.object(cockpit, "validate_config", side_effect=SystemExit("Invalid config")),
+            patch.object(cockpit.sessions, "forget_remote_tmux") as forget,
+            patch.object(cockpit, "ensure_cockpit") as ensure_cockpit,
+            patch.object(cockpit, "_attach", return_value=0),
+        ):
+            with patch.object(cockpit, "_valid", return_value=False), self.assertRaisesRegex(SystemExit, "Invalid config"):
+                cockpit.cockpit()
+            forget.assert_not_called()
+            ensure_cockpit.assert_not_called()
+            with patch.object(cockpit, "_valid", return_value=True):
+                self.assertEqual(cockpit.cockpit(), 0)
+
     def test_warmup_failure_tries_next_host_in_group(self):
         order = []
 
@@ -1902,6 +1918,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(command[:4], ("respawn-pane", "-k", "-t", "%2"))
         self.assertIn("Session ssh:dev:work is unavailable.", command[4])
         self.assertIn("Select another session", command[4])
+        self.assertIn("is unavailable.\nauth failed\n", cockpit._unavailable_command(cockpit.Target("local", "x"), "auth failed"))
 
     def test_current_target_recovers_wrapped_arbitrary_socket_attachment(self):
         target = Target("ssh", "work", "dev")

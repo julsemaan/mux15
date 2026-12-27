@@ -27,6 +27,7 @@ from .config import (
     load_sidebar_width,
     load_timing,
     load_tmux_config_overlay,
+    validate as validate_config,
 )
 from .names import INNER_SERVER_SOCKET, DEFAULT_SERVER, PaneTarget, Target, WindowTarget, parse_target
 from . import attachment, diagnostics, parking, sessions, tmux, tui
@@ -450,9 +451,9 @@ def _install_bell_hook() -> None:
               f"{{ set-option -aF -t mux15 @mux15_park_bells ':{source}:' }} }}")
 
 
-def _unavailable_command(target: Target | None = None) -> str:
+def _unavailable_command(target: Target | None = None, reason: str = "") -> str:
     name = f"Session {target.format()}" if target else "Active session"
-    text = f"{name} is unavailable.\n\nSelect another session from the sidebar.\n"
+    text = f"{name} is unavailable.\n" + (f"{reason}\n" if reason else "") + "\nSelect another session from the sidebar.\n"
     return f"printf %s {shlex.quote(text)}; exec sh"
 
 
@@ -825,6 +826,7 @@ def cockpit() -> int:
         if _valid():
             ensure_cockpit()
             return _attach()
+        validate_config()
         hosts = load_hosts()
         try:
             sessions.forget_remote_tmux()
@@ -1490,10 +1492,10 @@ def show_agent_menu(agent_name: str, pane_target: PaneTarget, x: int, y: int, si
 
 
 @diagnostics.operation("cockpit.show_unavailable")
-def show_unavailable(target: Target) -> None:
+def show_unavailable(target: Target, reason: str = "") -> None:
     pane = _require_right_pane()
     replacement = _record_attachment_replacement(pane, reason="unavailable")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target))
+    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target, reason))
     if replacement:
         diagnostics.log("attachment_replaced", **replacement)
 

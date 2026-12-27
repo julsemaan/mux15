@@ -90,6 +90,7 @@ class SidebarState:
     favorites: list[Target] = field(default_factory=list)
     status: str = ""
     status_region: Literal["sessions", "agents"] = "sessions"
+    status_error: bool = False
     status_deadline: float | None = None
     rang_bells: set[Target] = field(default_factory=set)
     scroll_offset: int | None = None
@@ -1057,6 +1058,7 @@ def _clear_status(state: SidebarState) -> None:
     state.status = ""
     state.status_deadline = None
     state.status_region = "sessions"
+    state.status_error = False
 
 
 def _set_status(
@@ -1064,9 +1066,12 @@ def _set_status(
     message: str,
     timeout: float,
     region: Literal["sessions", "agents"] = "sessions",
+    *,
+    error: bool = False,
 ) -> None:
     state.status = message
     state.status_region = region
+    state.status_error = error
     state.status_deadline = time.monotonic() + timeout
 
 
@@ -1125,6 +1130,7 @@ def _apply_effect(
             result.error,
             status_timeout,
             "agents" if effect.kind == "kill_agent" else "sessions",
+            error=True,
         )
         _log_effect_applied(result, state)
         return False
@@ -1197,6 +1203,7 @@ def _apply_effect(
             result.error,
             status_timeout,
             "agents" if effect.kind == "kill_agent" else "sessions",
+            error=True,
         )
     _log_effect_applied(result, state)
     return False
@@ -2726,6 +2733,7 @@ def _draw(
     move_target_entry: int | None = None,
     pane_active: bool = True,
     status_region: str = "sessions",
+    status_error: bool = False,
     agent_scroll_offset: int | None = None,
     compact: bool = False,
     active_agent_pane: PaneTarget | None = None,
@@ -2744,7 +2752,7 @@ def _draw(
     message_row = 1
     message_attr = _color("hints") or curses.A_DIM
     status = status.replace("\r", " ").replace("\n", " ")
-    if status_region == "agents" and status:
+    if status and (status_error or status_region == "agents"):
         message_attr = (_color("danger") or 0) | curses.A_BOLD
         message = _truncate_cells(f"{_icons()['unavailable']} {status}", max(1, w))
     else:
@@ -3214,9 +3222,9 @@ def run(stdscr: curses.window) -> None:
         )
 
     def show_status(
-        message: str, region: Literal["sessions", "agents"] = "sessions"
+        message: str, region: Literal["sessions", "agents"] = "sessions", *, error: bool = False
     ) -> None:
-        _set_status(state, message, status_timeout, region)
+        _set_status(state, message, status_timeout, region, error=error)
 
     def sync_cursor() -> None:
         curses.curs_set(1 if state.add_view == "name" else 0)
@@ -3527,7 +3535,7 @@ def run(stdscr: curses.window) -> None:
             try:
                 popup_process = _launch_popup(*command)
             except OSError as error:
-                show_status(f"Could not open {name}: {error}")
+                show_status(f"Could not open {name}: {error}", error=True)
 
     def publish_workspace(current_target: Target | None, current_agent: str | None) -> None:
         nonlocal published_workspace, published_state
@@ -3555,7 +3563,8 @@ def run(stdscr: curses.window) -> None:
         nonlocal last_render_outcome, last_render_log, last_drawn_render_id
         status = (state.status, state.status_deadline) if state.status else None
         if compact and status is not None and status != notified_status:
-            cockpit.tmux.tmux("display-message", "-t", cockpit.TARGET, state.status, check=False)
+            cockpit.tmux.tmux("display-message", "-d", str(status_timeout * 1000), "-t", cockpit.TARGET,
+                              state.status, check=False)
             notified_status = status
         elif status is None:
             notified_status = None
@@ -3597,7 +3606,7 @@ def run(stdscr: curses.window) -> None:
             frozenset(state.agent_alerts), spinner_frame,
             int(time.time()) if any(entry.kind == "agent" for entry in agent_entries) else None,
             state.agent_ordering,
-            state.add_button_selected, state.move_source, state.move_target, compact,
+            state.add_button_selected, state.move_source, state.move_target, compact, state.status_error,
         )
         render_id = debug.new_id("render")
         render_trace = {
@@ -3625,6 +3634,7 @@ def run(stdscr: curses.window) -> None:
                             add_button_selected=state.add_button_selected,
                             move_source_entry=move_src_entry, move_target_entry=move_tgt_entry,
                             pane_active=poller.pane_active, status_region=state.status_region,
+                            status_error=state.status_error,
                             agent_scroll_offset=state.agent_scroll_offset, compact=compact,
                             active_agent_pane=active_agent_pane, sidebar_keys=sidebar_keys,
                         )
@@ -3807,7 +3817,7 @@ def run(stdscr: curses.window) -> None:
                 except (OSError, UnicodeError, SystemExit) as error:
                     # Keep polling the current hosts while the file is mid-edit or invalid.
                     diagnostics.error(error, handling="status", operation="reload_hosts")
-                    show_status(str(error))
+                    show_status(str(error), error=True)
                 else:
                     if hosts is not None:
                         poller.set_hosts(hosts)
@@ -3861,7 +3871,7 @@ def run(stdscr: curses.window) -> None:
                         )
                 except SystemExit as error:
                     diagnostics.error(error, handling="status", operation="sync_active_session")
-                    show_status(str(error))
+                    show_status(str(error), error=True)
             if not burst_count:
                 render_sidebar(now, current_target, agent_alert, force=force_render)
                 force_render = False
@@ -4035,7 +4045,7 @@ def run(stdscr: curses.window) -> None:
                         effect = _rename_key(state, key, poller.snapshot.sessions)
                     except SystemExit as error:
                         diagnostics.error(error, handling="status", operation="rename_key", input_id=input_id)
-                        show_status(str(error))
+                        show_status(str(error), error=True)
                     else:
                         if effect:
                             if actions.busy:
@@ -4815,6 +4825,14 @@ def main() -> int:
                 return 0
             except KeyboardInterrupt as error:
                 diagnostics.error(error, handling="retry", operation="sidebar_wrapper")
+            except SystemExit as error:
+                if not isinstance(error.code, str):
+                    raise
+                # The pane closes with this process, so keep the message up until it is read.
+                diagnostics.error(error, handling="reported", operation="sidebar_wrapper")
+                print(f"mux15: {error.code}")
+                input("\nPress Enter to close.")
+                return 1
     finally:
         stop.set()
         diagnostics.close()

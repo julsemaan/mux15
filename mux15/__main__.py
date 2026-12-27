@@ -366,8 +366,15 @@ def run_cli(argv: list[str] | None = None) -> int:
     except BaseException as error:
         if isinstance(error, SystemExit) and error.code in (None, 0):
             diagnostics.log("cli_exit", outcome="completed", exit_code=0)
-        else:
-            diagnostics.error(error, handling="cancel" if isinstance(error, KeyboardInterrupt) else "propagate", operation="cli")
+            raise
+        if isinstance(error, KeyboardInterrupt):
+            diagnostics.error(error, handling="cancel", operation="cli")
+            return 130
+        if isinstance(error, SystemExit) and isinstance(error.code, str):
+            diagnostics.error(error, handling="reported", operation="cli")
+            print(f"mux15: {error.code}", file=sys.stderr)
+            return 1
+        diagnostics.error(error, handling="propagate", operation="cli")
         raise
     finally:
         diagnostics.flush()

@@ -133,11 +133,15 @@ def effect_error(effect: Effect, error: BaseException) -> str:
     if isinstance(error, OSError):
         return error.strerror or str(error)
     message = str(error)
-    if effect.kind == "kill_agent" and message.startswith("kill agent "):
-        _, separator, reason = message.partition(" failed: ")
+    if isinstance(error, sessions.RemoteUnreachable):
+        return sessions.failure_reason(message)
+    target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
+    if isinstance(target, Target):
+        # The user just started this action, so its name and target only push the reason out of view.
+        _, separator, reason = message.partition(f" {target.format()} failed: ")
         if separator:
             return reason
-        if message.endswith(" timed out"):
+        if effect.kind == "kill_agent" and message.endswith(" timed out"):
             return "timed out"
     return message
 
@@ -229,9 +233,10 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
                                                remote_exists=remote_exists)
                     if result.error and cockpit.current_target() == target:
-                        cockpit.show_unavailable(target)
+                        cockpit.show_unavailable(target, result.error)
                     if restore_outcome and restore_outcome.error and not result.error:
-                        result = replace(result, error=f"Remote restore failed: {restore_outcome.error}", partial_success=True)
+                        reason = effect_error(effect, SystemExit(restore_outcome.error))
+                        result = replace(result, error=f"Remote restore failed: {reason}", partial_success=True)
                     return result
                 finally:
                     sessions.remote_restore_prepared.reset(token)
@@ -239,7 +244,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                                      inline_remote=inline_remote)
     except (Exception, SystemExit) as error:
         if effect.recovery_launch is not None and cockpit.current_target() == target:
-            cockpit.show_unavailable(target)
+            cockpit.show_unavailable(target, effect_error(effect, error))
         diagnostics.error(error, handling="reraise" if raise_errors else "status", operation="perform_effect", effect=effect.kind)
         if raise_errors:
             raise

@@ -479,7 +479,7 @@ def remote_snapshot(host: str) -> SourceSnapshot:
 def _unavailable_status(error: SystemExit) -> str | None:
     if isinstance(error, sessions.RemoteMux15Missing):
         return sessions.MUX15_MISSING
-    return sessions.auth_status(str(error))
+    return sessions.auth_status(str(error)) if isinstance(error, sessions.RemoteUnreachable) else None
 
 
 def _remote_snapshot(host: str, request_id: str | None) -> SourceSnapshot:

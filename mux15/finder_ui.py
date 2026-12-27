@@ -14,7 +14,7 @@ import time
 from . import operations, parking, runtime, sessions, tmux, tui
 from .errors import TransientError  # noqa: F401  re-exported for callers
 from .finder import FILTER_CATEGORIES, SCOPES, Finder, Row
-from .names import WindowTarget
+from .names import Target, WindowTarget
 from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry as _retry, terminal
 from .workspace import Identity, Workspace
 
@@ -40,6 +40,7 @@ class _Popup(Popup):
         super().__init__(screen)
         self.finder = Finder(workspace)
         self.opening: Identity | None = None
+        self.opening_target: Target | None = None
         self.results: SimpleQueue[tuple[Commit | None, SystemExit | Exception | None]] = SimpleQueue()
         self.tabs: list[tuple[int, int, str]] = []
         self.filters_x = 0
@@ -158,6 +159,7 @@ class _Popup(Popup):
             return
         self.error = ""
         self.opening = row.key
+        self.opening_target = row.session.target
         self.retrying = ""
 
         def worker() -> None:
@@ -325,7 +327,8 @@ def run(
                     Thread(target=commit_worker, args=(commit,), name="mux15-finder-commit", daemon=True).start()
                     continue
                 else:
-                    popup.error = "Open failed: " + (str(error) or type(error).__name__)
+                    reason = operations.effect_error(operations.Effect("switch", popup.opening_target), error)
+                    popup.error = "Open failed: " + (reason or type(error).__name__)
                 popup.opening = None
                 popup.retrying = ""
                 committing = False

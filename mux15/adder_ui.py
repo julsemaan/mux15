@@ -47,7 +47,7 @@ class _Popup(Popup):
         self.busy: str | None = None  # Kind of the effect running in the worker
         self.notice = ""
         self.cancelling = False
-        self.results: SimpleQueue[EffectResult | BaseException] = SimpleQueue()
+        self.results: SimpleQueue[EffectResult] = SimpleQueue()
 
     @property
     def adding(self) -> bool:
@@ -145,7 +145,8 @@ class _Popup(Popup):
             try:
                 self.results.put(retry(self, lambda: operations.perform(effect, raise_errors=True)))
             except (SystemExit, Exception) as error:
-                self.results.put(error)
+                reason = operations.effect_error(effect, error) or type(error).__name__
+                self.results.put(EffectResult(effect, (), error=f"{_BUSY[kind]} failed: {reason}"))
 
         Thread(target=worker, name="mux15-adder", daemon=True).start()
 
@@ -346,9 +347,7 @@ def run(
                 except Empty:
                     continue
                 kind, popup.busy = popup.busy, None
-                if isinstance(result, BaseException):
-                    popup.error = f"{_BUSY[kind]} failed: " + (str(result) or type(result).__name__)
-                elif result.error:
+                if result.error:
                     popup.error = result.error
                 elif kind not in _NAVIGATING:
                     target = result.effect.target

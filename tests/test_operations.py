@@ -293,6 +293,23 @@ class OperationsTest(unittest.TestCase):
                 switch.assert_called_once()
                 self.assertIn("mux15: Remote restore failed: boom", stderr.getvalue())
 
+    def test_effect_error_keeps_only_the_reason(self):
+        remote = Target("ssh", "work", "dev")
+        pane = PaneTarget(remote, "@1", "%1", "/tmp/tmux")
+        stderr = "@ REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+        for kind, target, error, reason in (
+            ("create", remote, SystemExit("create ssh:dev:work failed: auth failed"), "auth failed"),
+            ("switch", remote, SystemExit("find ssh:dev:work failed: target no longer exists"), "target no longer exists"),
+            ("kill_agent", pane, SystemExit("kill agent ssh:dev:work failed: no foreground process"), "no foreground process"),
+            ("kill_agent", pane, SystemExit("kill agent ssh:dev:work timed out"), "timed out"),
+            ("kill", remote, SystemExit("kill ssh:dev:work timed out"), "kill ssh:dev:work timed out"),
+            ("switch", remote, operations.sessions.RemoteUnreachable(stderr), "host key changed"),
+            ("switch", remote, SystemExit("Could not update config: Permission denied"),
+             "Could not update config: Permission denied"),
+        ):
+            with self.subTest(kind=kind, reason=reason):
+                self.assertEqual(operations.effect_error(operations.Effect(kind, target), error), reason)
+
     def test_navigate_reports_busy_lock_as_transient(self):
         with config.sessions_lock(), patch.object(cockpit, "switch") as switch:
             with self.assertRaisesRegex(errors.TransientError, "busy"):

@@ -53,6 +53,26 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(error.call_args.kwargs["handling"], "exit")
                 self.assertNotIn("secret", repr(error.call_args.kwargs))
 
+    def test_validate_checks_every_setting_and_saved_sessions(self):
+        config.validate()
+        for text, message in (
+            ("status_timeout = 0", "status_timeout"),
+            ("agent_panel_resize_step = 0", "agent_panel_resize_step"),
+            ("session_restore = 1", "session_restore"),
+            ('hosts = "dev"', "hosts"),
+            ('[sidebar_keybindings]\nnope = "x"', "sidebar_keybindings"),
+        ):
+            with self.subTest(text=text):
+                self.write_config(text)
+                with self.assertRaisesRegex(SystemExit, message):
+                    config.validate()
+        self.write_config("")
+        path = config.sessions_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("nonsense\n")
+        with self.assertRaisesRegex(SystemExit, "Invalid favorite"):
+            config.validate()
+
     def test_validation_branches_report_specific_safe_exit_reasons(self):
         cases = (
             ({"timing": []}, config.load_timing, "invalid_timing_table"),

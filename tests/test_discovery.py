@@ -1706,7 +1706,8 @@ class DiscoveryPollerTest(unittest.TestCase):
                 source = poller.snapshot.remotes["dev"]
                 self.assertEqual((source.available, source.status), (False, status))
                 # The first contact with a host fails while resolving its tmux instead.
-                with patch("mux15.discovery.sessions.remote_tmux", side_effect=SystemExit(stderr if returncode == 255 else "")):
+                with patch("mux15.discovery.sessions.remote_tmux", side_effect=(
+                        sessions.RemoteUnreachable if returncode == 255 else SystemExit)(stderr)):
                     self.assertEqual(remote_snapshot("dev").status, status)
 
     def test_success_after_failure_uses_normal_interval(self):

@@ -1,5 +1,6 @@
 import curses
 import inspect
+import io
 import json
 import os
 import re
@@ -3028,7 +3029,7 @@ class CompactSidebarTest(OperationTestCase):
                 pane_active=False,
             )
         tmux_command.assert_called_once_with(
-            "display-message", "-t", sidebar.cockpit.TARGET,
+            "display-message", "-d", "5000", "-t", sidebar.cockpit.TARGET,
             "no agents need attention", check=False,
         )
         expansion.assert_not_called()
@@ -4580,7 +4581,7 @@ class SidebarStateTest(OperationTestCase):
         ):
             result = sidebar._perform_effect(Effect("kill", target=target), (target,))
 
-        self.assertEqual(result.error, "kill local:work failed: denied")
+        self.assertEqual(result.error, "denied")
         current_target.assert_called_once_with()
         expected_death.assert_called_once_with(target)
         handshake.assert_called_once_with(target, False)
@@ -8218,7 +8219,8 @@ class SidebarDrawTest(OperationTestCase):
             run(screen)
 
         expected_death.assert_called_once_with(target)
-        error = next(call for call in screen.calls if call[0] == "addnstr" and "kill local:work failed: denied" in call[3])
+        error = next(call for call in screen.calls if call[0] == "addnstr" and "denied" in call[3])
+        self.assertEqual(error[3], f"{sidebar._icons()['unavailable']} denied")
         self.assertEqual(error[1], 1)
         self.assertEqual(row_text(screen, 7), "↵ open  e rename  r remove  x kill")
 
@@ -10270,6 +10272,25 @@ class PrefixActionTest(OperationTestCase):
         self.assertTrue(message[3].startswith("⚠ no agents need attention"))
         self.assertGreater(message[1], 2)
 
+    def test_session_status_uses_danger_color_and_warning_icon_only_for_errors(self):
+        for error, text, attr in ((True, "⚠ auth failed", 123 | curses.A_BOLD), (False, "auth failed", 45)):
+            screen = FakeScreen(size=(12, 40))
+            with self.subTest(error=error), patch.object(sidebar, "_ascii", return_value=False), patch.dict(
+                sidebar._COLOR, {"danger": 123, "hints": 45}, clear=True
+            ):
+                _draw(screen, [], 0, "auth failed", status_error=error)
+                message = next(call for call in screen.calls if call[0] == "addnstr" and "auth failed" in call[3])
+                self.assertEqual((message[1], message[3], message[5]), (1, text, attr))
+
+    def test_failed_effects_set_an_error_status_that_later_notices_clear(self):
+        state = SidebarState()
+        target = Target("ssh", "work", "dev")
+        with patch.object(sidebar.sessions, "kill", side_effect=SystemExit("kill ssh:dev:work failed: auth failed")):
+            _execute(Effect("kill", target), state, unittest.mock.Mock(), 5)
+        self.assertEqual((state.status, state.status_error), ("auth failed", True))
+        _execute(Effect("status", message="saved"), state, unittest.mock.Mock(), 5)
+        self.assertEqual((state.status, state.status_error), ("saved", False))
+
     def test_no_alert_message_uses_danger_color_and_warning_icon(self):
         screen = FakeScreen(size=(12, 40))
         with patch.object(sidebar, "_ascii", return_value=False), patch.dict(
@@ -10746,6 +10767,15 @@ class SidebarDiagnosticsTest(OperationTestCase):
         self.assertEqual((errors[0]["operation"], errors[0]["handling"], errors[0]["error_type"]),
                          ("sidebar_wrapper", "retry", "KeyboardInterrupt"))
         self.assertNotIn("PRIVATE", json.dumps(errors))
+
+    def test_fatal_message_stays_on_screen_until_enter(self):
+        with patch.object(sidebar.curses, "wrapper", side_effect=SystemExit("Invalid config: PRIVATE")), \
+                patch("builtins.input") as pause, patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(sidebar.main(), 1)
+        self.assertEqual(output.getvalue(), "mux15: Invalid config: PRIVATE\n")
+        pause.assert_called_once()
+        with patch.object(sidebar.curses, "wrapper", side_effect=SystemExit(3)), self.assertRaises(SystemExit):
+            sidebar.main()
 
     def test_executor_submission_failure_is_diagnosed(self):
         for runner in (

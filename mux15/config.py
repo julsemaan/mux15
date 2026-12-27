@@ -567,6 +567,17 @@ def load_sessions(server: str | None = None) -> list[Target]:
     return favorites
 
 
+def validate() -> None:
+    """Raise SystemExit for the first invalid setting, before anything starts with it."""
+    for load in (
+        load_timing, load_keybindings, load_sidebar_keybindings, load_sidebar_width, load_sidebar_collapse_mode,
+        load_status_timeout, load_agent_panel_resize_step, load_persistent_ssh, load_experimental_native_codex,
+        load_remote_session_cache_size, load_remote_session_cache_size_per_host, load_ssh_image_paste,
+        load_tmux_config_overlay, load_session_restore, load_session_restore_pane_contents, load_hosts, load_sessions,
+    ):
+        load()
+
+
 def save_sessions(favorites: list[Target] | tuple[Target, ...], server: str | None = None) -> None:
     path = sessions_path(server)
     try:

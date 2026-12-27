@@ -24,6 +24,22 @@ class CliErrorTest(unittest.TestCase):
 
         self.assertEqual(stderr.getvalue(), "mux15: tmux failed: no server running\n")
 
+    def test_prefixes_error_messages(self):
+        stderr = StringIO()
+        with patch("mux15.__main__.main", side_effect=SystemExit("Invalid session name")):
+            with patch("sys.stderr", stderr):
+                self.assertEqual(run_cli([]), 1)
+
+        self.assertEqual(stderr.getvalue(), "mux15: Invalid session name\n")
+
+    def test_ctrl_c_exits_130_without_a_traceback(self):
+        stderr = StringIO()
+        with patch("mux15.__main__.main", side_effect=KeyboardInterrupt):
+            with patch("sys.stderr", stderr):
+                self.assertEqual(run_cli([]), 130)
+
+        self.assertEqual(stderr.getvalue(), "")
+
     def test_normalizes_decode_errors(self):
         stderr = StringIO()
         error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")

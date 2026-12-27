@@ -607,6 +607,10 @@ class RemoteMux15Missing(SystemExit):
     """mux15 is not installed on a remote host (or not on its login PATH)."""
 
 
+class RemoteUnreachable(SystemExit):
+    """ssh itself failed before reaching a remote host; the message is ssh's raw stderr."""
+
+
 def forget_remote_tmux() -> None:
     remote_tmux_cache_path().unlink(missing_ok=True)
     _control_path.cache_clear()
@@ -686,7 +690,7 @@ def remote_tmux(
         span.fields["returncode"] = result.returncode
         if result.returncode == 255:
             span.outcome = "unreachable"
-            raise SystemExit(result.stderr.strip() or f"{host}: ssh exited 255")
+            raise RemoteUnreachable(result.stderr.strip() or f"{host}: ssh exited 255")
         path = next((line.removeprefix(TMUX_PATH_MARKER) for line in reversed(result.stdout.splitlines())
                      if line.startswith(TMUX_PATH_MARKER)), "")
         if result.returncode != 0 or not path:
