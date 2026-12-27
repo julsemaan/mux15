@@ -347,8 +347,8 @@ def main(argv: list[str] | None = None) -> int:
 def _report(message: str) -> int:
     """Report a CLI failure and return its exit code."""
     if os.environ.get(cockpit.KEY_BOUND_ENV):
-        # The default timeout, because an invalid config may be what failed.
-        cockpit.show_message(message, config.DEFAULT_STATUS_TIMEOUT)
+        # Built-in defaults for both timeouts, because an invalid config may be what failed.
+        cockpit.show_message(message, config.DEFAULT_STATUS_TIMEOUT, timeout=config.Timing().local_command_timeout)
         return 0  # run-shell opens view mode over the active pane for a non-zero exit
     print(message, file=sys.stderr)
     return 1

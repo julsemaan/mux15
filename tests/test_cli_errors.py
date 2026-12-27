@@ -44,8 +44,23 @@ class CliErrorTest(unittest.TestCase):
             self.assertEqual(run_cli([]), 0)
 
         tmux.assert_called_once_with("display-message", "-d", "5000", "-t", cockpit.TARGET,
-                                     "mux15: No session in slot 100%% ##4", check=False)
+                                     "mux15: No session in slot 100%% ##4", check=False, timeout=2)
         self.assertEqual(stderr.getvalue(), "")
+
+    def test_key_bound_command_reports_an_invalid_config(self):
+        error = SystemExit("Invalid config")
+        with (
+            patch("mux15.__main__.main", side_effect=error),
+            patch.dict("os.environ", {cockpit.KEY_BOUND_ENV: "1"}),
+            patch("mux15.tmux.load_timing", side_effect=error),
+            patch("mux15.tmux.subprocess.run") as run,
+        ):
+            run.return_value.returncode = 0
+            self.assertEqual(run_cli([]), 0)
+
+        run.assert_called_once()
+        self.assertIn("mux15: Invalid config", run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["timeout"], 2)
 
     def test_ctrl_c_exits_130_without_a_traceback(self):
         stderr = StringIO()

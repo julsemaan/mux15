@@ -62,10 +62,10 @@ def _bind_mux15(key_value: str, *args: str, background: bool = False) -> None:
     _bind_key(key_value, "run-shell", *(("-b",) if background else ()), f"{KEY_BOUND_ENV}=1 {_mux15_command(*args)}")
 
 
-def show_message(message: str, seconds: int) -> None:
+def show_message(message: str, seconds: int, **tmux_options) -> None:
     """Show text on the cockpit's status line."""
     text = " ".join(message.split()).replace("#", "##").replace("%", "%%")  # tmux expands formats and strftime
-    tmux.tmux("display-message", "-d", str(seconds * 1000), "-t", TARGET, text, check=False)
+    tmux.tmux("display-message", "-d", str(seconds * 1000), "-t", TARGET, text, check=False, **tmux_options)
 
 
 def help_command(prefix: str, keybindings: dict[str, str] | None = None, sidebar_keybindings: dict[str, str] | None = None) -> str:
