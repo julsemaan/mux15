@@ -1,4 +1,5 @@
 import curses
+from dataclasses import replace
 from threading import Event
 import time
 import unittest
@@ -93,6 +94,30 @@ class AdderUITest(unittest.TestCase):
                          (0, bar, bottom, 0, curses.BUTTON1_CLICKED)])
         self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[3], [0], [3]])
         self.assertEqual(self.effects, [])  # Scrollbar clicks never activate a row
+
+    def test_live_update_follows_only_a_changed_selection(self):
+        hosts = tuple(replace(host, sessions=tuple(name for name in host.sessions if name != "deploy"))
+                      for host in self.workspace.hosts)
+        without_deploy = adder_workspace(sessions=(), hosts=hosts)
+
+        def last_frames(keys):
+            """Send keys, then drop deploy; return the frames before and after the update."""
+            updates = iter([None] * (len(keys) + 1) + [without_deploy])
+            window = FakeWindow(keys + [-1, "\x03"], (9, 80))  # 4 list rows
+            with patch.object(curses, "getmouse", return_value=(0, 10, LIST_TOP, 0, curses.BUTTON5_PRESSED)):
+                adder_ui.run(window, self.workspace, read_workspace=lambda: next(updates))
+            return [frame_text(frame) for frame in window.frames[-2:]]
+
+        # deploy was selected, so the selection falls back to main, which was scrolled away.
+        before, after = last_frames([curses.KEY_DOWN] * 4)
+        self.assertIn("deploy @dev-box", before)
+        self.assertNotIn("main @localhost", before)
+        self.assertIn("main @localhost", after)
+        # main stays selected, so the wheel position is kept.
+        before, after = last_frames([curses.KEY_MOUSE])
+        self.assertNotIn("main @localhost", before)
+        self.assertNotIn("main @localhost", after)
+        self.assertNotIn("deploy @dev-box", after)
 
     def test_enter_on_each_row_kind_produces_its_effect(self):
         cases = [

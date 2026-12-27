@@ -316,7 +316,9 @@ def run(
         with terminal(stdscr):
             while True:
                 if read_workspace is not None and (update := read_workspace()) is not None:
+                    selected = popup.adder.selected
                     popup.adder.update(update)
+                    popup.follow_selection |= popup.adder.selected != selected
                 popup.render()
                 try:
                     key = stdscr.get_wch()
