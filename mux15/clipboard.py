@@ -440,8 +440,8 @@ def connection(target: Target, argv: list[str]):
                 with diagnostics.operation("clipboard.remote_prepare"):
                     persistent = config.load_persistent_ssh()
                     prepared = subprocess.run(
-                        sessions.ssh_command("-o", "BatchMode=yes", argv[-2], sessions.remote_mux15_command("paste-bridge", "prepare", key, base_json),
-                                             persistent_ssh=persistent),
+                        sessions.ssh_command(argv[-2], sessions.remote_mux15_command("paste-bridge", "prepare", key, base_json),
+                                             batch=True, persistent_ssh=persistent),
                         capture_output=True, text=True, timeout=SETUP_TIMEOUT, check=False,
                     )
                     directory = prepared.stdout.removesuffix("\n")

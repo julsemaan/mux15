@@ -1862,6 +1862,14 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(shlex.split(command)[1:], ["-m", "mux15", "install-remote", "--", "dev", "work"])
         self.assertNotIn("Connection interrupted", command)
 
+    def test_authentication_screen_names_host_and_reason(self):
+        for status in cockpit.sessions.AUTH_STATUSES:
+            with self.subTest(status=status):
+                command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"), status)
+                self.assertIn(f"dev: {status}", command)
+                self.assertIn("Press Enter on the session in the sidebar to authenticate.", command)
+                self.assertNotIn("Connection interrupted", command)
+
     def test_reconnecting_uses_ascii_spinner_when_requested(self):
         with patch.dict(cockpit.os.environ, {"MUX15_ASCII": "1"}):
             command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"))

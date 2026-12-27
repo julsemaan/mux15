@@ -101,9 +101,9 @@ def _path(scope: str, master: str) -> Path:
 def _start(path: Path, host: str, master: str) -> None:
     from . import sessions
 
-    command = sessions.ssh_command('-T', '-o', 'BatchMode=yes', '-S', master, '--', host,
+    command = sessions.ssh_command('-T', '-S', master, '--', host,
                                    'exec ' + sessions.remote_mux15_command('warm-control'),
-                                   persistent_ssh=True, interactive=True)
+                                   batch=True, persistent_ssh=True, interactive=True)
     with socket.socket(socket.AF_UNIX) as listener:
         path.unlink(missing_ok=True)
         listener.bind(str(path))

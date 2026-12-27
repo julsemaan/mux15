@@ -1539,6 +1539,28 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(overlays, [("show_reconnecting", "connecting…"), ("show_reconnecting", "mux15 missing")])
         self.assertEqual((marker, retry.overlay), (target, "mux15 missing"))
 
+    def test_overlay_refreshes_only_when_the_status_has_another_screen(self):
+        target = Target("ssh", "work", "dev")
+        for overlay, status, refreshed in (
+            ("connecting…", None, False),
+            ("connecting…", "auth failed", True),
+            ("unknown host key", "auth failed", True),
+            ("auth failed", "auth failed", False),
+            ("auth failed", "mux15 missing", True),
+            ("auth failed", None, True),
+        ):
+            with self.subTest(overlay=overlay, status=status):
+                down = replace(source("ssh", host="dev", available=False, error="ssh failed"), status=status)
+                retry = sidebar.RestorationRetry()
+                retry.overlay = overlay
+                submitted = []
+                sidebar._sync_active_session(
+                    target, snapshot(remotes={"dev": down}), target,
+                    lambda effect: submitted.append(effect) or True, retry=retry, now=1,
+                )
+                self.assertEqual(
+                    [effect.message for effect in submitted], [status or "reconnecting…"] if refreshed else [])
+
     def test_failed_manual_switch_lets_discovery_restore_mux15_missing_overlay(self):
         target = Target("ssh", "work", "dev")
         bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")

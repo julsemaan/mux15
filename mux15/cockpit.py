@@ -536,6 +536,9 @@ def _reconnecting_command(target: Target, status: str = "") -> str:
             '"$dots"; sleep', '"$dots $(($(date +%s)-started))s"; sleep')
     if status == sessions.MUX15_MISSING:
         return _mux15_command("install-remote", "--", target.host, target.session)
+    if status in sessions.AUTH_STATUSES:
+        return _animated_command(target, f"{target.host}: {status}", "Waiting for authentication",
+                                 "Press Enter on the session in the sidebar to authenticate.")
     return _animated_command(target, "Connection interrupted", "Reconnecting")
 
 

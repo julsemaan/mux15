@@ -626,8 +626,8 @@ def _sync_active_session(
     ):
         return interrupted
     if status in RETRYING_STATUSES:
-        # Startup moves a host from "connecting…" to "mux15 missing" under an overlay already on screen.
-        stale = retry is not None and (status == sessions.MUX15_MISSING) != (retry.overlay == sessions.MUX15_MISSING)
+        # A host can move between statuses with different screens under an overlay already on screen.
+        stale = retry is not None and _status_screen(status) != _status_screen(retry.overlay)
         if (interrupted != target or stale) and not run(Effect("show_reconnecting", target, automatic=True, message=status)):
             return interrupted
         return marker_after_submit(target)
@@ -646,6 +646,11 @@ def _sync_active_session(
     if status == "unavailable" and interrupted != target:
         return marker_after_submit(target) if run(Effect("show_unavailable", target, automatic=True)) else interrupted
     return interrupted if interrupted == target else None
+
+
+def _status_screen(status: str | None) -> str | None:
+    """Status with its own right-pane screen; None for those sharing the plain reconnecting one."""
+    return status if status in (sessions.MUX15_MISSING, *sessions.AUTH_STATUSES) else None
 
 
 def _overlay_status(effect: Effect) -> str | None:

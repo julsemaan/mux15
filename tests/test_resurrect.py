@@ -68,7 +68,7 @@ class RemoteStateTest(unittest.TestCase):
                 probe = sessions.shell_join(sessions.inner_argv("dev", "show", "-gqv", resurrect.READY_OPTION))
                 exists = sessions.shell_join(sessions.inner_argv("dev", "has-session", "-t", "=work"))
                 command = f"{probe} && {{ if {exists} 2>/dev/null; then printf '1\\n'; else printf '0\\n'; fi; }}"
-                run.assert_called_once_with("restore_probe", target, sessions.ssh_command("dev", command),
+                run.assert_called_once_with("restore_probe", target, sessions.ssh_command("dev", command, batch=True),
                                             timeout=Timing().session_restore_timeout)
         for error in (RuntimeError("ssh failed"), SystemExit("failed")):
             with patch.object(sessions, "_run", side_effect=error):
