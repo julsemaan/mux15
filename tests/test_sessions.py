@@ -1446,7 +1446,8 @@ class SSHPreparationTest(unittest.TestCase):
                 authenticated, output, run, pause = self.authenticate(Mock(returncode=255), probe)
                 self.assertFalse(authenticated)
                 self.assertIn(f"Could not authenticate me@dev: {reason}\n", output)
-                self.assertEqual("ssh-keygen -R dev\n" in output, hint)
+                self.assertEqual("ssh's warning above" in output, hint)
+                self.assertNotIn("ssh-keygen", output)
                 self.assertIn("BatchMode=yes", run.call_args.args[0])
                 pause.assert_called_once()
 

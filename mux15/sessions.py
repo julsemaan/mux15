@@ -468,8 +468,9 @@ def authenticate(host: str) -> bool:
         reason = failure_reason(stderr)
         print(f"\nCould not authenticate {host}: {reason or 'ssh failed'}")
         if reason == HOST_KEY_CHANGED:
-            print("The host presents a different key than the one in known_hosts. If you expected this,\n"
-                  f"remove the old key and try again, for example: ssh-keygen -R {host.rpartition('@')[2]}")
+            print("The host presents a different key than the one in known_hosts. ssh's warning above names the\n"
+                  "file and line of the old key. If you expected the change, verify the new fingerprint through a\n"
+                  "trusted channel, remove that entry, and try again.")
         if reason == AUTH_FAILED and not load_persistent_ssh():
             print("Password and 2FA logins need persistent_ssh = true so later connections can reuse this one.")
         input("\nPress Enter to continue.")
