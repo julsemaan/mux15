@@ -161,12 +161,18 @@ def needs_remote_recovery(effect: Effect) -> bool:
             and config.load_session_restore())
 
 
+def _recovery_current(effect: Effect, state: dict, target: Target) -> bool:
+    return (effect.recovery_launch == state["launch"]
+            and effect.recovery_revision == state.get("revisions", {}).get(target.format(), ""))
+
+
 def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors: bool = False) -> EffectResult:
     if effect.kind == "status":
         return EffectResult(effect, favorites)
     effect = capture(effect)
     fallback = effect.previous_favorites if effect.previous_favorites is not None else favorites
     remote_exists = False
+    create_placeholder = False  # A cancelled create must not leave its "restoring…" screen up.
     try:
         recovery = needs_remote_recovery(effect)
         inline_remote = (recovery and not effect.automatic and isinstance(effect.target, Target)
@@ -201,8 +207,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
             remote_exists = remote.ready and remote.session_exists
             with config.sessions_lock():
                 state = _state()
-                if (effect.recovery_launch != state["launch"]
-                        or effect.recovery_revision != state.get("revisions", {}).get(target.format(), "")
+                if (not _recovery_current(effect, state, target)
                         or (effect.navigation_current is not None and not effect.navigation_current())
                         or (effect.automatic and effect.kind != "ensure_created"
                             and cockpit.current_target() != target)):
@@ -210,6 +215,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                 if not remote.ready:
                     if not effect.automatic and effect.kind != "ensure_created":
                         cockpit.switch_reconnecting(target, "restoring…", launch_id=state["launch"])
+                        create_placeholder = effect.kind == "create"
                     elif effect.automatic and cockpit.current_target() == target:
                         cockpit.show_reconnecting(target, "restoring…")
             restore_outcome = sessions.RestoreOutcome() if remote.ready else sessions.restore_remote(target)
@@ -218,16 +224,19 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
             fallback = favorites
             state = _state()
             if effect.navigation_current is not None and not effect.navigation_current():
+                if create_placeholder and _recovery_current(effect, state, target):
+                    cockpit.reset_to_help(target)
                 return EffectResult(effect, favorites, stale_navigation=True, launch_id=state["launch"])
             if effect.recovery_launch is not None:
                 target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
-                if (effect.recovery_launch != state["launch"] or
-                        effect.recovery_revision != state.get("revisions", {}).get(target.format(), "")):
+                if not _recovery_current(effect, state, target):
                     return EffectResult(effect, favorites, stale_navigation=True, launch_id=effect.recovery_launch)
                 token = sessions.remote_restore_prepared.set(True)
                 try:
                     result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
                                                remote_exists=remote_exists)
+                    if create_placeholder and result.stale_navigation:
+                        cockpit.reset_to_help(target)
                     if result.error and cockpit.current_target() == target:
                         cockpit.show_unavailable(target)
                     if restore_outcome and restore_outcome.error and not result.error:
@@ -306,7 +315,7 @@ def _perform_unlocked(
                 elif not remote_exists:
                     sessions.ensure_created(target)
                 if effect.navigation_current is not None and not effect.navigation_current():
-                    planned = favorites  # Cancelled during create: leave tracking and the right pane alone.
+                    planned = favorites  # Cancelled during create; perform() clears any placeholder it showed.
                     return result(stale=True)
             if planned != favorites:
                 config.save_sessions(list(planned))

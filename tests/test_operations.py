@@ -893,6 +893,34 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         switch.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work])
 
+    def test_cancelled_remote_create_resets_only_its_own_restoring_placeholder(self):
+        target = Target("ssh", "new", "dev")
+        for cancel_in, superseded, resets in (
+            ("restore", False, True), ("create", False, True), ("restore", True, False),
+        ):
+            with self.subTest(cancel_in=cancel_in, superseded=superseded):
+                closed = []
+
+                def step(name):
+                    if name == cancel_in:
+                        closed.append(True)
+                        if superseded:
+                            operations._advance(config.load_operations(), explicit=target)
+
+                with patch.object(config, "load_session_restore", return_value=True), \
+                     patch.object(operations.sessions, "restore_remote", side_effect=lambda _: step("restore")), \
+                     patch.object(operations.sessions, "ensure_created", side_effect=lambda _: step("create")) as ensure, \
+                     patch.object(cockpit, "switch_reconnecting") as placeholder, \
+                     patch.object(cockpit, "reset_to_help") as reset, \
+                     patch.object(cockpit, "switch") as switch:
+                    result = operations.perform(operations.Effect("create", target, navigation_current=lambda: not closed))
+                self.assertTrue(result.stale_navigation)
+                placeholder.assert_called_once()
+                self.assertEqual(ensure.called, cancel_in == "create")
+                switch.assert_not_called()
+                self.assertEqual([call.args for call in reset.call_args_list], [(target,)] if resets else [])
+                self.assertEqual(config.load_sessions(), [self.work])
+
     def test_cli_create_does_not_track(self):
         with patch.object(operations.sessions, "create"), patch.object(cockpit, "require_cockpit"), patch.object(cockpit, "switch"):
             operations.create_and_switch(Target("local", "new"))
