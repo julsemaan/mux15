@@ -84,9 +84,9 @@ def assert_row_not_dimmed(client: TmuxTestClient, row_text: str) -> None:
 
 def assert_add_button_selected(client: TmuxTestClient) -> None:
     ansi = client.sidebar_ansi()
-    plain = _ANSI.sub("", _row_with_text(ansi, "add"))
-    if "> add" not in plain or _style_at(ansi, "add") == _style_at(ansi, "mux15"):
-        raise AssertionError(f"Add button is not selected\nSidebar:\n{ansi}")
+    plain = _ANSI.sub("", _row_with_text(ansi, "mux15"))
+    if "> Sessions" not in plain or _style_at(ansi, "> Sessions") == _style_at(ansi, "mux15"):
+        raise AssertionError(f"Sessions button is not selected\nSidebar:\n{ansi}")
 
 
 def assert_sidebar_contains(client: TmuxTestClient, text: str, timeout: float = 5.0) -> None:

@@ -1356,7 +1356,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         self.assertIn("C-x a  focus/open Agents", command)
         self.assertIn("C-x s  focus/open Sessions", command)
-        self.assertIn("C-x +  add session", command)
+        self.assertIn("C-x +  manage sessions and hosts", command)
         self.assertIn("C-x r  remove active session", command)
         self.assertIn("C-x x  kill and remove active session", command)
         self.assertIn("C-x j  jump to first agent needing attention", command)
@@ -1393,7 +1393,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertNotIn("r      refresh", command)
         self.assertIn("C-x d  detach cockpit", command)
         self.assertIn("C-x a  restart/focus Agents", command)
-        self.assertIn("C-x +  add session or host", command)
+        self.assertIn("C-x +  manage sessions and hosts", command)
         self.assertTrue(command.endswith("; exec tail -f /dev/null"))
         self.assertNotIn("exec sh", command)
 
@@ -2854,7 +2854,7 @@ class CockpitKeybindingTest(unittest.TestCase):
             cmd = cockpit.help_command("C-x", custom, sidebar)
         self.assertIn("C-x C-a  focus/open Agents", cmd)
         self.assertIn("C-x C-b  focus/open Sessions", cmd)
-        self.assertIn("C-x C-c  add session", cmd)
+        self.assertIn("C-x C-c  manage sessions and hosts", cmd)
         self.assertIn("C-x C-d  remove active", cmd)
         self.assertIn("C-x C-e  kill", cmd)
         self.assertIn("C-x C-f  jump", cmd)

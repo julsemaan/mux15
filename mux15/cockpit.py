@@ -75,7 +75,7 @@ Navigation
   {_display_key(prefix, kb["focus_agents"])}  focus/open Agents
   {_display_key(prefix, kb["focus_sessions"])}  focus/open Sessions
   {_display_key(prefix, kb["find_work"])}  find work
-  {_display_key(prefix, kb["add_session"])}  add session or host
+  {_display_key(prefix, kb["add_session"])}  manage sessions and hosts
   {_display_key(prefix, kb["remove_active"])}  remove active session
   {_display_key(prefix, kb["kill_active"])}  kill and remove active session (confirm)
   {_display_key(prefix, kb["jump_alert"])}  jump to first agent needing attention
@@ -156,7 +156,7 @@ ATTACHMENT_AGENT_OPTION = "@mux15_attachment_agent"
 ATTACHMENT_SWITCH_OPTION = "@mux15_attachment_switch"
 ATTACHMENT_RUN_OPTION = "@mux15_attachment_run"
 NO_COCKPIT = "No valid mux15. Run: mux15"
-# Find and Add session popup styling. Passed per popup because tmux next-3.9 removed the global popup options.
+# Find and Sessions popup styling. Passed per popup because tmux next-3.9 removed the global popup options.
 FIND_POPUP_STYLE = (
     "-b", "rounded",
     "-s", "fg=default,bg=default",
@@ -865,7 +865,7 @@ def find_work() -> int:
 
 
 def add_session() -> int:
-    return _popup(" Add session ", "adder")
+    return _popup(" Sessions ", "adder")
 
 
 def _popup(title: str, command: str) -> int:

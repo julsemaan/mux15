@@ -738,7 +738,7 @@ class DiscoveryPoller:
             self._active_remote_host = None
         for host in added:
             self._add_host(host)
-        # Rebuild in config order so Add session lists hosts in that order.
+        # Rebuild in config order so the Sessions popup lists hosts in that order.
         self.remotes = {host: self.remotes[host] for host in hosts}
         diagnostics.log("discovery.hosts_changed", added_count=len(added), removed_count=len(removed), host_count=len(hosts))
 

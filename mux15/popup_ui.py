@@ -32,11 +32,12 @@ def right_clicked(buttons: int) -> bool:
     return bool(buttons & (curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED))
 
 
-def motion_tracking(on: bool) -> None:
-    """Toggle any-motion mouse reports (mode 1003); curses only asks the terminal for clicks."""
+def motion_tracking(on: bool, buttons_only: bool = False) -> None:
+    """Toggle motion reports: any motion (1003), or only with a button held (1002); curses asks for clicks."""
     try:
         # Resetting 1003 would turn off every mouse mode in tmux, so switch back to click reports (1000).
-        os.write(sys.stdout.fileno(), b"\033[?1003h" if on else b"\033[?1000h")
+        mode = (b"1002" if buttons_only else b"1003") if on else b"1000"
+        os.write(sys.stdout.fileno(), b"\033[?" + mode + b"h")
     except (OSError, ValueError):
         pass  # Not a terminal; hover just won't highlight.
 
@@ -175,14 +176,18 @@ class Popup:
         """Click or drag the scrollbar to scroll; return True when the event was the scrollbar's."""
         overflow = self.list_count - self.capacity
         on_bar = x == self.width - 2 and LIST_TOP <= y < LIST_TOP + self.capacity and overflow > 0
-        if not self.dragging and not (on_bar and buttons & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
-            return False
-        if buttons & curses.BUTTON1_PRESSED and not self.dragging:
-            self.dragging = True
-            motion_tracking(True)  # Drag motion only arrives with motion reports on
-        elif buttons & (curses.BUTTON1_RELEASED | curses.BUTTON1_CLICKED) and self.dragging:
+        if self.dragging and not buttons & curses.REPORT_MOUSE_POSITION:
+            # tmux drops a release outside the popup, so any non-motion event ends the drag.
             self.dragging = False
             motion_tracking(False)
+            if not buttons & curses.BUTTON1_RELEASED:
+                return False  # Let a wheel or click after a lost release do its own thing
+        elif not self.dragging:
+            if not (on_bar and buttons & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)):
+                return False
+            if buttons & curses.BUTTON1_PRESSED:
+                self.dragging = True
+                motion_tracking(True, buttons_only=True)
         row = max(0, min(self.capacity - 1, y - LIST_TOP))
         self.scroll = round(row * max(0, overflow) / max(1, self.capacity - 1))
         return True

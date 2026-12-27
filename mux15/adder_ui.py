@@ -1,4 +1,4 @@
-"""Add session popup: pick or create a session on any host, and manage hosts."""
+"""Sessions popup: pick or create a session on any host, and manage hosts."""
 
 from __future__ import annotations
 
@@ -114,12 +114,28 @@ class _Popup(Popup):
             if is_selected:
                 self.put(y, x, " " * max(0, self.width - x - 1), attr)
         self.render_scrollbar(len(rows))
-        self.render_footer(selected.summary if selected else "", self.status())
+        self.render_action(selected)
+        self.render_footer("", "" if self.adding else self.status())
         self.render_menu()
         self.finish_render()
 
+    def render_action(self, row: Row | None) -> None:
+        """Draw the bar above the status line: what Enter does to row, or the action that is running."""
+        if self.height < 6:
+            return
+        y, x = self.height - 2, 0
+        bar_attr, text_attr = tui.color("footer"), tui.color("title") or curses.A_BOLD
+        if self.adding:
+            x = self.put(y, 0, " " + self.status(), text_attr)
+        elif row is not None and self.field is None and self.menu is None and self.removing is None:
+            if row.action:
+                x = self.put(y, 0, " Enter ", self.selection_attr())
+            x += self.put(y, x, " " + row.summary, text_attr if row.action else bar_attr)
+        self.put(y, x, " " * max(0, self.width - x - 1), bar_attr)
+
     def start(self, kind: str, row: Row, message: str = "") -> None:
         self.busy = kind
+        self.error = ""
         self.notice = ""
         self.retrying = ""
         # perform() checks this before saving anything, so Ctrl-C can still cancel.

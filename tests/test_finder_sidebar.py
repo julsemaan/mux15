@@ -76,8 +76,8 @@ class FinderSidebarTest(OperationTestCase):
     def test_running_popup_blocks_find_and_add_launches_without_layout_changes(self):
         _, publisher, popen, layout = self.run_sidebar(
             [curses.KEY_MOUSE] * 3,
-            [(0, 29, 0, 0, curses.BUTTON1_PRESSED),
-             (0, 29, 0, 0, curses.BUTTON1_PRESSED),
+            [(0, 25, 0, 0, curses.BUTTON1_PRESSED),
+             (0, 25, 0, 0, curses.BUTTON1_PRESSED),
              (0, 38, 0, 0, curses.BUTTON1_PRESSED)],
         )
         popen.assert_called_once_with(
@@ -104,7 +104,7 @@ class FinderSidebarTest(OperationTestCase):
             [curses.KEY_MOUSE], [(0, 38, 0, 0, curses.BUTTON1_PRESSED)],
             launch_error=OSError("cannot launch"),
         )
-        self.assertTrue(any("Could not open Add session: cannot" in str(call) for call in screen.calls))
+        self.assertTrue(any("Could not open Sessions: cannot" in str(call) for call in screen.calls))
 
     def test_publishes_canonical_initial_workspace_and_does_not_rebuild_on_idle_redraw(self):
         target, _, data = self.data()
@@ -166,14 +166,14 @@ class FinderSidebarTest(OperationTestCase):
     def test_finished_popup_is_reaped_and_find_can_launch_again(self):
         _, _, popen, _ = self.run_sidebar(
             [curses.KEY_MOUSE] * 2,
-            [(0, 29, 0, 0, curses.BUTTON1_PRESSED)] * 2, popup_exit=0,
+            [(0, 25, 0, 0, curses.BUTTON1_PRESSED)] * 2, popup_exit=0,
         )
         self.assertEqual(popen.call_count, 2)
         popen.return_value.wait.assert_not_called()
 
     def test_find_launch_error_is_visible_status_and_cleanup_still_runs(self):
         screen, publisher, _, layout = self.run_sidebar(
-            [curses.KEY_MOUSE], [(0, 29, 0, 0, curses.BUTTON1_PRESSED)],
+            [curses.KEY_MOUSE], [(0, 25, 0, 0, curses.BUTTON1_PRESSED)],
             launch_error=OSError("cannot launch"),
         )
         self.assertTrue(any("Could not open Find: cannot" in str(call) for call in screen.calls))

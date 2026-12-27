@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     resurrect_parser.add_argument("--no-pane-contents", action="store_true")
     sub.add_parser("tmux", help="run mux15's tmux with the given arguments", add_help=False)
     sub.add_parser("find-work", help="find a session, window, pane, or agent")
-    sub.add_parser("add-session", help="add or create a session on any host")
+    sub.add_parser("add-session", help="open the Sessions popup to manage sessions and hosts")
     attachment_exit = sub.add_parser("attachment-exited", help=argparse.SUPPRESS)
     for field in (
         "right_pane", "attachment_id", "generation", "target", "agent_id",

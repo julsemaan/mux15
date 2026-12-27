@@ -739,7 +739,7 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
         ))
     return out or [
         Entry("No sessions yet", "empty"),
-        Entry(f"Press {'Enter' if _ascii() else '↵'} or click {_icons()['create']} add", "hint"),
+        Entry(f"Press {'Enter' if _ascii() else '↵'} or click Sessions", "hint"),
     ]
 
 
@@ -2249,7 +2249,7 @@ def _draw_title(
     width = max(1, w)
     left = f" {_COLLAPSE[_ascii()]} mux15"
     attr = _color("title") or (curses.A_BOLD | curses.A_REVERSE)
-    label = f"{_icons()['selected'] if add_button_selected else _icons()['create']} add"
+    label = f"{_icons()['selected']} Sessions" if add_button_selected else "Sessions"
     # Plain slicing keeps the collapse control visible when the brand no longer fits.
     add_col = _draw_title_actions(
         stdscr, width, left, attr, dimmed, label, add_button_selected, find=True,
@@ -2524,7 +2524,7 @@ def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) ->
         return [("click", "place"), ("Esc", "cancel")]
     resize = (f"{keys['resize_inc']}/{keys['resize_dec']}", "resize")
     if entry is None or entry.kind not in ("session", "agent", "order"):
-        return [(enter, "add")]
+        return [(enter, "sessions")]
     if entry.kind == "order":
         return [("Left/Right" if _ascii() else "←/→", "order"), resize]
     if entry.kind == "agent":
@@ -4466,7 +4466,7 @@ def run(stdscr: curses.window) -> None:
                     and mouse_col >= add_col
                 ):
                     if _mouse_activates(mouse_state):
-                        open_popup("add-session", "Add session")
+                        open_popup("add-session", "Sessions")
                         trace_mouse_decision(mouse_input_id, "open_add", row, mouse_col)
                         mark_input(True, "open_add")
                     else:
@@ -4713,7 +4713,7 @@ def run(stdscr: curses.window) -> None:
                 state.scroll_offset = None
                 mark_layout_dirty()
                 if state.add_button_selected:
-                    open_popup("add-session", "Add session")
+                    open_popup("add-session", "Sessions")
                     mark_input(True, "activate_add_button")
                     continue
                 if not entries:

@@ -95,7 +95,7 @@ class FinderEntrypointsTest(unittest.TestCase):
         ):
             self.assertEqual(cockpit.add_session(), 0)
         args = command.call_args.args
-        self.assertEqual(args[:4], ("display-popup", "-E", "-T", " Add session "))
+        self.assertEqual(args[:4], ("display-popup", "-E", "-T", " Sessions "))
         self.assertEqual(args[-1], cockpit._mux15_command("adder"))
 
     def test_add_session_and_adder_dispatch(self):

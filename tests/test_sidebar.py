@@ -3156,7 +3156,7 @@ class SidebarViewModeTest(OperationTestCase):
         self.assertEqual(sidebar._selectable(entries)[0], 0)
 
     def test_empty_normal_view_shows_add_instructions(self):
-        for ascii_mode, hint in ((False, "Press ↵ or click ＋ add"), (True, "Press Enter or click + add")):
+        for ascii_mode, hint in ((False, "Press ↵ or click Sessions"), (True, "Press Enter or click Sessions")):
             with self.subTest(ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
                 entries = _entries(snapshot(local=("work",)), [])
             self.assertEqual([(entry.label, entry.kind) for entry in entries], [("No sessions yet", "empty"), (hint, "hint")])
@@ -5834,13 +5834,13 @@ class SidebarDrawTest(OperationTestCase):
     def test_expanded_header_has_collapse_control(self):
         for ascii_mode in (False, True):
             with self.subTest(ascii=ascii_mode), patch.object(sidebar, "_ascii", return_value=ascii_mode):
-                for width in (10, 40):
+                for width in (12, 40):
                     screen = FakeScreen(size=(10, width))
                     sidebar._draw_title(screen, width)
                     header = next(item[3] for item in screen.calls if item[0] == "addnstr" and item[1] == 0)
                     control = "<" if ascii_mode else "«"
                     self.assertEqual(header[1], control)
-                    self.assertTrue(any("add" in item[3] for item in screen.calls if item[0] == "addnstr"))
+                    self.assertTrue(any("Sessions" in item[3] for item in screen.calls if item[0] == "addnstr"))
 
     def test_inactive_sidebar_keeps_colors_and_hides_pointer(self):
         target = Target("local", "work")
@@ -6297,7 +6297,7 @@ class SidebarDrawTest(OperationTestCase):
 
         status = next(call for call in screen.calls if call[0] == "addnstr" and "killed local:work" in call[3])
         self.assertEqual(status[1], 1)
-        self.assertEqual(row_text(screen, 6), "↵ add")
+        self.assertEqual(row_text(screen, 6), "↵ sessions")
 
     def test_long_status_truncates_without_exceeding_terminal_width(self):
         screen = FakeScreen(size=(7, 12))
@@ -6329,8 +6329,8 @@ class SidebarDrawTest(OperationTestCase):
             for name, kwargs, expected in (
                 ("tracked", {"entries": [tracked]}, f"{enter} open  e rename  r remove  x kill"),
                 ("untracked", {"entries": [untracked]}, f"{enter} open  e rename  x kill"),
-                ("empty", {"entries": _entries(snapshot(), [])}, f"{enter} add"),
-                ("add button", {"entries": [tracked], "add_button_selected": True}, f"{enter} add"),
+                ("empty", {"entries": _entries(snapshot(), [])}, f"{enter} sessions"),
+                ("add button", {"entries": [tracked], "add_button_selected": True}, f"{enter} sessions"),
                 ("agent", {"focused_region": "agents", "agent_selected": 1}, f"{enter} jump  x kill  [/] resize"),
                 ("order", {"focused_region": "agents"}, f"{arrows} order  [/] resize"),
             ):
@@ -6362,7 +6362,7 @@ class SidebarDrawTest(OperationTestCase):
             _draw(screen, [], 0, "", dimmed=True)
         footer = {call[3]: call[5] for call in screen.calls if call[0] == "addnstr" and call[1] == 6}
         self.assertEqual(footer["↵"], _fade(123))
-        self.assertEqual(footer["add"], _fade(77))
+        self.assertEqual(footer["sessions"], _fade(77))
 
     def test_footer_monochrome_fallback_is_bold_reverse_video(self):
         screen = FakeScreen(size=(7, 60))
@@ -6418,7 +6418,7 @@ class SidebarDrawTest(OperationTestCase):
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         session_badge = next(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 2 and call[2] == 0)
-        self.assertIn("> add", title)
+        self.assertIn("> Sessions", title)
         self.assertEqual(session_badge, " 1 ")
 
     def test_inactive_sidebar_hides_add_button_pointer(self):
@@ -6428,8 +6428,8 @@ class SidebarDrawTest(OperationTestCase):
             _draw(screen, [], 0, "", add_button_selected=True, pane_active=False)
 
         title = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
-        self.assertIn("add", title)
-        self.assertNotIn("> add", title)
+        self.assertIn("Sessions", title)
+        self.assertNotIn("> Sessions", title)
 
     def test_title_uses_font_independent_collapse_arrow_with_ascii_fallback(self):
         screen = FakeScreen(size=(5, 40))
@@ -6474,7 +6474,7 @@ class SidebarDrawTest(OperationTestCase):
 
         title_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("mux15", title_text)
-        self.assertIn("＋ add", title_text)
+        self.assertIn(" Sessions ", title_text)
         self.assertNotIn("2 sessions", title_text)
 
     def test_titles_never_show_session_or_match_counts(self):
@@ -6484,7 +6484,7 @@ class SidebarDrawTest(OperationTestCase):
         _draw(screen, entries, 0, "ok")
         normal_text = "".join(call[3] for call in screen.calls if call[0] == "addnstr" and call[1] == 0)
         self.assertIn("mux15", normal_text)
-        self.assertIn("＋ add", normal_text)
+        self.assertIn(" Sessions ", normal_text)
         self.assertNotIn("1 session", normal_text)
 
     def test_session_rows_use_last_available_column(self):
@@ -6503,10 +6503,10 @@ class SidebarDrawTest(OperationTestCase):
         _draw(screen, [], 0, "ok")
 
         title_calls = [call for call in screen.calls if call[0] == "addnstr" and call[1] == 0]
-        # The title fills the row, then the Find-less add pill covers the last eight cells.
+        # The title fills the row, then the Find-less Sessions pill covers the last ten cells.
         self.assertEqual(len(title_calls), 2)
         self.assertEqual(title_calls[0][4], 20)
-        self.assertEqual(title_calls[1][2:5], (12, " ＋ add ", 8))
+        self.assertEqual(title_calls[1][2:5], (10, " Sessions ", 10))
 
     def test_title_uses_configured_style_and_dims_inactive_pane(self):
         screen = FakeScreen(size=(5, 20))
@@ -8398,7 +8398,7 @@ class SidebarBurstInputTest(OperationTestCase):
                 self.assertEqual([draw["compact"] for draw in draws], [initial, not initial])
 
     def test_header_collapse_activates_only_visible_control(self):
-        for width in (10, 40):
+        for width in (12, 40):
             for buttons in (curses.BUTTON1_PRESSED, curses.BUTTON1_CLICKED):
                 with self.subTest(width=width, buttons=buttons), patch.object(sidebar.cockpit, "toggle_sidebar") as toggle:
                     self._run(

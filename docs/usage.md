@@ -90,7 +90,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 init` | Create missing `config.toml` and `wrapper.tmux.conf` files. |
 | `mux15 list` | List discovered local and remote targets. |
 | `mux15 find-work` | Open Find in an existing cockpit. |
-| `mux15 add-session` | Open Add session in an existing cockpit. |
+| `mux15 add-session` | Open the Sessions popup in an existing cockpit. |
 | `mux15 list-servers` | List running verified mux15 outer servers. |
 | `mux15 agents install` | Install the mux15 plugin into supported coding agents on PATH. See [coding agents](https://github.com/julsemaan/mux15/blob/main/docs/agents.md). |
 | `mux15 agents list` | List the agents reporting on this machine. |
@@ -130,7 +130,7 @@ The keys below are the defaults. They use the default outer prefix, `C-s`.
 | Key | Action |
 | --- | --- |
 | `C-s s` | Show the sidebar and select the active session in Sessions without switching. Recreate it if it was quit. |
-| `C-s +` | Open Add session without changing the sidebar layout. |
+| `C-s +` | Open the Sessions popup without changing the sidebar layout. |
 | `C-s a` | Show the sidebar and select the active agent in Agents without switching. Recreate it if it was quit. |
 | `C-s f` | Open Find without changing the sidebar layout. |
 | `C-s Left` / `C-s Right` | Jump to the previous or next agent in displayed order across tracked sessions, wrapping at both ends. |
@@ -150,14 +150,14 @@ Session and agent cycling preserve compact or hidden mode and do not focus the s
 
 Without an active tracked session, Down opens the first tracked session and Up the last. With no tracked sessions, neither changes the current pane. Session cycling includes all tracked sessions and sessions beyond the first nine slots.
 
-The focus commands reveal the selected row even after scrolling. Without a matching active entry, Sessions selects its first row or Add when empty, and Agents selects the ordering row. Add-menu focus behavior is unchanged.
+The focus commands reveal the selected row even after scrolling. Without a matching active entry, Sessions selects its first row, or the Sessions button when empty, and Agents selects the ordering row. Sessions popup focus behavior is unchanged.
 
 ### Sidebar controls
 
 | Key | Action |
 | --- | --- |
 | `j` / `k` or arrow keys | Move the selection pointer, `›`, in the focused region. |
-| `Enter` | Switch to the selected session or exact agent pane, or activate the selected Add row. |
+| `Enter` | Switch to the selected session or exact agent pane, or activate the selected Sessions button. |
 | `e` | Rename the selected available tracked session. |
 | `r` | Remove the selected target without killing it. |
 | `K` / `J` | Move the selected tracked target up or down without wrapping. |
@@ -212,9 +212,9 @@ At startup and during discovery, mux15 automatically recreates absent tracked se
 
 Remove a session from tracking to stop automatic recreation. Killing through mux15 also removes it from that cockpit's tracked list. Another cockpit still tracking the same inner session can recreate it. Killing a tracked session outside mux15 causes it to be recreated. Prefix remove/kill actions use the active right-pane target, never the sidebar selection. For these actions, absent or untracked active targets show a status message and do nothing.
 
-## Add session
+## Sessions popup
 
-Press `C-s +`, click `＋ add` in the sidebar, or run `mux15 add-session` to open the Add session popup. Like Find, it needs an existing cockpit and leaves the sidebar layout unchanged.
+Press `C-s +`, click Sessions in the title bar, or run `mux15 add-session` to open the Sessions popup. Like Find, it needs an existing cockpit and leaves the sidebar layout unchanged.
 
 - The tree lists localhost, then each host from `config.toml`, with every session discovered on its `mux15.inner` server. Tracked sessions are marked. Unavailable hosts show why and list no sessions. `Tab` collapses or expands a host.
 - Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, words matching a host narrow creation to that host and the remaining word is the name. For example, `api prod` offers `api` on `prod` only.
@@ -232,7 +232,7 @@ Press `C-s +`, click `＋ add` in the sidebar, or run `mux15 add-session` to ope
 - Click a tracked session's `↕` handle, or `:` in ASCII mode, hover the destination, then click the destination row to move it. The source and insertion target highlight while moving.
 - Press `Esc`, click the background, or click the source handle again to cancel a move. Hovering `↑ more` or `↓ more` auto-scrolls.
 - Right-click an agent to open the native tmux `Kill` menu. Confirmation sends `SIGTERM` to the foreground process group while the pane and shell survive. Right-click does not switch the session or agent pane.
-- Click `＋ add` to open Add session.
+- Click Sessions in the title bar to open the Sessions popup.
 - Click `‹ back`, or `< back` in ASCII mode, in the Rename top bar to go back, like `Esc`.
 - Wheel over Sessions or Agents scrolls the region under the pointer without keyboard focus or changing selection.
 - Right-pane mouse events are forwarded by outer tmux to mouse-aware applications.

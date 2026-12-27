@@ -1,4 +1,4 @@
-"""Pure model for the Add session popup: a searchable host and session tree."""
+"""Pure model for the Sessions popup: a searchable host and session tree."""
 
 from __future__ import annotations
 

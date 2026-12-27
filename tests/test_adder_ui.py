@@ -80,7 +80,13 @@ class AdderUITest(unittest.TestCase):
         self.assertEqual(thumb_rows(window.frames[0]), [0])
         self.assertEqual(thumb_rows(window.frames[-1]), [3])
         self.assertIn("add host", frame_text(window.frames[-1]))
-        self.assertEqual(self.motion_tracking.call_args_list, [call(True), call(False)])
+        self.assertEqual(self.motion_tracking.call_args_list, [call(True, buttons_only=True), call(False)])
+
+        # tmux drops a release outside the popup; the next wheel must still scroll.
+        _, window = run([(0, bar, LIST_TOP, 0, curses.BUTTON1_PRESSED),
+                         (0, 10, bottom, 0, curses.BUTTON5_PRESSED),
+                         (0, 10, bottom, 0, curses.BUTTON5_PRESSED)])
+        self.assertEqual([thumb_rows(frame) for frame in window.frames[1:4]], [[0], [2], [3]])
 
         _, window = run([(0, bar, bottom, 0, curses.BUTTON1_CLICKED),
                          (0, bar, LIST_TOP, 0, curses.BUTTON1_CLICKED),
@@ -112,7 +118,16 @@ class AdderUITest(unittest.TestCase):
 
     def test_footer_names_the_enter_action(self):
         _, window = self.run_ui(["\x03"])
-        self.assertIn("Track and open main on localhost", frame_text(window.frames[0]))
+        self.assertIn(" Enter  Track and open main on localhost", frame_text(window.frames[0]))
+        # Enter does something else in a menu, a field or a y/N prompt, and nothing on a host without sessions.
+        _, window = self.run_menu("main @localhost", [])
+        self.assertNotIn("open main on localhost", frame_text(window.frames[1]))
+        _, window = self.run_ui([curses.KEY_DOWN] * 50 + ["\n", "\x03"])
+        self.assertNotIn("Add host", frame_text(window.frames[-1]))
+        _, window = self.run_ui(self.select("dev", ("dev-box",)) + ["\x04", "\x03"])
+        self.assertNotIn("Collapse dev-box", frame_text(window.frames[-1]))
+        _, window = self.run_ui(self.select("down", ("down",)) + ["\x03"])
+        self.assertNotIn(" Enter  ", frame_text(window.frames[-1]))
 
     def test_status_names_the_running_action(self):
         def fail(effect):
@@ -228,7 +243,7 @@ class AdderUITest(unittest.TestCase):
         _, window = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\x1b"])
         self.assertIn("Track and open", frame_text(window.frames[1]))
         self.assertIn("main@localhost", frame_text(window.frames[1]))
-        self.assertNotIn("main@localhost", frame_text(window.frames[2]))  # Menu title; the footer repeats the action
+        self.assertNotIn("main@localhost", frame_text(window.frames[2]))  # Menu title; the footer names the action
         self.perform.assert_not_called()
         result, _ = run([right_click(LIST_TOP + 1)], [curses.KEY_MOUSE, "\n"])
         self.assertTrue(result)
@@ -315,8 +330,8 @@ class AdderUITest(unittest.TestCase):
 
     def test_add_host_row_menu_opens(self):
         _, window = self.run_menu("add host", ["\x1b"])
-        self.assertIn("╭", frame_text(window.frames[1]))  # The footer says "Add host" too
-        self.assertEqual(frame_text(window.frames[1]).count("Add host"), 2)
+        self.assertIn("╭", frame_text(window.frames[1]))
+        self.assertIn("Add host", frame_text(window.frames[1]))
 
     def test_escape_does_nothing(self):
         result, _ = self.run_ui(["\x1b", "\x03"])
