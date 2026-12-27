@@ -553,6 +553,21 @@ class OperationsTest(unittest.TestCase):
         reset.assert_called_once_with(active)
         kill.assert_not_called()
 
+    def test_remove_host_can_be_retried_after_untracking_fails(self):
+        remote = Target("ssh", "work", "dev")
+        config.add_host("dev")
+        config.save_sessions([self.work, remote])
+        with patch.object(cockpit, "current_target", side_effect=subprocess.CalledProcessError(1, "tmux")), \
+             self.assertRaises(SystemExit):
+            operations.remove_host("dev")
+        self.assertEqual(config.load_hosts(), ["dev"])
+
+        with patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"):
+            operations.remove_host("dev")
+        self.assertEqual(config.load_hosts(), [])
+        self.assertEqual(config.load_sessions(), [self.work])
+
     def test_remove_probe_failure_keeps_tracking_and_operation_state(self):
         state = config.load_operations()
         with patch.object(cockpit, "current_target", side_effect=OSError("probe failed")), \
