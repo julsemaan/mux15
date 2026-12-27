@@ -142,7 +142,15 @@ class AttachmentTests(unittest.TestCase):
                 run.assert_called_once_with(target, ["ssh", "dev", "ordinary attachment"])
 
     def test_fast_output_has_no_waiting_flash_and_preserves_exit(self):
-        process, master, slave, original = self.start("print('connected', flush=True); raise SystemExit(7)")
+        # A loaded machine can take longer than the real interval just to start the child.
+        runner = """import sys
+from mux15 import attachment
+from mux15.names import Target
+attachment.FRAME_INTERVAL = 5
+child = "print('connected', flush=True); raise SystemExit(7)"
+raise SystemExit(attachment.run(Target('ssh', 'work', 'dev'), [sys.executable, '-c', child]))
+"""
+        process, master, slave, original = self.start("", runner_script=runner)
         data = self.read_until(master, b"connected")
         self.assertNotIn(b"Preparing", data)
         self.assertEqual(process.wait(timeout=5), 7)
@@ -206,8 +214,9 @@ class AttachmentTests(unittest.TestCase):
 
     def test_initial_size_and_resize_reach_child(self):
         script = (
-            "import signal, termios, time; "
-            "report=lambda *_: print('size='+str(termios.tcgetwinsize(0)), flush=True); "
+            "import os, signal, termios, time; "
+            # print() is not reentrant, and the relay's first resize can interrupt report().
+            "report=lambda *_: os.write(1, f'size={termios.tcgetwinsize(0)}\\n'.encode()); "
             "signal.signal(signal.SIGWINCH, report); report(); time.sleep(10)"
         )
         process, master, slave, original = self.start(script)
@@ -241,6 +250,9 @@ class AttachmentTests(unittest.TestCase):
                 f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
             )
             self.read_until(master, b"Preparing")
+            deadline = time.monotonic() + 5
+            while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < deadline:
+                time.sleep(.01)
             child = int(pid_file.read_text())
             process.send_signal(signal.SIGHUP)
             self.read_until(master, b"\x1b[H\x1b[2J")

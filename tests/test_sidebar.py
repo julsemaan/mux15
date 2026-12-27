@@ -8055,7 +8055,7 @@ class SidebarDrawTest(OperationTestCase):
             patch("mux15.sidebar._init_colors"),
             patch("mux15.config.load_sessions", return_value=[first, second]),
             patch("mux15.sidebar._draw", side_effect=draw_spy),
-            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
+            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_, **__: release.wait(2)),
         ):
             run(screen)
 
@@ -8092,7 +8092,7 @@ class SidebarDrawTest(OperationTestCase):
             patch("mux15.sidebar._init_colors"),
             patch("mux15.config.load_sessions", return_value=[target]),
             patch("mux15.sidebar._draw", side_effect=draw_spy),
-            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_: release.wait(0.2)),
+            patch("mux15.sidebar.cockpit.switch", side_effect=lambda *_, **__: release.wait(2)),
         ):
             run(screen)
 
