@@ -252,7 +252,7 @@ class Popup:
         elif key in ("\n", "\r", curses.KEY_ENTER):
             if menu.selected is not None:
                 self._run_menu_item(menu.selected)
-        elif key in ("\x1b", 27, "q"):
+        elif key in ("\x1b", 27):
             self.close_menu()
         elif key == curses.KEY_MOUSE:
             event = read_mouse()
@@ -276,6 +276,9 @@ class Popup:
                 if item.key is not None and name == item.key:
                     self._run_menu_item(index)
                     break
+            else:
+                if key == "q":  # Item keys win; q is a valid sidebar key
+                    self.close_menu()
 
     def _run_menu_item(self, index: int) -> None:
         action = self.menu.items[index].action

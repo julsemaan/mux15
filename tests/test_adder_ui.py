@@ -50,9 +50,9 @@ class AdderUITest(unittest.TestCase):
         index = [row.key for row in adder.rows].index(key)
         return list(query) + [curses.KEY_UP] * len(adder.rows) + [curses.KEY_DOWN] * index
 
-    def run_ui(self, keys, size=(20, 80)):
+    def run_ui(self, keys, size=(20, 80), bindings=config.DEFAULT_SIDEBAR_KEYBINDINGS):
         window = FakeWindow(list(keys) + [-1] * 1000, size)
-        return adder_ui.run(window, self.workspace), window
+        return adder_ui.run(window, self.workspace, keys=bindings), window
 
     def test_render_shows_tree_reasons_tracked_and_hints(self):
         result, window = self.run_ui(["\x03"])
@@ -285,14 +285,14 @@ class AdderUITest(unittest.TestCase):
         run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
         self.remove_host.assert_called_once_with("down")
 
-    def run_menu(self, row_label, keys, mouse=()):
+    def run_menu(self, row_label, keys, mouse=(), **kwargs):
         """Right-click the row labelled row_label, then send keys; wait for any effect before Ctrl-C."""
         rows = Adder(self.workspace).rows
         y = LIST_TOP + [row.label for row in rows].index(row_label)
         events = iter([(0, 0, y, 0, curses.BUTTON3_PRESSED), *mouse])
         settle = lambda: (time.sleep(0.2), -1)[1]  # noqa: E731
         with patch.object(curses, "getmouse", side_effect=lambda: next(events)):
-            return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"])
+            return self.run_ui([curses.KEY_MOUSE] + keys + [settle, -1, "\x03"], **kwargs)
 
     def test_session_menu_matches_sidebar_and_kills_with_its_key(self):
         _, window = self.run_menu("deploy @dev-box", ["x"])
@@ -306,6 +306,14 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_menu("main @localhost", ["\x1b"])
         self.assertNotIn("Rename", frame_text(window.frames[1]))
         self.assertIn("Kill", frame_text(window.frames[1]))
+
+    def test_q_closes_the_menu_unless_an_item_uses_it(self):
+        _, window = self.run_menu("deploy @dev-box", ["q"])
+        self.assertIn("(x)", frame_text(window.frames[1]))
+        self.assertNotIn("(x)", frame_text(window.frames[2]))
+        self.assertEqual(self.effects, [])
+        self.run_menu("deploy @dev-box", ["q"], bindings={**config.DEFAULT_SIDEBAR_KEYBINDINGS, "kill": "q"})
+        self.assertEqual([effect.kind for effect in self.effects], ["kill"])
 
     def test_menu_rename_edits_name_and_rejects_conflicts(self):
         rename = [curses.KEY_DOWN, "\n"]  # Second item; the field starts with the current name.
