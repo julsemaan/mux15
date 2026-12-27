@@ -153,7 +153,7 @@ class HostLink:
 
     def _command(self) -> tuple[str, ...]:
         if self.host is None:
-            return sys.executable, '-m', 'mux15', 'link'
+            return sys.executable, '-P', '-m', 'mux15', 'link'
         from . import sessions
         return sessions.ssh_command('-T', '-o', 'BatchMode=yes', self.host,
                                     'exec ' + sessions.remote_mux15_command('link'))
@@ -178,6 +178,7 @@ class HostLink:
                 return
             while line := process.stdout.readline(LIMIT + 1):
                 self._receive(line)
+                self._closed.wait(.001)  # A host that floods frames must not starve the UI thread.
         finally:
             process.terminate()
             with self._lock:

@@ -24,6 +24,7 @@ FORWARDED = frozenset({
     "track", "untrack", "move", "kill-agent", "host",
 })
 ID_RE = re.compile(r"[a-f0-9]{32}")
+_FILE_RE = re.compile(ID_RE.pattern + r"\.(json|claimed|result|tmp)")
 CLAIM_SECONDS = 5
 TOTAL_SECONDS = 60
 POLL_SECONDS = 0.05
@@ -85,8 +86,6 @@ def submit(server: str, argv: list[str]) -> int:
 
 def _claim(path: Path, server: str) -> dict | None:
     """Take a request addressed to server. Only one cockpit wins the rename."""
-    if not ID_RE.fullmatch(path.stem):
-        return None
     with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > _MAX_REQUEST:
@@ -107,6 +106,9 @@ def requests_feed(server: str) -> link.Poll:
             return
         now = time.time()
         for path in paths:
+            # A sandbox can point this directory at another one. Never touch files that aren't ours.
+            if not _FILE_RE.fullmatch(path.name):
+                continue
             unclaimed = path.suffix == ".json"
             try:
                 # A killed requester cannot withdraw its request. Never run one it would have given up on.

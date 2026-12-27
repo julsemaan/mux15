@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -496,38 +497,48 @@ class RequestServer:
         turn = threading.Lock()
         slots = threading.BoundedSemaphore(self.MAX_PENDING)
 
-        def handle(event: object) -> None:
+        def handle(key: str, argv: list[str] | None) -> None:
             try:
                 with turn:
-                    self._handle(link, event)
+                    self._handle(link, key, argv)
             finally:
                 slots.release()
 
         def receive(event: object) -> None:
+            # Parse before queueing, so waiting requests hold a short argv and not a whole frame.
+            request = self._parse(event, link.host)
+            if request is None:
+                return
             # Never block the link's reader: it also delivers the replies that commands wait for.
             if slots.acquire(blocking=False):
-                threading.Thread(target=handle, args=(event,), name="mux15-agent-request", daemon=True).start()
+                threading.Thread(target=handle, args=request, name="mux15-agent-request", daemon=True).start()
             else:
                 diagnostics.log("agent_request_dropped", host=link.host)
 
         link.watch("requests", receive, server=config.current_server())
 
-    def _handle(self, link: HostLink, event: object) -> None:
+    @staticmethod
+    def _parse(event: object, host: str | None) -> tuple[str, list[str] | None] | None:
+        """The request's ID and its command, which is None when the cockpit does not accept it."""
         key = event.get("id") if isinstance(event, dict) else None
         if not isinstance(key, str) or not agent_requests.ID_RE.fullmatch(key):
-            diagnostics.log("agent_request_rejected", host=link.host, reason="invalid_id")
-            return
+            diagnostics.log("agent_request_rejected", host=host, reason="invalid_id")
+            return None
         argv = event.get("argv")
-        if (isinstance(argv, list) and 1 <= len(argv) <= 16
-                and all(isinstance(arg, str) and len(arg) <= 256 and "\0" not in arg for arg in argv)
+        if not (isinstance(argv, list) and 1 <= len(argv) <= 16
+                and all(isinstance(arg, str) and len(arg) <= 256 and arg.isascii() and arg.isprintable() for arg in argv)
                 and argv[0] in agent_requests.FORWARDED):
-            here = f"ssh:{link.host}:" if link.host else "local:"
-            argv = [here + arg.removeprefix("here:") if arg.startswith("here:") else arg for arg in argv]
+            diagnostics.log("agent_request_rejected", host=host, reason="invalid_command")
+            return key, None
+        here = f"ssh:{host}:" if host else "local:"
+        return key, [here + arg.removeprefix("here:") if arg.startswith("here:") else arg for arg in argv]
+
+    def _handle(self, link: HostLink, key: str, argv: list[str] | None) -> None:
+        if argv is None:
+            result = {"code": 2, "stdout": "", "stderr": "mux15: the cockpit does not accept this command\n"}
+        else:
             with diagnostics.operation("agent_request", host=link.host, command=argv[0]):
                 result = self._execute(argv)
-        else:
-            diagnostics.log("agent_request_rejected", host=link.host, reason="invalid_command")
-            result = {"code": 2, "stdout": "", "stderr": "mux15: the cockpit does not accept this command\n"}
         try:
             link.call("respond", 10, request=key, result=result)
         except (OSError, ValueError) as error:
@@ -538,9 +549,12 @@ class RequestServer:
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             note = ""
             try:
+                # -P keeps the cockpit's working directory off sys.path, since a sandbox may write there.
+                # The new session and SSH_ASKPASS_REQUIRE stop ssh from prompting over the sidebar.
                 code = subprocess.run(
-                    [sys.executable, "-m", "mux15", "-L", config.current_server(), *argv],
+                    [sys.executable, "-P", "-m", "mux15", "-L", config.current_server(), *argv],
                     stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=self.COMMAND_TIMEOUT,
+                    start_new_session=True, env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
                 ).returncode
             except subprocess.TimeoutExpired:
                 code, note = 1, f"mux15: {argv[0]} timed out after {self.COMMAND_TIMEOUT} seconds\n"

@@ -97,6 +97,16 @@ class AgentRequestsTest(unittest.TestCase):
         with patch.object(agent_requests.os, "getuid", return_value=os.getuid() + 1):
             self.assertEqual(list(self.poll()), [])
 
+    def test_feed_leaves_other_files_alone_when_the_directory_is_swapped(self):
+        victim = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        names = ["id_ed25519", "notes.json", "b" * 32, "b" * 32 + ".json.bak", "b" * 32 + ".json\n"]
+        for name in names:
+            (victim / name).write_text("keep")
+            os.utime(victim / name, (0, 0))
+        self.directory.symlink_to(victim)
+        self.assertEqual(list(self.poll()), [])
+        self.assertEqual(self.files(), sorted(names))
+
     def test_feed_removes_stale_files_without_running_them(self):
         self.write(age=11)  # Its requester gave up after 5 seconds.
         self.write(f"{ID}.claimed", age=61)

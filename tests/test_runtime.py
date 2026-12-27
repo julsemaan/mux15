@@ -303,8 +303,10 @@ class RequestServerTests(unittest.TestCase):
         """Run one event through a server and return the command it ran and its response."""
         link = Mock(host=host)
         result = run or {"return_value": Mock(returncode=0)}
+        server = runtime.RequestServer("all")
         with patch.object(runtime.subprocess, "run", **result) as command:
-            runtime.RequestServer("all")._handle(link, event)
+            if request := server._parse(event, host):
+                server._handle(link, *request)
         return command, link.call.call_args and link.call.call_args.kwargs["result"]
 
     def test_mode_selects_which_links_are_watched(self):
@@ -323,13 +325,16 @@ class RequestServerTests(unittest.TestCase):
             with self.subTest(host=host):
                 command, _ = self.receive({"id": self.ID, "argv": ["track", "here:work"]}, host)
                 self.assertEqual(command.call_args.args[0], [
-                    sys.executable, "-m", "mux15", "-L", config.current_server(), "track", expected])
+                    sys.executable, "-P", "-m", "mux15", "-L", config.current_server(), "track", expected])
                 self.assertFalse(command.call_args.kwargs.get("shell"))
+                # SSH must not be able to prompt in the sidebar's terminal.
                 self.assertEqual(command.call_args.kwargs["stdin"], subprocess.DEVNULL)
+                self.assertTrue(command.call_args.kwargs["start_new_session"])
+                self.assertEqual(command.call_args.kwargs["env"]["SSH_ASKPASS_REQUIRE"], "never")
 
     def test_rejected_commands_never_run_and_get_an_answer(self):
         for argv in (None, [], "list", ["tmux", "kill-server"], ["init"], ["-L", "work", "list"], [["list"]],
-                     ["list"] * 17, ["track", "x" * 257], ["track", "here:a\0b"], ["track", 1]):
+                     ["list"] * 17, ["track", "x" * 257], ["track", "here:a\0b"], ["list", "\ud800"], ["track", 1]):
             with self.subTest(argv=argv):
                 command, result = self.receive({"id": self.ID, "argv": argv})
                 command.assert_not_called()
@@ -359,18 +364,19 @@ class RequestServerTests(unittest.TestCase):
     def test_requests_from_one_link_run_one_at_a_time_off_the_reader(self):
         link, running, order, release = Mock(host=None), [], [], threading.Event()
 
-        def handle(self_, link_, event):
-            running.append(event)
+        def handle(self_, link_, key, argv):
+            self.assertEqual(argv, ["list"])
+            running.append(key)
             order.append(len(running))
             release.wait(2)
-            running.remove(event)
+            running.remove(key)
 
         with patch.object(runtime.RequestServer, "_handle", handle), \
              patch.object(runtime.RequestServer, "MAX_PENDING", 2):
             runtime.RequestServer("local").attach(link)
             receive = link.watch.call_args.args[1]
-            for event in ("a", "b", "dropped"):
-                receive(event)
+            for key in ("a", "b", "c"):  # The third is over the limit.
+                receive({"id": key * 32, "argv": ["list"], "junk": "x"})
             wait_for(lambda: order)
             release.set()
             wait_for(lambda: len(order) == 2 and not running)
@@ -379,7 +385,8 @@ class RequestServerTests(unittest.TestCase):
     def test_submitted_command_runs_through_a_real_link(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             # The sidebar's own $TMUX names the outer server, so the child must not forward again.
-            os.environ, MUX15_AGENTS_DIR=directory, MUX15_CONFIG_DIR=directory, TMUX="/tmp/none/mux15@v1,1,0",
+            os.environ, PYTHONPATH=str(Path(runtime.__file__).parents[1]),
+            MUX15_AGENTS_DIR=directory, MUX15_CONFIG_DIR=directory, TMUX="/tmp/none/mux15@v1,1,0",
         ):
             link = runtime.HostLink()
             try:

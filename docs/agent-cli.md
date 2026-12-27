@@ -91,6 +91,7 @@ Inside a mux15 session, the commands above are handed to the cockpit's sidebar. 
 - Commands run one at a time per machine, and each has 45 seconds to finish.
 - By default, only sessions on the cockpit's machine can do this. That includes a sandbox that mounts mux15's agents directory. To allow your SSH hosts too, set [`agent_commands = "all"`](configuration.md#options) and rerun `mux15`.
 - Both ends need a mux15 version with this feature, so rebuild your sandbox image and update remote hosts.
+- If a remote host also runs its own cockpit with the same name, either cockpit may answer. Use `here:` targets there, or name one cockpit with `-L`.
 
 `mux15 tmux` commands never go through the cockpit.
 

@@ -118,6 +118,15 @@ class HostLinkTests(unittest.TestCase):
             opened.close()
             opened._thread.join(5)
 
+    def test_flooding_host_does_not_starve_other_threads(self):
+        opened = self.ready(self.open('import sys\nwhile True: sys.stdout.write(\'{"v":1,"feed":"zzz"}\\n\' * 100)'))
+        started = time.monotonic()
+        for _ in range(20):
+            time.sleep(.01)
+        elapsed = time.monotonic() - started
+        opened.close()
+        self.assertLess(elapsed, 2)
+
     def test_exit_waits_a_minute_before_retrying_and_close_interrupts_the_wait(self):
         self.assertEqual(link.RETRY_DELAY, 60)
         with patch.object(link.subprocess, 'Popen', side_effect=OSError('no ssh')) as popen:
