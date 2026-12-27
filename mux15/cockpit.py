@@ -666,6 +666,11 @@ def _configure_cockpit(left: str, right: str, prefix: str, sidebar_width: int) -
     _install_bindings(prefix, left, right)
 
 
+def _terminal_size_args() -> tuple[str, ...]:
+    size = shutil.get_terminal_size()
+    return "-x", str(size.columns), "-y", str(size.lines)
+
+
 @diagnostics.operation("cockpit.build")
 def _build(prefix: str, sidebar_width: int) -> None:
     _, wrapper = ensure_config()
@@ -675,8 +680,8 @@ def _build(prefix: str, sidebar_width: int) -> None:
         parking.invalidate()
         tmux.tmux("kill-window", "-t", TARGET, check=False)
     if tmux.tmux("has-session", "-t", tmux.SESSION, check=False).returncode != 0:
-        tmux.tmux("new-session", "-d", "-s", tmux.SESSION, "-n", tmux.WINDOW, help_cmd, config=wrapper,
-                  env=sessions.bundle_env())
+        tmux.tmux("new-session", "-d", "-s", tmux.SESSION, "-n", tmux.WINDOW, *_terminal_size_args(), help_cmd,
+                  config=wrapper, env=sessions.bundle_env())
     else:
         if not exists:
             parking.invalidate()
@@ -728,6 +733,8 @@ def _attach() -> int:
         print(f"Cockpit ready. Current fd is /dev/tty; tmux refuses it. Run: {attach_cmd}")
         return 0
     cmd = [executable, "-L", tmux.SOCKET, "attach-session", "-d", "-t", TARGET]
+    # Layout repair pins the window to a manual size, so attaching alone does not resize it.
+    tmux.tmux("resize-window", "-t", TARGET, *_terminal_size_args(), check=False)
     diagnostics.log("cockpit_attach", outcome="exec", right_pane=TARGET)
     diagnostics.flush()
     os.execvp(executable, cmd)

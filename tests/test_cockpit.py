@@ -504,6 +504,7 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
             patch.object(cockpit.sys.stdout, "isatty", return_value=True),
             patch.object(cockpit.os, "ttyname", return_value="/dev/pts/2"),
+            patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit.os, "execvp", side_effect=RuntimeError) as execvp,
             self.assertRaises(RuntimeError),
         ):
@@ -521,6 +522,7 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
             patch.object(cockpit.sys.stdout, "isatty", return_value=True),
             patch.object(cockpit.os, "ttyname", return_value="/dev/pts/2"),
+            patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit.os, "execvp", side_effect=RuntimeError) as execvp,
             self.assertRaises(RuntimeError),
         ):
@@ -1051,12 +1053,27 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
             patch.object(cockpit.sys.stdout, "isatty", return_value=True),
             patch.object(cockpit.os, "ttyname", return_value="/dev/pts/1"),
+            patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit.tmux, "tmux_executable", return_value="tmux"),
             patch.object(cockpit.diagnostics, "flush", side_effect=lambda: events.append("flush")),
             patch.object(cockpit.os, "execvp", side_effect=lambda *args: events.append("exec")),
         ):
             cockpit._attach()
         self.assertEqual(events, ["flush", "exec"])
+
+    def test_attach_sizes_window_to_terminal_before_exec(self):
+        events = []
+        with (
+            patch.object(cockpit.sys.stdin, "isatty", return_value=True),
+            patch.object(cockpit.sys.stdout, "isatty", return_value=True),
+            patch.object(cockpit.os, "ttyname", return_value="/dev/pts/1"),
+            patch.object(cockpit.shutil, "get_terminal_size", return_value=os.terminal_size((200, 50))),
+            patch.object(cockpit.tmux, "tmux", side_effect=lambda *args, **kwargs: events.append((args, kwargs))),
+            patch.object(cockpit.os, "execvp", side_effect=lambda *args: events.append("exec")),
+        ):
+            cockpit._attach()
+        resize = ("resize-window", "-t", cockpit.TARGET, "-x", "200", "-y", "50")
+        self.assertEqual(events, [(resize, {"check": False}), "exec"])
 
     def test_right_pane_reset_uses_expected_death_marker(self):
         calls = []
@@ -1431,6 +1448,7 @@ class CockpitLayoutTest(unittest.TestCase):
             patch.object(cockpit, "_enable_clipboard") as enable_clipboard,
             patch.object(cockpit, "_enable_truecolor"),
             patch.object(cockpit.sessions, "bundle_env", return_value={"PATH": "/bundle:/usr/bin"}),
+            patch.object(cockpit.shutil, "get_terminal_size", return_value=os.terminal_size((200, 50))),
         ):
             cockpit._build("C-x", 52)
 
@@ -1440,6 +1458,7 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertIn((("set-option", "-s", "escape-time", "0"), {}), calls)
         new_session, new_session_kwargs = next(call for call in calls if call[0][0] == "new-session")
         self.assertIn("C-x s  focus/open Sessions", new_session[-1])
+        self.assertEqual(new_session[-5:-1], ("-x", "200", "-y", "50"))
         self.assertEqual(new_session_kwargs["env"], {"PATH": "/bundle:/usr/bin"})
         split = tmux_out.call_args_list[1].args
         self.assertEqual(split[split.index("-l") + 1], "52")
@@ -2311,6 +2330,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
             patch.object(cockpit.sys.stdout, "isatty", return_value=True),
             patch.object(cockpit.os, "ttyname", side_effect=OSError("PRIVATE_FAILURE")),
+            patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit.os, "execvp") as execute,
         ):
             self.assertEqual(cockpit._attach(), 0)
@@ -3038,6 +3058,7 @@ class CockpitSIGWINCHTest(unittest.TestCase):
             patch.object(cockpit.sys.stdin, "isatty", return_value=True),
             patch.object(cockpit.sys.stdout, "isatty", return_value=True),
             patch.object(cockpit.os, "ttyname", return_value="/dev/pts/2"),
+            patch.object(cockpit.tmux, "tmux"),
             patch.object(cockpit.shutil, "which", return_value="/usr/bin/script") as which,
             patch.object(cockpit.os, "execvp", side_effect=RuntimeError) as execvp,
             self.assertRaises(RuntimeError),
