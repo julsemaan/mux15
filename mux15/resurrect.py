@@ -250,7 +250,7 @@ class SessionSaver:
         with diagnostics.operation("resurrect.remote_save", host=host) as span:
             try:
                 result = subprocess.run(
-                    sessions.ssh_command("-n", "-o", "BatchMode=yes", host, remote_command("save")),
+                    sessions.ssh_command("-n", host, remote_command("save"), batch=True),
                     check=False, capture_output=True, text=True,
                     timeout=load_timing().session_restore_timeout,
                 )

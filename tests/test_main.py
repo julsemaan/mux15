@@ -122,7 +122,7 @@ class MainTest(unittest.TestCase):
         audit.assert_not_called()
 
     def test_cli_audits_propagated_errors_without_replacing_them(self):
-        for error in (SystemExit(2), RuntimeError("private detail"), KeyboardInterrupt()):
+        for error in (SystemExit(2), RuntimeError("private detail")):
             with (
                 self.subTest(error=type(error).__name__),
                 patch.object(MAIN_MODULE, "main", side_effect=error),
@@ -131,7 +131,7 @@ class MainTest(unittest.TestCase):
             ):
                 MAIN_MODULE.run_cli([])
             self.assertIs(raised.exception, error)
-            audit.assert_called_once_with(error, handling="cancel" if isinstance(error, KeyboardInterrupt) else "propagate", operation="cli")
+            audit.assert_called_once_with(error, handling="propagate", operation="cli")
 
     def test_nonzero_server_probes_are_audited_without_output(self):
         failure = subprocess.CompletedProcess([], 7, "private stdout", "private stderr")
@@ -157,8 +157,8 @@ class MainTest(unittest.TestCase):
         )
 
     def test_tmux_passthrough_runs_on_the_target_host(self):
-        remote = sessions.ssh_command("-o", "BatchMode=yes", "dev", sessions.shell_join(
-            ("/opt/mux15/tmux", "-L", "mux15.inner", "send-keys", "-t", "%12", "make test", "Enter")))
+        remote = sessions.ssh_command("dev", sessions.shell_join(
+            ("/opt/mux15/tmux", "-L", "mux15.inner", "send-keys", "-t", "%12", "make test", "Enter")), batch=True)
         self.assertIn("'make test'", remote[-1])
         cases = (
             (["--target", "ssh:dev:work", "send-keys", "-t", "%12", "make test", "Enter"], remote),
@@ -670,7 +670,11 @@ class MainTest(unittest.TestCase):
     def test_host_commands_edit_and_list_configured_hosts(self):
         main(["host", "add", "dev"])
         main(["host", "add", "me@prod"])
-        main(["host", "remove", "dev"])
+        kept = Target("ssh", "work", "me@prod")
+        MAIN_MODULE.config.save_sessions([Target("ssh", "work", "dev"), kept])
+        with patch.object(MAIN_MODULE.cockpit, "current_target", return_value=None):
+            main(["host", "remove", "dev"])
+        self.assertEqual(MAIN_MODULE.config.load_sessions(), [kept])
         output = StringIO()
         with redirect_stdout(output):
             main(["host", "list"])
@@ -877,6 +881,7 @@ class MainDiagnosticsTest(unittest.TestCase):
             OSError(5, "PRIVATE_FAILURE", "/PRIVATE_FAILURE"),
             UnicodeDecodeError("utf-8", b"PRIVATE_FAILURE\xff", 15, 16, "PRIVATE_FAILURE"),
             subprocess.TimeoutExpired(["PRIVATE_FAILURE"], 1, output="PRIVATE_FAILURE", stderr="PRIVATE_FAILURE"),
+            SystemExit("PRIVATE_FAILURE"),
         )
         for error in errors:
             output = StringIO()
@@ -892,7 +897,7 @@ class MainDiagnosticsTest(unittest.TestCase):
             self.assert_handled("cli", type(error).__name__, "reported")
 
     def test_cli_propagation_flushes_and_retains_original_exception_privately(self):
-        for error in (SystemExit("PRIVATE_FAILURE"), KeyboardInterrupt("PRIVATE_FAILURE"), RuntimeError("PRIVATE_FAILURE")):
+        for error in (SystemExit(2), RuntimeError("PRIVATE_FAILURE")):
             with (
                 self.subTest(error=type(error).__name__),
                 patch.object(MAIN_MODULE, "main", side_effect=error),
@@ -902,7 +907,7 @@ class MainDiagnosticsTest(unittest.TestCase):
                 MAIN_MODULE.run_cli([])
             self.assertIs(raised.exception, error)
             flush.assert_called_once_with()
-            self.assert_handled("cli", type(error).__name__, "cancel" if isinstance(error, KeyboardInterrupt) else "propagate")
+            self.assert_handled("cli", type(error).__name__, "propagate")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,7 @@ from .config import (
     load_sidebar_width,
     load_timing,
     load_tmux_config_overlay,
+    validate as validate_config,
 )
 from .names import INNER_SERVER_SOCKET, DEFAULT_SERVER, PaneTarget, Target, WindowTarget, parse_target
 from . import attachment, diagnostics, parking, sessions, tmux, tui
@@ -55,6 +56,17 @@ def _bind_key(key_value: str, *command: str) -> None:
         tmux.tmux("bind-key", eff, *command)
     else:
         tmux.tmux("bind-key", "-n", eff, *command)
+
+
+def _bind_mux15(key_value: str, *args: str, background: bool = False) -> None:
+    _bind_key(key_value, "run-shell", *(("-b",) if background else ()), f"{KEY_BOUND_ENV}=1 {_mux15_command(*args)}")
+
+
+def show_message(message: str, seconds: int, **tmux_options) -> None:
+    """Show text on the cockpit's status line."""
+    text = " ".join(message.split()).replace("#", "##").replace("%", "%%")  # tmux expands formats and strftime
+    tmux.tmux("display-message", "-d", str(seconds * 1000), "-t", TARGET, text, check=False, **tmux_options)
+
 
 def help_command(prefix: str, keybindings: dict[str, str] | None = None, sidebar_keybindings: dict[str, str] | None = None) -> str:
     ascii_mode = os.environ.get("MUX15_ASCII") == "1" or "utf" not in locale.getpreferredencoding(False).lower()
@@ -124,7 +136,7 @@ Recovery
 
 
 SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 sidebar"
-FOCUS_SIDEBAR = f"{shlex.quote(sys.executable)} -m mux15 focus-sidebar"
+KEY_BOUND_ENV = "MUX15_KEY_BOUND"  # set on commands run by a key, which have no terminal for errors
 SIDEBAR_ACTION_KEYS = {"remove": "F8", "kill": "F9", "alert": "F10", "previous_agent": "F12", "next_agent": "F5", "previous_session": "F3", "next_session": "F4"}
 TARGET = f"{tmux.SESSION}:{tmux.WINDOW}"
 COCKPIT_OPTION = "@mux15_cockpit"
@@ -184,10 +196,6 @@ def _mux15_command(*args: str) -> str:
 
 def _sidebar_command() -> str:
     return _mux15_command("sidebar")
-
-
-def _focus_sidebar_command(region: str) -> str:
-    return _mux15_command("focus-sidebar", region)
 
 
 def _option(name: str) -> str:
@@ -398,24 +406,24 @@ def _install_bindings(
     )
     tmux.tmux("bind-key", prefix, "send-prefix")
     _bind_key(keybindings["detach"], "detach-client")
-    _bind_key(keybindings["toggle_sidebar"], "run-shell", _mux15_command("toggle-sidebar"))
-    _bind_key(keybindings["find_work"], "run-shell", "-b", _mux15_command("find-work"))
+    _bind_mux15(keybindings["toggle_sidebar"], "toggle-sidebar")
+    _bind_mux15(keybindings["find_work"], "find-work", background=True)
     _bind_key(keybindings["quit"], "kill-session", "-t", tmux.SESSION)
-    _bind_key(keybindings["focus_agents"], "run-shell", _focus_sidebar_command("agents"))
-    _bind_key(keybindings["focus_sessions"], "run-shell", _focus_sidebar_command("sessions"))
-    _bind_key(keybindings["add_session"], "run-shell", "-b", _mux15_command("add-session"))
-    _bind_key(keybindings["remove_active"], "run-shell", _focus_sidebar_command("remove"))
-    _bind_key(keybindings["kill_active"], "run-shell", _focus_sidebar_command("kill"))
-    _bind_key(keybindings["jump_alert"], "run-shell", _focus_sidebar_command("alert"))
-    _bind_key(keybindings["previous_agent"], "run-shell", _focus_sidebar_command("previous_agent"))
-    _bind_key(keybindings["next_agent"], "run-shell", _focus_sidebar_command("next_agent"))
-    _bind_key(keybindings["previous_session"], "run-shell", _focus_sidebar_command("previous_session"))
-    _bind_key(keybindings["next_session"], "run-shell", _focus_sidebar_command("next_session"))
+    _bind_mux15(keybindings["focus_agents"], "focus-sidebar", "agents")
+    _bind_mux15(keybindings["focus_sessions"], "focus-sidebar", "sessions")
+    _bind_mux15(keybindings["add_session"], "add-session", background=True)
+    _bind_mux15(keybindings["remove_active"], "focus-sidebar", "remove")
+    _bind_mux15(keybindings["kill_active"], "focus-sidebar", "kill")
+    _bind_mux15(keybindings["jump_alert"], "focus-sidebar", "alert")
+    _bind_mux15(keybindings["previous_agent"], "focus-sidebar", "previous_agent")
+    _bind_mux15(keybindings["next_agent"], "focus-sidebar", "next_agent")
+    _bind_mux15(keybindings["previous_session"], "focus-sidebar", "previous_session")
+    _bind_mux15(keybindings["next_session"], "focus-sidebar", "next_session")
     right_pane = TARGET + ".{right}"
     _bind_key(keybindings["focus_right"], "select-pane", "-t", right_pane)
     _bind_key(keybindings["help"], "respawn-pane", "-k", "-t", right_pane, help_cmd)
     for slot in range(1, 10):
-        tmux.tmux("bind-key", str(slot), "run-shell", _mux15_command("switch-session", str(slot)))
+        _bind_mux15(f"prefix+{slot}", "switch-session", str(slot))
     new_root_keys = [_split_prefix_value(v)[1] for v in keybindings.values() if not _split_prefix_value(v)[0]]
     if new_root_keys:
         tmux.tmux("set-option", "-t", tmux.SESSION, ROOT_KEYS_OPTION, shlex.join(new_root_keys))
@@ -450,9 +458,10 @@ def _install_bell_hook() -> None:
               f"{{ set-option -aF -t mux15 @mux15_park_bells ':{source}:' }} }}")
 
 
-def _unavailable_command(target: Target | None = None) -> str:
+def _unavailable_command(target: Target | None = None, reason: str = "") -> str:
     name = f"Session {target.format()}" if target else "Active session"
-    text = f"{name} is unavailable.\n\nSelect another session from the sidebar.\n"
+    reason = tui.printable(reason)
+    text = f"{name} is unavailable.\n" + (f"{reason}\n" if reason else "") + "\nSelect another session from the sidebar.\n"
     return f"printf %s {shlex.quote(text)}; exec sh"
 
 
@@ -523,12 +532,8 @@ def _right_pane_death_action(
     )
 
 
-def _missing_command(target: Target) -> str:
-    return _animated_command(target, "Session missing", "Waiting for session")
-
-
 def _reconnecting_command(target: Target, status: str = "") -> str:
-    if status == "restoring…":
+    if status == sessions.RESTORING:
         command = _animated_command(
             target, f"Restoring sessions on {target.host}…", "Recovering saved windows and panes · ",
             "You can switch to another session while this finishes.")
@@ -536,6 +541,9 @@ def _reconnecting_command(target: Target, status: str = "") -> str:
             '"$dots"; sleep', '"$dots $(($(date +%s)-started))s"; sleep')
     if status == sessions.MUX15_MISSING:
         return _mux15_command("install-remote", "--", target.host, target.session)
+    if status in sessions.AUTH_STATUSES:
+        return _animated_command(target, f"{target.host}: {status}", "Waiting for authentication",
+                                 "Press Enter on the session in the sidebar to authenticate.")
     return _animated_command(target, "Connection interrupted", "Reconnecting")
 
 
@@ -812,7 +820,7 @@ def _prepare_remote_hosts(hosts: list[str]) -> None:
     print(f"{summary}, {len(missing)} mux15 missing." if missing else f"{summary}.", flush=True)
     for host in hosts:
         if host in missing:
-            print(f"Install mux15 on {host}: {sessions.INSTALL_COMMAND}", flush=True)
+            print(sessions.install_hint(host), flush=True)
     if failed:
         print(f"Failed hosts remain unavailable. Run `ssh {failed[0]}` to diagnose.", flush=True)
     print("Starting mux15...", flush=True)
@@ -829,6 +837,7 @@ def cockpit() -> int:
         if _valid():
             ensure_cockpit()
             return _attach()
+        validate_config()
         hosts = load_hosts()
         try:
             sessions.forget_remote_tmux()
@@ -875,7 +884,11 @@ def add_session() -> int:
     return _popup(" Sessions ", "adder")
 
 
-def _popup(title: str, command: str) -> int:
+def auth_host(host: str) -> int:
+    return _popup(" Authenticate ", "auth-host-prompt", host)
+
+
+def _popup(title: str, *command: str) -> int:
     """Preserve layout and focus on opening/cancellation; focus the terminal on selection."""
     if not _valid():
         raise SystemExit(NO_COCKPIT)
@@ -887,7 +900,7 @@ def _popup(title: str, command: str) -> int:
     ).split()
     status = tmux.tmux(
         "display-popup", "-E", "-T", title, *FIND_POPUP_STYLE, "-w", width, "-h", height, "-x", "C", "-y", "C",
-        _mux15_command(command), check=False, timeout=None,
+        _mux15_command(*command), check=False, timeout=None,
     ).returncode
     if status == 0:
         # Modal popups block pane selection; cache promotion may replace the pane.
@@ -1490,19 +1503,10 @@ def show_agent_menu(agent_name: str, pane_target: PaneTarget, x: int, y: int, si
 
 
 @diagnostics.operation("cockpit.show_unavailable")
-def show_unavailable(target: Target) -> None:
+def show_unavailable(target: Target, reason: str = "") -> None:
     pane = _require_right_pane()
     replacement = _record_attachment_replacement(pane, reason="unavailable")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target))
-    if replacement:
-        diagnostics.log("attachment_replaced", **replacement)
-
-
-@diagnostics.operation("cockpit.show_missing")
-def show_missing(target: Target) -> None:
-    pane = _require_right_pane()
-    replacement = _record_attachment_replacement(pane, reason="missing")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _missing_command(target))
+    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target, reason))
     if replacement:
         diagnostics.log("attachment_replaced", **replacement)
 

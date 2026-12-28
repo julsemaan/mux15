@@ -15,10 +15,10 @@ import time
 from . import diagnostics
 from .discovery import AgentEntry, SessionSnapshot, SourceSnapshot
 from .names import PaneTarget, Target, validate_session_name
-from .sessions import MUX15_MISSING
+from .sessions import AUTH_STATUSES, MUX15_MISSING, failure_reason
 
 # Statuses of a tracked session whose source discovery keeps retrying.
-RETRYING_STATUSES = ("connecting…", "reconnecting…", MUX15_MISSING)
+RETRYING_STATUSES = ("connecting…", "reconnecting…", MUX15_MISSING, *AUTH_STATUSES)
 
 
 Identity = tuple[str, ...]
@@ -92,20 +92,6 @@ class Workspace:
     hosts: tuple[Host, ...] = ()
 
 
-NAME_RULE = "Letters, numbers, _ -"  # names.SESSION_NAME_RE
-HOST_RULE = "SSH alias or user@host: letters, numbers, _ . - @"  # names.validate_host
-_ERROR_REASONS = (
-    ("permission denied", "auth failed"),
-    ("could not resolve", "unknown host"),
-    ("connection refused", "refused"),
-    ("no route to host", "unreachable"),
-    ("timed out", "timed out"),
-    ("host key verification failed", "host key changed"),
-    ("tmux: command not found", "tmux missing"),
-    ("tmux: not found", "tmux missing"),
-)
-
-
 def addable(source: SourceSnapshot | None) -> bool:
     # Sessions on a host without mux15 are added now and created after installing mux15.
     return source is not None and (source.available or source.status == MUX15_MISSING)
@@ -117,10 +103,12 @@ def unavailable_reason(source: SourceSnapshot | None) -> str:
         return "connecting…"
     if source.status:
         return source.status
-    error = (source.error or "").strip()
-    lowered = error.lower()
-    reason = next((short for needle, short in _ERROR_REASONS if needle in lowered), None)
-    return reason or (error.splitlines()[-1] if error else "unavailable")
+    error = source.error or ""
+    reason = failure_reason(error)
+    # Discovery sets status for ssh's own auth failures. Here "permission denied" came from tmux.
+    if reason in AUTH_STATUSES:
+        reason = error.strip().splitlines()[-1]
+    return reason or "unavailable"
 
 
 def valid_session_name(name: str) -> bool:

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from mux15 import config, pane_log
+from mux15 import config, pane_log, sessions
 from mux15.__main__ import main
 from tests import use_bare_inner_tmux
 
@@ -78,7 +78,7 @@ class MigrateLeteeTest(unittest.TestCase):
         self.assertEqual(os.readlink(self.new_saves / "last"), "save.txt")
         self.assertEqual(stat.S_IMODE(self.new_saves.stat().st_mode), 0o700)
         self.assertFalse((self.new_saves / ".lock").exists())
-        for line in ("local: sessions migrated", "dev: sessions migrated", "old: mux15 not installed",
+        for line in ("local: sessions migrated", "dev: sessions migrated", f"old: {sessions.install_hint('old')}",
                      "down: unreachable", "busy: mux15: already running"):
             self.assertIn(line + "\n", output)
         self.assertTrue(self.old_saves.exists())

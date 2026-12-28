@@ -445,6 +445,40 @@ def prepare_host(host: str) -> bool:
     return _check_host(host, batch_mode=False)
 
 
+def authenticate(host: str) -> bool:
+    """Let ssh ask for whatever host needs in this terminal, and explain a failure."""
+    print(f"Authenticating {host}...", flush=True)
+    try:
+        ensure_ssh_agent()
+        if prepare_host(host) and load_persistent_ssh():
+            return True
+        # Without persistence, a password or 2FA login leaves nothing for discovery to reuse, so check that a
+        # batch connection works. After a failure this also gets the reason, which went to the terminal.
+        try:
+            result = subprocess.run(
+                ssh_command("-n", host, "true", batch=True), check=False, capture_output=True, text=True,
+                timeout=load_timing().remote_command_timeout,
+            )
+            if result.returncode == 0:
+                return True
+            stderr = result.stderr
+        except subprocess.TimeoutExpired as error:
+            diagnostics.error(error, handling="reported", stage="authentication_reason")
+            stderr = "timed out"
+        reason = failure_reason(stderr)
+        print(f"\nCould not authenticate {host}: {reason or 'ssh failed'}")
+        if reason == HOST_KEY_CHANGED:
+            print("The host presents a different key than the one in known_hosts. ssh's warning above names the\n"
+                  "file and line of the old key. If you expected the change, verify the new fingerprint through a\n"
+                  "trusted channel, remove that entry, and try again.")
+        if reason == AUTH_FAILED and not load_persistent_ssh():
+            print("Password and 2FA logins need persistent_ssh = true so later connections can reuse this one.")
+        input("\nPress Enter to continue.")
+    except KeyboardInterrupt:
+        pass
+    return False
+
+
 def _probe_host(host: str) -> bool:
     return _check_host(host, batch_mode=True)
 
@@ -458,7 +492,11 @@ def probe_hosts(hosts: Iterable[str]) -> list[bool]:
     return results
 
 
-def ssh_command(*args: str, persistent_ssh: bool | None = None, interactive: bool = False, connect_timeout: int | None = None) -> tuple[str, ...]:
+def ssh_command(
+    *args: str, persistent_ssh: bool | None = None, interactive: bool = False, batch: bool = False,
+    connect_timeout: int | None = None,
+) -> tuple[str, ...]:
+    """Build an ssh command. batch forbids prompts, for commands that run behind mux15's own screens."""
     if persistent_ssh is None:
         persistent_ssh = load_persistent_ssh()
     if interactive:
@@ -473,7 +511,7 @@ def ssh_command(*args: str, persistent_ssh: bool | None = None, interactive: boo
     # Only fixed, non-sensitive options are inspected. Later options override defaults.
     effective = {"ControlMaster": "auto" if persistent_ssh else "config",
                  "ControlPath": "managed" if persistent_ssh else "config",
-                 "ControlPersist": "10m" if persist else "config", "BatchMode": "config"}
+                 "ControlPersist": "10m" if persist else "config", "BatchMode": "yes" if batch else "config"}
     for index, value in enumerate(args[:-1]):
         if value == "-o":
             option, _, setting = args[index + 1].partition("=")
@@ -494,7 +532,7 @@ def ssh_command(*args: str, persistent_ssh: bool | None = None, interactive: boo
         "-o", f"ConnectTimeout={connect_timeout}",
         "-o", f"ServerAliveInterval={timing.ssh_keepalive_interval}",
         "-o", f"ServerAliveCountMax={timing.ssh_keepalive_count_max}",
-        *SSH_OPTIONS, *multiplex, *persist, *args,
+        *SSH_OPTIONS, *multiplex, *persist, *(("-o", "BatchMode=yes") if batch else ()), *args,
     )
 
 
@@ -504,8 +542,43 @@ INSTALL_COMMAND = f"curl -LsSf {INSTALL_URL} | sh"
 _INSTALL_SCRIPT = f'script=$(curl -LsSf {INSTALL_URL}) && sh -c "$script"'
 INSTALL_REMOTE_COMMAND = f"sh -c {shlex.quote(_INSTALL_SCRIPT)}"
 MUX15_MISSING = "mux15 missing"
+RESTORING = "restoring…"
+AUTH_FAILED = "auth failed"
+HOST_KEY_UNKNOWN = "unknown host key"
+HOST_KEY_CHANGED = "host key changed"
+# Failures the user can resolve by answering ssh's own prompts, or by following its advice.
+AUTH_STATUSES = (AUTH_FAILED, HOST_KEY_UNKNOWN, HOST_KEY_CHANGED)
+_FAILURE_REASONS = (
+    # A changed key also ends with "Host key verification failed", so it must match first.
+    ("remote host identification has changed", HOST_KEY_CHANGED),
+    ("host key verification failed", HOST_KEY_UNKNOWN),
+    ("permission denied", AUTH_FAILED),
+    ("could not resolve", "unknown host"),
+    ("connection refused", "refused"),
+    ("no route to host", "unreachable"),
+    ("timed out", "timed out"),
+    ("tmux: command not found", "tmux missing"),
+    ("tmux: not found", "tmux missing"),
+)
 TMUX_PATH_MARKER = "MUX15_TMUX="
 WARM_MARKER = "MUX15_WARM=1"
+
+
+def failure_reason(stderr: str) -> str:
+    """A few words on why ssh or tmux failed; unrecognized errors keep their last line."""
+    lowered = stderr.lower()
+    reason = next((short for needle, short in _FAILURE_REASONS if needle in lowered), None)
+    return reason or next(iter(stderr.strip().splitlines()[-1:]), "")
+
+
+def auth_status(stderr: str) -> str | None:
+    """The reason ssh failed when authenticating interactively can help, else None."""
+    reason = failure_reason(stderr)
+    return reason if reason in AUTH_STATUSES else None
+
+
+def install_hint(host: str) -> str:
+    return f"mux15 is not installed on {host} (or not on its login PATH). Install it there with: {INSTALL_COMMAND}"
 
 
 def install_argv(host: str) -> tuple[str, ...]:
@@ -544,6 +617,10 @@ def _save_remote_tmux(cache: dict[str, str | dict[str, str]]) -> None:
 
 class RemoteMux15Missing(SystemExit):
     """mux15 is not installed on a remote host (or not on its login PATH)."""
+
+
+class RemoteUnreachable(SystemExit):
+    """ssh itself failed before reaching a remote host; the message is ssh's raw stderr."""
 
 
 def forget_remote_tmux() -> None:
@@ -601,7 +678,7 @@ def remote_tmux(
         with tempfile.TemporaryFile("w+") as stdout, tempfile.TemporaryFile("w+") as stderr:
             try:
                 process = subprocess.Popen(
-                    ssh_command("-n", "-o", "BatchMode=yes", host, _REMOTE_TMUX_PATH, connect_timeout=connect_timeout),
+                    ssh_command("-n", host, _REMOTE_TMUX_PATH, batch=True, connect_timeout=connect_timeout),
                     stdout=stdout, stderr=stderr, text=True, start_new_session=True,
                 )
             except OSError as error:
@@ -625,13 +702,12 @@ def remote_tmux(
         span.fields["returncode"] = result.returncode
         if result.returncode == 255:
             span.outcome = "unreachable"
-            raise SystemExit(result.stderr.strip() or f"{host}: ssh exited 255")
+            raise RemoteUnreachable(result.stderr.strip() or f"{host}: ssh exited 255")
         path = next((line.removeprefix(TMUX_PATH_MARKER) for line in reversed(result.stdout.splitlines())
                      if line.startswith(TMUX_PATH_MARKER)), "")
         if result.returncode != 0 or not path:
             span.outcome = "missing"
-            raise RemoteMux15Missing(f"mux15 is not installed on {host} (or not on its login PATH). "
-                                     f"Install it there with: {INSTALL_COMMAND}")
+            raise RemoteMux15Missing(install_hint(host))
         entry = {"path": path, "capability": WARM_MARKER} if WARM_MARKER in result.stdout.splitlines() else path
         with _REMOTE_TMUX_CACHE_LOCK:
             _save_remote_tmux(_load_remote_tmux() | {host: entry})
@@ -700,9 +776,9 @@ def _inner_server_env() -> dict[str, str]:
     return env
 
 
-def host_command(target: Target, argv: tuple[str, ...], *ssh_options: str) -> tuple[str, ...]:
+def host_command(target: Target, argv: tuple[str, ...]) -> tuple[str, ...]:
     """argv as run on target's host: unchanged locally, wrapped in ssh for a remote one."""
-    return argv if target.kind == "local" else ssh_command(*ssh_options, target.host or "", shell_join(argv))
+    return argv if target.kind == "local" else ssh_command(target.host or "", shell_join(argv), batch=True)
 
 
 def _run_inner(operation: str, target: Target, argv: tuple[str, ...], **kwargs: object) -> str:
@@ -719,7 +795,8 @@ def _remote_overlay_contents() -> str:
 
 @_session_operation("sessions.overlay_install")
 def _install_overlay(target: Target) -> None:
-    _run("overlay", target, ssh_command(target.host or "", _SSH_INSTALL_OVERLAY), input=_remote_overlay_contents())
+    _run("overlay", target, ssh_command(target.host or "", _SSH_INSTALL_OVERLAY, batch=True),
+         input=_remote_overlay_contents())
 
 
 def _overlay_source(target: Target) -> str:
@@ -952,9 +1029,11 @@ def _run(
         except subprocess.CalledProcessError as error:
             _remote_metadata(operation, target, error)
             diagnostics.error(error, handling="raise", stage="command", operation=operation, target_kind=target.kind)
-            reason = (error.stderr or "").strip() or f"exit status {error.returncode}"
+            reason, failure = (error.stderr or "").strip(), SystemExit
             # ssh exits 255 when the connection itself fails.
-            failure = TransientError if target.kind == "ssh" and error.returncode == 255 else SystemExit
+            if target.kind == "ssh" and error.returncode == 255:
+                reason, failure = failure_reason(reason), TransientError
+            reason = reason or f"exit status {error.returncode}"
             raise failure(f"{operation} {target.format()} failed: {reason}") from error
         except OSError as error:
             diagnostics.error(error, handling="raise", stage="command", operation=operation, target_kind=target.kind)
@@ -1020,7 +1099,7 @@ def remote_state(target: Target) -> RemoteState:
         probe = shell_join(inner_argv(target.host, "show", "-gqv", resurrect.READY_OPTION))
         exists = shell_join(inner_argv(target.host, "has-session", "-t", "=" + target.session))
         command = f"{probe} && {{ if {exists} 2>/dev/null; then printf '1\\n'; else printf '0\\n'; fi; }}"
-        output = _run("restore_probe", target, ssh_command(target.host or "", command),
+        output = _run("restore_probe", target, ssh_command(target.host or "", command, batch=True),
                       timeout=load_timing().session_restore_timeout).splitlines()
         if output in (["1", "1"], ["1", "0"]):
             return RemoteState(ready=True, session_exists=output[1] == "1")
@@ -1032,7 +1111,7 @@ def remote_state(target: Target) -> RemoteState:
 def _restore_remote(target: Target) -> RestoreOutcome:
     """Best effort: an old remote mux15 or a slow restore must not block creation."""
     try:
-        _run("restore", target, ssh_command(target.host or "", resurrect.remote_guard(target.host or "")),
+        _run("restore", target, ssh_command(target.host or "", resurrect.remote_guard(target.host or ""), batch=True),
              timeout=load_timing().session_restore_timeout)
     except (Exception, SystemExit) as error:
         diagnostics.error(error, handling="status", stage="remote_restore")
@@ -1076,7 +1155,7 @@ def create(target: Target, *, overlay: bool | None = None) -> None:
         if overlay:
             shell += (f" && {{ {shell_join(inner_argv(target.host, 'source-file'))} {REMOTE_OVERLAY_PATH}; "
                       "mux15_overlay_rc=$?; printf 'MUX15_DIAG overlay %s\\n' \"$mux15_overlay_rc\"; true; }")
-        _run("create", target, ssh_command(target.host or "", shell))
+        _run("create", target, ssh_command(target.host or "", shell, batch=True))
 
 
 def require_existing(target: Target) -> None:
@@ -1119,8 +1198,7 @@ def kill(target: Target) -> None:
         return
     # Best effort: an old remote mux15 lacks `forget`, and the kill already succeeded.
     try:
-        _run("forget", target, ssh_command("-n", "-o", "BatchMode=yes", target.host or "",
-                                           resurrect.remote_command("forget")))
+        _run("forget", target, ssh_command("-n", target.host or "", resurrect.remote_command("forget"), batch=True))
     except SystemExit as error:
         diagnostics.error(error, handling="ignore", stage="remote_forget")
 
@@ -1197,7 +1275,7 @@ def kill_agent(pane_target: PaneTarget) -> None:
         f"{timing.local_command_timeout}"
     )
     _run(
-        "kill agent", target, ssh_command(target.host or "", command),
+        "kill agent", target, ssh_command(target.host or "", command, batch=True),
         timeout=timing.remote_command_timeout + 2 * timing.local_command_timeout,
     )
 

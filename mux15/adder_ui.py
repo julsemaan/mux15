@@ -10,13 +10,13 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 import time
 
-from . import config, operations, runtime, tui
+from . import config, operations, runtime, sessions, tui
 from .adder import Adder, Row
 from .operations import Effect, EffectResult
 from .popup_ui import LIST_TOP, MenuItem, Popup, clicked, read_mouse, retry, right_clicked, terminal
-from .names import validate_session_name
-from .sessions import MUX15_MISSING
-from .workspace import HOST_RULE, NAME_RULE, Workspace, name_conflicts
+from .names import HOST_RULE, NAME_RULE, validate_session_name
+from .sessions import AUTH_STATUSES, MUX15_MISSING
+from .workspace import Workspace, name_conflicts
 
 HINTS = [("Tab", "expand"), ("Enter", "add"), ("Ctrl-D", "remove host"), ("Ctrl-C", "cancel")]
 ENTER = ("\n", "\r", curses.KEY_ENTER)
@@ -47,7 +47,7 @@ class _Popup(Popup):
         self.busy: str | None = None  # Kind of the effect running in the worker
         self.notice = ""
         self.cancelling = False
-        self.results: SimpleQueue[EffectResult | BaseException] = SimpleQueue()
+        self.results: SimpleQueue[EffectResult] = SimpleQueue()
 
     @property
     def adding(self) -> bool:
@@ -72,7 +72,12 @@ class _Popup(Popup):
         if self.adding:
             return _BUSY[self.busy] + " " + tui.spinner_frame(time.time()) + ("  retrying: " + self.retrying if self.retrying else "")
         if self.removing is not None:
-            return f"remove host {self.removing}? y/N"
+            # Counts saved tracked sessions, so an offline host reports them too.
+            count = sum(session.target.host == self.removing for session in self.adder.workspace.sessions)
+            untrack = f" and untrack {count} session{'s' if count > 1 else ''}" if count else ""
+            # Shorten only the host, so put() doesn't clip the warning or y/N.
+            prefix, suffix = "remove host ", f"{untrack}? y/N"
+            return prefix + tui.truncate_cells(self.removing, self.width - 1 - len(prefix + suffix)) + suffix
         if self.notice:
             return self.notice
         row = self.adder.selected_row
@@ -145,7 +150,8 @@ class _Popup(Popup):
             try:
                 self.results.put(retry(self, lambda: operations.perform(effect, raise_errors=True)))
             except (SystemExit, Exception) as error:
-                self.results.put(error)
+                reason = operations.effect_error(effect, error) or type(error).__name__
+                self.results.put(EffectResult(effect, (), error=f"{_BUSY[kind]} failed: {reason}"))
 
         Thread(target=worker, name="mux15-adder", daemon=True).start()
 
@@ -159,12 +165,21 @@ class _Popup(Popup):
             if row.has_children:
                 self.adder.toggle(row.key)
                 self.follow_selection = True
+            elif row.host.status in AUTH_STATUSES:
+                self.authenticate(row.host.name)
             elif not row.available:
                 self.error = f"{row.host.label}: {row.host.status}"
         elif row.kind == "session":
             self.start("switch" if row.tracked else "add_switch", row)
         else:
             self.start("create", row, MUX15_MISSING if row.host.status == MUX15_MISSING else "")
+
+    def authenticate(self, host: str) -> None:
+        """Hand the popup's terminal to ssh; the sidebar's next poll updates the host row."""
+        curses.endwin()
+        if sessions.authenticate(host):
+            self.notice = f"{host}: authenticated, reconnecting…"
+        self.screen.clear()  # The next refresh repaints everything ssh wrote over.
 
     def ask_remove(self, row: Row) -> None:
         if row.host.name:
@@ -195,7 +210,11 @@ class _Popup(Popup):
                 items.append(MenuItem("Rename", self.keys["rename"], lambda: self.rename(row)))
             return items + [MenuItem("Kill", self.keys["kill"], lambda: self.start("kill", row))]
         if row.kind == "host":
-            items = [MenuItem(row.action, "Tab", lambda: self.adder.toggle(row.key))] if row.has_children else []
+            items = []
+            if row.has_children:
+                items.append(MenuItem(row.action, "Tab", lambda: self.adder.toggle(row.key)))
+            elif row.action:
+                items.append(MenuItem(row.action, None, lambda: self.activate(row)))
             if row.host.name:
                 items.append(MenuItem("Remove host", "C-d", lambda: self.ask_remove(row)))
             return items
@@ -229,7 +248,7 @@ class _Popup(Popup):
         if key not in ("y", "Y"):
             return
         try:
-            config.remove_host(host)
+            operations.remove_host(host)
         except SystemExit as error:
             self.error = str(error)
 
@@ -335,9 +354,7 @@ def run(
                 except Empty:
                     continue
                 kind, popup.busy = popup.busy, None
-                if isinstance(result, BaseException):
-                    popup.error = f"{_BUSY[kind]} failed: " + (str(result) or type(result).__name__)
-                elif result.error:
+                if result.error:
                     popup.error = result.error
                 elif kind not in _NAVIGATING:
                     target = result.effect.target

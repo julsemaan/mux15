@@ -403,7 +403,9 @@ def _source_result(
         return replace(snapshot, agents=_merge_agents(snapshot.agents, agents), request_id=request_id)
     diagnostics.log("discovery.source_result", kind=kind, host=host, request_id=request_id, outcome="unavailable", returncode=returncode, stderr_present=bool(stderr))
     diagnostics.error(handling="fallback", operation="discovery.source_result", reason="command_failed", request_id=request_id, returncode=returncode)
-    return SourceSnapshot(False, (), frozenset(), stderr.strip() or f"remote command exited {returncode}", request_id=request_id)
+    # Any other code comes from the remote command, where "permission denied" is not about ssh.
+    status = sessions.auth_status(stderr) if kind == "ssh" and returncode == 255 else None
+    return SourceSnapshot(False, (), frozenset(), stderr.strip() or f"remote command exited {returncode}", status=status, request_id=request_id)
 
 
 def local_snapshot() -> SourceSnapshot:
@@ -443,9 +445,8 @@ def _local_snapshot(request_id: str | None) -> SourceSnapshot:
 
 def _ssh_command(host: str, tmux_path: str, persistent_ssh: bool, connect_timeout: int | None = None) -> tuple[str, ...]:
     return ssh_command(
-        "-n", "-o", "BatchMode=yes",
-        validate_host(host), remote_command(tmux_path),
-        persistent_ssh=persistent_ssh, connect_timeout=connect_timeout,
+        "-n", validate_host(host), remote_command(tmux_path),
+        batch=True, persistent_ssh=persistent_ssh, connect_timeout=connect_timeout,
     )
 
 
@@ -476,7 +477,9 @@ def remote_snapshot(host: str) -> SourceSnapshot:
 
 
 def _unavailable_status(error: SystemExit) -> str | None:
-    return sessions.MUX15_MISSING if isinstance(error, sessions.RemoteMux15Missing) else None
+    if isinstance(error, sessions.RemoteMux15Missing):
+        return sessions.MUX15_MISSING
+    return sessions.auth_status(str(error)) if isinstance(error, sessions.RemoteUnreachable) else None
 
 
 def _remote_snapshot(host: str, request_id: str | None) -> SourceSnapshot:

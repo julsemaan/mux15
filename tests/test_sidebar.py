@@ -1,5 +1,6 @@
 import curses
 import inspect
+import io
 import json
 import os
 import re
@@ -1539,6 +1540,28 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(overlays, [("show_reconnecting", "connecting…"), ("show_reconnecting", "mux15 missing")])
         self.assertEqual((marker, retry.overlay), (target, "mux15 missing"))
 
+    def test_overlay_refreshes_only_when_the_status_has_another_screen(self):
+        target = Target("ssh", "work", "dev")
+        for overlay, status, refreshed in (
+            ("connecting…", None, False),
+            ("connecting…", "auth failed", True),
+            ("unknown host key", "auth failed", True),
+            ("auth failed", "auth failed", False),
+            ("auth failed", "mux15 missing", True),
+            ("auth failed", None, True),
+        ):
+            with self.subTest(overlay=overlay, status=status):
+                down = replace(source("ssh", host="dev", available=False, error="ssh failed"), status=status)
+                retry = sidebar.RestorationRetry()
+                retry.overlay = overlay
+                submitted = []
+                sidebar._sync_active_session(
+                    target, snapshot(remotes={"dev": down}), target,
+                    lambda effect: submitted.append(effect) or True, retry=retry, now=1,
+                )
+                self.assertEqual(
+                    [effect.message for effect in submitted], [status or "reconnecting…"] if refreshed else [])
+
     def test_failed_manual_switch_lets_discovery_restore_mux15_missing_overlay(self):
         target = Target("ssh", "work", "dev")
         bare = replace(source("ssh", host="dev", available=False, error="mux15 is not installed"), status="mux15 missing")
@@ -3006,7 +3029,7 @@ class CompactSidebarTest(OperationTestCase):
                 pane_active=False,
             )
         tmux_command.assert_called_once_with(
-            "display-message", "-t", sidebar.cockpit.TARGET,
+            "display-message", "-d", "5000", "-t", sidebar.cockpit.TARGET,
             "no agents need attention", check=False,
         )
         expansion.assert_not_called()
@@ -3929,12 +3952,21 @@ class AddRunLoopTest(OperationTestCase):
         return " ".join(str(item[3]) for item in screen.calls if item[0] == "addnstr")
 
     def test_config_host_edit_is_sent_to_the_status_worker(self):
-        watcher = unittest.mock.Mock(hosts=())
-        watcher.changed_hosts.side_effect = [("dev",)] + [None] * 20
-        with patch("mux15.sidebar._HostsWatcher", return_value=watcher):
-            self._run_add_flow([-1, -1, STOP], snapshot())
+        for hosts, agent_calls in ((("dev",), 1), ((), 0)):
+            with self.subTest(hosts=hosts):
+                watcher = unittest.mock.Mock(hosts=())
+                watcher.changed_hosts.side_effect = [hosts] + [None] * 20
+                with (
+                    patch("mux15.sidebar._HostsWatcher", return_value=watcher),
+                    patch(
+                        "mux15.sidebar.sessions.ensure_ssh_agent",
+                        side_effect=lambda: self.poller.set_hosts.assert_not_called(),
+                    ) as ensure_agent,
+                ):
+                    self._run_add_flow([-1, -1, STOP], snapshot())
 
-        self.poller.set_hosts.assert_called_once_with(("dev",))
+                self.assertEqual(ensure_agent.call_count, agent_calls)
+                self.poller.set_hosts.assert_called_once_with(hosts)
 
     def test_invalid_config_shows_status_and_keeps_hosts(self):
         cases = (
@@ -4558,7 +4590,7 @@ class SidebarStateTest(OperationTestCase):
         ):
             result = sidebar._perform_effect(Effect("kill", target=target), (target,))
 
-        self.assertEqual(result.error, "kill local:work failed: denied")
+        self.assertEqual(result.error, "denied")
         current_target.assert_called_once_with()
         expected_death.assert_called_once_with(target)
         handshake.assert_called_once_with(target, False)
@@ -6340,6 +6372,23 @@ class SidebarDrawTest(OperationTestCase):
                     _draw(screen, kwargs.pop("entries"), 0, "", agent_entries=agents, **kwargs)
                 self.assertEqual(row_text(screen, 9), expected)
 
+    def test_rows_enter_can_fix_say_so(self):
+        for status, action in (("auth failed", "authenticate"), ("unknown host key", "authenticate"),
+                               ("host key changed", "authenticate"), ("mux15 missing", "install"),
+                               ("reconnecting…", None), ("refused", None)):
+            entry = Entry("work", "session", Target("ssh", "work", "dev"), "dev",
+                          unavailable_favorite=True, tracked=True, status=status)
+            for ascii_mode, enter, fix in ((False, "↵", " · ↵ to fix"), (True, "Enter", " - Enter to fix")):
+                screen = FakeScreen(size=(10, 60))
+                with self.subTest(status=status, ascii=ascii_mode), patch("mux15.sidebar._ascii", return_value=ascii_mode):
+                    line = _entry_lines(entry, False, set(), None, 40)[1]
+                    _draw(screen, [entry], 0, "", agent_entries=[])
+                    if action:
+                        self.assertTrue(line.endswith(status + fix), line)
+                    else:
+                        self.assertNotIn("to fix", line)
+                    self.assertTrue(row_text(screen, 9).startswith(f"{enter} {action or 'open'}  e rename"))
+
     def test_footer_drops_trailing_hints_that_do_not_fit(self):
         screen = FakeScreen(size=(10, 20))
         _draw(screen, [Entry("work", "session", Target("local", "work"), tracked=True)], 0, "", agent_entries=[])
@@ -6661,6 +6710,29 @@ class SidebarDrawTest(OperationTestCase):
         _, launch = self._run_session_keys([curses.KEY_UP, curses.KEY_ENTER])
 
         launch.assert_called_once_with("add-session")
+
+    def test_enter_on_session_needing_authentication_opens_prompt_and_auth_screen(self):
+        target = Target("ssh", "work", "dev")
+        for status, launched in (("auth failed", True), ("unknown host key", True), ("reconnecting…", False)):
+            screen = FakeScreen([curses.KEY_ENTER, STOP])
+            with (
+                self.subTest(status=status),
+                patch("mux15.sidebar.curses.curs_set"),
+                patch("mux15.sidebar._init_colors"),
+                patch("mux15.sidebar._entries", return_value=[Entry("work", "session", target, status=status)]),
+                patch("mux15.sidebar._bell_targets", return_value=set()),
+                patch("mux15.cockpit.current_target", return_value=None),
+                patch("mux15.sidebar._draw", return_value=(2, None)),
+                patch.object(sidebar, "_launch_popup") as launch,
+                patch.object(sidebar.EffectRunner, "submit", return_value=True) as submit,
+            ):
+                run(screen)
+                if launched:
+                    launch.assert_called_once_with("auth-host", "dev")
+                else:
+                    launch.assert_not_called()
+                self.assertIn(Effect("show_reconnecting", target, message=status),
+                              [submitted.args[0] for submitted in submit.call_args_list])
 
     def test_rename_typing_handles_queued_keys_without_background_polling(self):
         screen = FakeScreen([ord("e"), *map(ord, "fast"), 27, STOP])
@@ -8173,7 +8245,8 @@ class SidebarDrawTest(OperationTestCase):
             run(screen)
 
         expected_death.assert_called_once_with(target)
-        error = next(call for call in screen.calls if call[0] == "addnstr" and "kill local:work failed: denied" in call[3])
+        error = next(call for call in screen.calls if call[0] == "addnstr" and "denied" in call[3])
+        self.assertEqual(error[3], f"{sidebar._icons()['unavailable']} denied")
         self.assertEqual(error[1], 1)
         self.assertEqual(row_text(screen, 7), "↵ open  e rename  r remove  x kill")
 
@@ -10225,6 +10298,25 @@ class PrefixActionTest(OperationTestCase):
         self.assertTrue(message[3].startswith("⚠ no agents need attention"))
         self.assertGreater(message[1], 2)
 
+    def test_session_status_uses_danger_color_and_warning_icon_only_for_errors(self):
+        for error, text, attr in ((True, "⚠ auth failed", 123 | curses.A_BOLD), (False, "auth failed", 45)):
+            screen = FakeScreen(size=(12, 40))
+            with self.subTest(error=error), patch.object(sidebar, "_ascii", return_value=False), patch.dict(
+                sidebar._COLOR, {"danger": 123, "hints": 45}, clear=True
+            ):
+                _draw(screen, [], 0, "auth failed", status_error=error)
+                message = next(call for call in screen.calls if call[0] == "addnstr" and "auth failed" in call[3])
+                self.assertEqual((message[1], message[3], message[5]), (1, text, attr))
+
+    def test_failed_effects_set_an_error_status_that_later_notices_clear(self):
+        state = SidebarState()
+        target = Target("ssh", "work", "dev")
+        with patch.object(sidebar.sessions, "kill", side_effect=SystemExit("kill ssh:dev:work failed: auth failed")):
+            _execute(Effect("kill", target), state, unittest.mock.Mock(), 5)
+        self.assertEqual((state.status, state.status_error), ("auth failed", True))
+        _execute(Effect("status", message="saved"), state, unittest.mock.Mock(), 5)
+        self.assertEqual((state.status, state.status_error), ("saved", False))
+
     def test_no_alert_message_uses_danger_color_and_warning_icon(self):
         screen = FakeScreen(size=(12, 40))
         with patch.object(sidebar, "_ascii", return_value=False), patch.dict(
@@ -10701,6 +10793,15 @@ class SidebarDiagnosticsTest(OperationTestCase):
         self.assertEqual((errors[0]["operation"], errors[0]["handling"], errors[0]["error_type"]),
                          ("sidebar_wrapper", "retry", "KeyboardInterrupt"))
         self.assertNotIn("PRIVATE", json.dumps(errors))
+
+    def test_fatal_message_stays_on_screen_until_enter(self):
+        with patch.object(sidebar.curses, "wrapper", side_effect=SystemExit("Invalid config: PRIVATE")), \
+                patch("builtins.input") as pause, patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(sidebar.main(), 1)
+        self.assertEqual(output.getvalue(), "mux15: Invalid config: PRIVATE\n")
+        pause.assert_called_once()
+        with patch.object(sidebar.curses, "wrapper", side_effect=SystemExit(3)), self.assertRaises(SystemExit):
+            sidebar.main()
 
     def test_executor_submission_failure_is_diagnosed(self):
         for runner in (

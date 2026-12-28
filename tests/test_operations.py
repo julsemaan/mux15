@@ -294,6 +294,23 @@ class OperationsTest(unittest.TestCase):
                 switch.assert_called_once()
                 self.assertIn("mux15: Remote restore failed: boom", stderr.getvalue())
 
+    def test_effect_error_keeps_only_the_reason(self):
+        remote = Target("ssh", "work", "dev")
+        pane = PaneTarget(remote, "@1", "%1", "/tmp/tmux")
+        stderr = "@ REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+        for kind, target, error, reason in (
+            ("create", remote, SystemExit("create ssh:dev:work failed: auth failed"), "auth failed"),
+            ("switch", remote, SystemExit("find ssh:dev:work failed: target no longer exists"), "target no longer exists"),
+            ("kill_agent", pane, SystemExit("kill agent ssh:dev:work failed: no foreground process"), "no foreground process"),
+            ("kill_agent", pane, SystemExit("kill agent ssh:dev:work timed out"), "timed out"),
+            ("kill", remote, SystemExit("kill ssh:dev:work timed out"), "kill ssh:dev:work timed out"),
+            ("switch", remote, operations.sessions.RemoteUnreachable(stderr), "host key changed"),
+            ("switch", remote, SystemExit("Could not update config: Permission denied"),
+             "Could not update config: Permission denied"),
+        ):
+            with self.subTest(kind=kind, reason=reason):
+                self.assertEqual(operations.effect_error(operations.Effect(kind, target), error), reason)
+
     def test_navigate_reports_busy_lock_as_transient(self):
         with config.sessions_lock(), patch.object(cockpit, "switch") as switch:
             with self.assertRaisesRegex(errors.TransientError, "busy"):
@@ -517,6 +534,40 @@ class OperationsTest(unittest.TestCase):
             with patch.object(operations.sessions, "attach_command", return_value="attach"):
                 self.assertFalse(operations.perform(operations.Effect("switch", self.work), ()).error)
             switch.assert_called_once()
+
+    def test_remove_host_untracks_only_its_sessions(self):
+        active, other = Target("ssh", "work", "dev"), Target("ssh", "docs", "dev")
+        kept = Target("ssh", "work", "prod")
+        config.add_host("dev")
+        config.add_host("prod")
+        config.save_sessions([self.work, active, kept, other])
+        with patch.object(cockpit, "current_target", return_value=active), \
+             patch.object(cockpit, "reset_to_help") as reset, \
+             patch.object(operations.parking, "invalidate"), \
+             patch.object(operations.sessions, "kill") as kill:
+            operations.remove_host("dev")
+            with self.assertRaisesRegex(SystemExit, "not configured"):
+                operations.remove_host("dev")
+
+        self.assertEqual(config.load_hosts(), ["prod"])
+        self.assertEqual(config.load_sessions(), [self.work, kept])
+        reset.assert_called_once_with(active)
+        kill.assert_not_called()
+
+    def test_remove_host_can_be_retried_after_untracking_fails(self):
+        remote = Target("ssh", "work", "dev")
+        config.add_host("dev")
+        config.save_sessions([self.work, remote])
+        with patch.object(cockpit, "current_target", side_effect=subprocess.CalledProcessError(1, "tmux")), \
+             self.assertRaises(SystemExit):
+            operations.remove_host("dev")
+        self.assertEqual(config.load_hosts(), ["dev"])
+
+        with patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"):
+            operations.remove_host("dev")
+        self.assertEqual(config.load_hosts(), [])
+        self.assertEqual(config.load_sessions(), [self.work])
 
     def test_remove_probe_failure_keeps_tracking_and_operation_state(self):
         state = config.load_operations()
@@ -948,7 +999,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
                                 self.assertTrue(operations.perform(effect).error)
                         self.assertEqual([call.args for call in reset.call_args_list], [(target,)] if cancelled else [])
                         if not cancelled:
-                            unavailable.assert_called_once_with(target)
+                            unavailable.assert_called_once_with(target, operations.effect_error(effect, error))
                         elif raise_errors:
                             unavailable.assert_not_called()
 

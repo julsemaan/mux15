@@ -27,6 +27,10 @@ def setUpModule():
         unittest.addModuleCleanup(patcher.stop)
 
 
+def key_command(*args):
+    return f"{cockpit.KEY_BOUND_ENV}=1 {cockpit._mux15_command(*args)}"
+
+
 class SidebarCollapseTest(unittest.TestCase):
     def setUp(self):
         self.options = {cockpit.SIDEBAR_PANE_OPTION: "%1", cockpit.RIGHT_PANE_OPTION: "%2"}
@@ -234,6 +238,22 @@ class CockpitStartupTest(unittest.TestCase):
 
         ensure_cockpit.assert_called_once_with(restart_sidebar=True)
 
+    def test_invalid_config_stops_startup_but_not_reattaching(self):
+        with (
+            patch.object(cockpit, "ensure_config"),
+            patch.object(cockpit.shutil, "get_terminal_size", return_value=type("Size", (), {"columns": 100})()),
+            patch.object(cockpit, "validate_config", side_effect=SystemExit("Invalid config")),
+            patch.object(cockpit.sessions, "forget_remote_tmux") as forget,
+            patch.object(cockpit, "ensure_cockpit") as ensure_cockpit,
+            patch.object(cockpit, "_attach", return_value=0),
+        ):
+            with patch.object(cockpit, "_valid", return_value=False), self.assertRaisesRegex(SystemExit, "Invalid config"):
+                cockpit.cockpit()
+            forget.assert_not_called()
+            ensure_cockpit.assert_not_called()
+            with patch.object(cockpit, "_valid", return_value=True):
+                self.assertEqual(cockpit.cockpit(), 0)
+
     def test_warmup_failure_tries_next_host_in_group(self):
         order = []
 
@@ -381,7 +401,7 @@ class CockpitStartupTest(unittest.TestCase):
         self.assertIn("[1/2] dev — ready", output)
         self.assertIn("[2/2] prod — mux15 missing", output)
         self.assertIn("SSH check complete: 1 ready, 0 failed, 1 mux15 missing.", output)
-        self.assertIn(f"Install mux15 on prod: {cockpit.sessions.INSTALL_COMMAND}", output)
+        self.assertIn(cockpit.sessions.install_hint("prod"), output)
 
     def test_only_failed_probes_retry_sequentially_after_agent_setup(self):
         order = []
@@ -819,23 +839,23 @@ class CockpitLayoutTest(unittest.TestCase):
                 ),
                 ("bind-key", "C-x", "send-prefix"),
                 ("bind-key", "d", "detach-client"),
-                ("bind-key", "h", "run-shell", cockpit._mux15_command("toggle-sidebar")),
-                ("bind-key", "f", "run-shell", "-b", cockpit._mux15_command("find-work")),
+                ("bind-key", "h", "run-shell", key_command("toggle-sidebar")),
+                ("bind-key", "f", "run-shell", "-b", key_command("find-work")),
                 ("bind-key", "q", "kill-session", "-t", "mux15"),
-                ("bind-key", "a", "run-shell", f"{cockpit.FOCUS_SIDEBAR} agents"),
-                ("bind-key", "s", "run-shell", f"{cockpit.FOCUS_SIDEBAR} sessions"),
-                ("bind-key", "+", "run-shell", "-b", cockpit._mux15_command("add-session")),
-                ("bind-key", "r", "run-shell", f"{cockpit.FOCUS_SIDEBAR} remove"),
-                ("bind-key", "x", "run-shell", f"{cockpit.FOCUS_SIDEBAR} kill"),
-                ("bind-key", "j", "run-shell", f"{cockpit.FOCUS_SIDEBAR} alert"),
-                ("bind-key", "Left", "run-shell", f"{cockpit.FOCUS_SIDEBAR} previous_agent"),
-                ("bind-key", "Right", "run-shell", f"{cockpit.FOCUS_SIDEBAR} next_agent"),
-                ("bind-key", "Up", "run-shell", f"{cockpit.FOCUS_SIDEBAR} previous_session"),
-                ("bind-key", "Down", "run-shell", f"{cockpit.FOCUS_SIDEBAR} next_session"),
+                ("bind-key", "a", "run-shell", key_command("focus-sidebar", "agents")),
+                ("bind-key", "s", "run-shell", key_command("focus-sidebar", "sessions")),
+                ("bind-key", "+", "run-shell", "-b", key_command("add-session")),
+                ("bind-key", "r", "run-shell", key_command("focus-sidebar", "remove")),
+                ("bind-key", "x", "run-shell", key_command("focus-sidebar", "kill")),
+                ("bind-key", "j", "run-shell", key_command("focus-sidebar", "alert")),
+                ("bind-key", "Left", "run-shell", key_command("focus-sidebar", "previous_agent")),
+                ("bind-key", "Right", "run-shell", key_command("focus-sidebar", "next_agent")),
+                ("bind-key", "Up", "run-shell", key_command("focus-sidebar", "previous_session")),
+                ("bind-key", "Down", "run-shell", key_command("focus-sidebar", "next_session")),
                 ("bind-key", "w", "select-pane", "-t", "mux15:cockpit.{right}"),
                 ("bind-key", "?", "respawn-pane", "-k", "-t", "mux15:cockpit.{right}", cockpit.help_command("C-x")),
                 *[
-                    ("bind-key", str(slot), "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 switch-session {slot}")
+                    ("bind-key", str(slot), "run-shell", key_command("switch-session", str(slot)))
                     for slot in range(1, 10)
                 ],
             ],
@@ -863,11 +883,11 @@ class CockpitLayoutTest(unittest.TestCase):
         with patch.object(cockpit, "_option", return_value=""), patch.object(cockpit.tmux, "tmux", side_effect=lambda *args, **kwargs: calls.append(args)):
             cockpit._install_bindings("C-x", "%1", "%2")
 
-        self.assertEqual(calls[7], ("bind-key", "a", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar agents"))
-        self.assertIn(("bind-key", "h", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work toggle-sidebar"), calls)
-        self.assertEqual(calls[19], ("bind-key", "1", "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work switch-session 1"))
+        self.assertEqual(calls[7], ("bind-key", "a", "run-shell", f"MUX15_KEY_BOUND=1 {cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar agents"))
+        self.assertIn(("bind-key", "h", "run-shell", f"MUX15_KEY_BOUND=1 {cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work toggle-sidebar"), calls)
+        self.assertEqual(calls[19], ("bind-key", "1", "run-shell", f"MUX15_KEY_BOUND=1 {cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work switch-session 1"))
         for key, action in (("Left", "previous_agent"), ("Right", "next_agent"), ("Up", "previous_session"), ("Down", "next_session")):
-            self.assertIn(("bind-key", key, "run-shell", f"{cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar {action}"), calls)
+            self.assertIn(("bind-key", key, "run-shell", f"MUX15_KEY_BOUND=1 {cockpit.shlex.quote(cockpit.sys.executable)} -m mux15 -L work focus-sidebar {action}"), calls)
 
     def test_focus_sidebar_recreates_selects_and_injects_region_key(self):
         with (
@@ -1881,6 +1901,14 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(shlex.split(command)[1:], ["-m", "mux15", "install-remote", "--", "dev", "work"])
         self.assertNotIn("Connection interrupted", command)
 
+    def test_authentication_screen_names_host_and_reason(self):
+        for status in cockpit.sessions.AUTH_STATUSES:
+            with self.subTest(status=status):
+                command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"), status)
+                self.assertIn(f"dev: {status}", command)
+                self.assertIn("Press Enter on the session in the sidebar to authenticate.", command)
+                self.assertNotIn("Connection interrupted", command)
+
     def test_reconnecting_uses_ascii_spinner_when_requested(self):
         with patch.dict(cockpit.os.environ, {"MUX15_ASCII": "1"}):
             command = cockpit._reconnecting_command(cockpit.Target("ssh", "work", "dev"))
@@ -1913,6 +1941,8 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertEqual(command[:4], ("respawn-pane", "-k", "-t", "%2"))
         self.assertIn("Session ssh:dev:work is unavailable.", command[4])
         self.assertIn("Select another session", command[4])
+        self.assertIn("is unavailable.\nauth failed\n", cockpit._unavailable_command(cockpit.Target("local", "x"), "auth failed"))
+        self.assertIn("is unavailable.\nbad [2J text more\n", cockpit._unavailable_command(reason="bad\x1b[2J\rtext\nmore"))
 
     def test_current_target_recovers_wrapped_arbitrary_socket_attachment(self):
         target = Target("ssh", "work", "dev")
@@ -2587,7 +2617,7 @@ class CockpitDiagnosticsTest(unittest.TestCase):
         self.assertFalse(any(cockpit.ATTACHMENT_ID_OPTION in str(c) for c in command.call_args_list))
 
     def test_placeholder_respawns_do_not_write_identity_and_complete_only_after_success(self):
-        for show in (cockpit.show_missing, cockpit.show_reconnecting, cockpit.show_unavailable):
+        for show in (cockpit.show_reconnecting, cockpit.show_unavailable):
             with self.subTest(show=show.__name__):
                 with (
                     patch.object(cockpit, "_require_right_pane", return_value="%2"),
@@ -2780,7 +2810,7 @@ class CockpitKeybindingTest(unittest.TestCase):
         for eff in ("C-a", "C-b", "C-c", "C-d", "C-e", "C-f", "C-g", "C-h", "C-i", "C-j", "C-k"):
             self.assertIn(("bind-key", eff), [(c[0], c[1]) for c in calls])
         for key, action in (("M-Left", "previous_agent"), ("M-Right", "next_agent"), ("M-Up", "previous_session"), ("M-Down", "next_session")):
-            self.assertIn(("bind-key", key, "run-shell", f"{cockpit.FOCUS_SIDEBAR} {action}"), calls)
+            self.assertIn(("bind-key", key, "run-shell", key_command("focus-sidebar", action)), calls)
         # defaults should not appear
         flat = [c[1] if len(c) > 1 else "" for c in calls]
         self.assertNotIn("a", flat)
@@ -2815,7 +2845,7 @@ class CockpitKeybindingTest(unittest.TestCase):
             self.assertIn(("bind-key", "-n", eff), [(c[0], c[1], c[2]) if len(c) > 2 else c for c in calls])
 
         for key, action in (("M-Left", "previous_agent"), ("M-Right", "next_agent"), ("M-Up", "previous_session"), ("M-Down", "next_session")):
-            self.assertIn(("bind-key", "-n", key, "run-shell", f"{cockpit.FOCUS_SIDEBAR} {action}"), calls)
+            self.assertIn(("bind-key", "-n", key, "run-shell", key_command("focus-sidebar", action)), calls)
 
     def test_install_bindings_unbinds_comma_global_key_on_rerun(self):
         custom = dict(cockpit.DEFAULT_KEYBINDINGS)

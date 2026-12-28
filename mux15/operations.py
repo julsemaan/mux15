@@ -133,11 +133,15 @@ def effect_error(effect: Effect, error: BaseException) -> str:
     if isinstance(error, OSError):
         return error.strerror or str(error)
     message = str(error)
-    if effect.kind == "kill_agent" and message.startswith("kill agent "):
-        _, separator, reason = message.partition(" failed: ")
+    if isinstance(error, sessions.RemoteUnreachable):
+        return sessions.failure_reason(message)
+    target = effect.target.target if isinstance(effect.target, PaneTarget) else effect.target
+    if isinstance(target, Target):
+        # The user just started this action, so its name and target only push the reason out of view.
+        _, separator, reason = message.partition(f" {target.format()} failed: ")
         if separator:
             return reason
-        if message.endswith(" timed out"):
+        if effect.kind == "kill_agent" and message.endswith(" timed out"):
             return "timed out"
     return message
 
@@ -220,10 +224,10 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                         return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     if not remote.ready:
                         if not effect.automatic and effect.kind != "ensure_created":
-                            cockpit.switch_reconnecting(target, "restoring…", launch_id=state["launch"])
+                            cockpit.switch_reconnecting(target, sessions.RESTORING, launch_id=state["launch"])
                             create_placeholder = effect.kind == "create"
                         elif effect.automatic and cockpit.current_target() == target:
-                            cockpit.show_reconnecting(target, "restoring…")
+                            cockpit.show_reconnecting(target, sessions.RESTORING)
                 restore_outcome = sessions.RestoreOutcome() if remote.ready else sessions.restore_remote(target)
             with config.sessions_lock():
                 favorites = tuple(config.load_sessions())
@@ -240,9 +244,10 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                         result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
                                                    remote_exists=remote_exists)
                         if result.error and cockpit.current_target() == target:
-                            cockpit.show_unavailable(target)
+                            cockpit.show_unavailable(target, result.error)
                         if restore_outcome and restore_outcome.error and not result.error:
-                            result = replace(result, error=f"Remote restore failed: {restore_outcome.error}", partial_success=True)
+                            reason = effect_error(effect, SystemExit(restore_outcome.error))
+                            result = replace(result, error=f"Remote restore failed: {reason}", partial_success=True)
                         return result
                     finally:
                         sessions.remote_restore_prepared.reset(token)
@@ -257,7 +262,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                         cockpit.reset_to_help(target)
     except (Exception, SystemExit) as error:
         if effect.recovery_launch is not None and cockpit.current_target() == target:
-            cockpit.show_unavailable(target)
+            cockpit.show_unavailable(target, effect_error(effect, error))
         diagnostics.error(error, handling="reraise" if raise_errors else "status", operation="perform_effect", effect=effect.kind)
         if raise_errors:
             raise
@@ -561,6 +566,16 @@ def switch_exact(target: Target, *, window_id: str = "", pane_id: str = "") -> N
 
 def kill_agent(target: Target, pane_id: str) -> None:
     perform(Effect("kill_agent", _find_pane(target, pane_id=pane_id)), raise_errors=True)
+
+
+def remove_host(host: str) -> None:
+    """Remove host from the config and untrack its sessions, which keep running."""
+    with config.sessions_lock():
+        tracked = config.load_sessions()
+    for target in tracked:
+        if target.host == host and (error := perform(Effect("save_favorites", target)).error):
+            raise SystemExit(error)
+    config.remove_host(host)
 
 
 def synchronize_target() -> Target | None:

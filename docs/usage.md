@@ -108,7 +108,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 untrack <target>` | Stop tracking a target without killing it. |
 | `mux15 move <target> <slot>` | Move a tracked target to a slot, counting from 1. |
 | `mux15 kill-agent <target> <pane-id>` | Send `SIGTERM` to the foreground job of a pane. The shell survives. |
-| `mux15 host add <host>` / `host remove <host>` / `host list` | Edit or print `hosts` in `config.toml`. |
+| `mux15 host add <host>` / `host remove <host>` / `host list` | Edit or print `hosts` in `config.toml`. `remove` also untracks the host's sessions. |
 | `mux15 kill-server` | Kill the selected outer mux15 server. |
 | `mux15 tmux [args...]` | Run mux15's tmux with the arguments unchanged, for example `mux15 tmux -L mux15.inner ls`. `-L` after `tmux` goes to tmux. `--target <target>` right after `tmux` runs the command on that target's host against `mux15.inner`. |
 
@@ -229,10 +229,16 @@ Press `C-s +`, click Sessions in the title bar, or run `mux15 add-session` to op
 - Typing searches session and host names. With one word, each reachable host gets a `＋` row to create a session with that name. With more words, the first word is the name and the rest narrow creation to hosts they all match. For example, `api prod` offers `api` on `prod` only.
 - `Enter` on a tracked session switches to it. `Enter` on an untracked session tracks it and switches to it. `Enter` on a `＋` row creates, tracks, and switches to the new session. The footer names what `Enter` does to the selected row.
 - `＋ add host` prompts for an SSH alias or `user@host` and adds it to `hosts` in `config.toml`. The host shows as `connecting…` until discovery reaches it.
-- `Ctrl-D` on a remote host removes it from `hosts` after a `y/N` prompt. Localhost can't be removed.
+- `Ctrl-D` on a remote host removes it from `hosts` and untracks its sessions after a `y/N` prompt. Localhost can't be removed.
 - Right-click a row for a menu styled like the sidebar's. A session's menu has `Switch` (or `Track and open`), `Rename` for tracked sessions, and `Kill`, which kills without a further prompt. A host's menu has `Expand` or `Collapse` and `Remove host`. Hovering highlights an item. Pick one with its key, `Up` / `Down` and `Enter`, or a click. `Esc`, `q`, or a click outside closes it.
 - Kill and rename keep the popup open. In the rename and add-host fields, `Esc` goes back to the search.
 - `Ctrl-C` cancels. In the search, `Esc` does nothing.
+
+### Authenticate a host
+
+A host that needs you to type something shows `auth failed` or `unknown host key`, with `↵ to fix` beside it in the sidebar. Press `Enter` on it in the Sessions popup, or on one of its sessions in the sidebar, and answer the SSH prompts. Its sessions then connect without a restart. Password and 2FA logins need `persistent_ssh = true`, the default, so later connections can reuse the authenticated one.
+
+A host showing `host key changed` no longer presents the key in your `known_hosts`. Press `Enter` on it to see ssh's warning, which names the file and line of the old key. If you expected the change, for example after a reinstall, verify the new fingerprint through a trusted channel before you remove that entry and authenticate again. mux15 never edits `known_hosts`.
 
 ## Mouse controls
 

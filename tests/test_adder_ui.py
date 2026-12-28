@@ -3,7 +3,7 @@ from dataclasses import replace
 from threading import Event
 import time
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from mux15 import adder_ui, config, operations, popup_ui, tui
 from mux15.adder import Adder
@@ -11,6 +11,7 @@ from mux15.names import Target
 from mux15.operations import EffectResult
 from mux15.popup_ui import LIST_TOP
 from mux15.sessions import MUX15_MISSING
+from mux15.workspace import Host, Session
 from tests.test_adder import adder_workspace
 from tests.test_finder_ui import FakeWindow, frame_text
 
@@ -27,7 +28,7 @@ class AdderUITest(unittest.TestCase):
             patcher = patch.object(curses, name, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for target, name in ((tui, "init_colors"), (config, "add_host"), (config, "remove_host"),
+        for target, name in ((tui, "init_colors"), (config, "add_host"), (operations, "remove_host"),
                              (popup_ui, "motion_tracking")):
             patcher = patch.object(target, name)
             setattr(self, name, patcher.start())
@@ -157,7 +158,7 @@ class AdderUITest(unittest.TestCase):
         self.assertNotIn("Add host", frame_text(window.frames[-1]))
         _, window = self.run_ui(self.select("dev", ("dev-box",)) + ["\x04", "\x03"])
         self.assertNotIn("Collapse dev-box", frame_text(window.frames[-1]))
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\x03"])
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\x03"])
         self.assertNotIn(" Enter  ", frame_text(window.frames[-1]))
 
     def test_status_names_the_running_action(self):
@@ -214,8 +215,25 @@ class AdderUITest(unittest.TestCase):
         self.assertTrue(any("Cancelling…" in frame_text(frame) for frame in window.frames))
 
     def test_unavailable_host_shows_reason(self):
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x03"])
-        self.assertTrue(frame_text(window.frames[-1]).endswith("down: auth failed"))
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\n", "\x03"])
+        self.assertTrue(frame_text(window.frames[-1]).endswith("pending: connecting…"))
+        self.perform.assert_not_called()
+
+    def test_enter_or_menu_authenticates_host_in_the_popup_terminal(self):
+        calls = Mock()
+        for authenticated, status in ((True, "down: authenticated, reconnecting…"), (False, "down: auth failed")):
+            calls.authenticate.return_value = authenticated
+            with patch.object(curses, "endwin", calls.endwin), \
+                    patch.object(adder_ui.sessions, "authenticate", calls.authenticate):
+                for run in (lambda: self.run_ui(self.select("down", ("down",)) + ["\n", "\x03"]),
+                            lambda: self.run_menu("down: auth failed", ["\n"])):
+                    with self.subTest(authenticated=authenticated):
+                        calls.reset_mock()
+                        result, window = run()
+                        self.assertFalse(result)
+                        # curses must leave the terminal before ssh prompts in it.
+                        self.assertEqual(calls.mock_calls, [call.endwin(), call.authenticate("down")])
+                        self.assertTrue(frame_text(window.frames[-1]).endswith(status))
         self.perform.assert_not_called()
 
     def test_ctrl_d_removes_host_only_after_yes(self):
@@ -224,13 +242,26 @@ class AdderUITest(unittest.TestCase):
         _, window = self.run_ui(self.select("down", ("down",)) + ["\x04", "y", "\x03"])
         self.remove_host.assert_called_once_with("down")
         self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
+        # Removing a host forgets its tracked sessions, so the prompt says so.
+        _, window = self.run_ui(self.select("dev", ("dev-box",)) + ["\x04", "\x03"])
+        self.assertTrue(any("remove host dev-box and untrack 1 session? y/N" in frame_text(frame) for frame in window.frames))
         # Localhost cannot be removed.
         _, window = self.run_ui([curses.KEY_UP] * 5 + ["\x04", "y", "\x03"])
         self.remove_host.assert_called_once()
         self.assertIn("localhost can't be removed", frame_text(window.frames[-2]))
         # A previous error must not hide the confirmation prompt.
-        _, window = self.run_ui(self.select("down", ("down",)) + ["\n", "\x04", "\x03"])
-        self.assertTrue(any("remove host down? y/N" in frame_text(frame) for frame in window.frames))
+        _, window = self.run_ui(self.select("pending", ("pending",)) + ["\n", "\x04", "\x03"])
+        self.assertTrue(any("remove host pending? y/N" in frame_text(frame) for frame in window.frames))
+
+    def test_remove_prompt_shortens_only_the_host_in_a_narrow_popup(self):
+        host = "h" * 53
+        self.workspace = adder_workspace(
+            sessions=tuple(Session(Target("ssh", name, host), "$1", "/remote") for name in ("one", "two")),
+            hosts=(Host(host, True, True, None, ("one", "two")),))
+        _, window = self.run_ui(self.select("", (host,)) + ["\x04", "\x03"], size=(20, 62))
+        writes = {y: text for y, x, text, _ in window.frames[-1][0] if y == 19}
+        self.assertRegex(writes[19], r"^remove host h+(…|\.\.\.) and untrack 2 sessions\? y/N$")
+        self.assertIn(host, frame_text(window.frames[-1]))  # The host row still shows the full name
 
     def test_host_field_saves_valid_host_and_reports_invalid(self):
         to_add_host = [curses.KEY_DOWN] * 50 + ["\n"]
@@ -288,7 +319,7 @@ class AdderUITest(unittest.TestCase):
         adder = Adder(self.workspace)
         adder.set_query("down")
         y = LIST_TOP + [row.key for row in adder.rows].index(("down",))
-        run([right_click(y)], [curses.KEY_MOUSE, "\n", "y"], query="down")
+        run([right_click(y)], [curses.KEY_MOUSE, curses.KEY_DOWN, "\n", "y"], query="down")
         self.remove_host.assert_called_once_with("down")
 
     def run_menu(self, row_label, keys, mouse=(), **kwargs):

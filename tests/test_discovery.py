@@ -758,7 +758,7 @@ class DiscoverySnapshotTest(unittest.TestCase):
             "-o", f"ServerAliveCountMax={timing.ssh_keepalive_count_max}",
             "-o", "AddKeysToAgent=yes",
         )
-        discovery = ("-n", "-o", "BatchMode=yes", "dev", remote_command("tmux"))
+        discovery = ("-o", "BatchMode=yes", "-n", "dev", remote_command("tmux"))
         persistence = (
             "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mux15-%C",
             "-o", "ControlPersist=10m",
@@ -1686,6 +1686,29 @@ class DiscoveryPollerTest(unittest.TestCase):
         self.assertTrue(poller.tick())
         self.assertEqual(poller.snapshot.remotes["empty"], SourceSnapshot(True, (), frozenset()))
         self.assertEqual(poller.snapshot.remotes["broken"].error, "tmux: permission denied")
+
+    def test_only_ssh_authentication_failures_set_a_status(self):
+        changed = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n"
+        for returncode, stderr, status in (
+            (255, "dev: Permission denied (publickey).\n", "auth failed"),
+            (255, "Host key verification failed.\n", "unknown host key"),
+            (255, changed, "host key changed"),
+            (255, "ssh: connect to host dev port 22: Connection refused\n", None),
+            (1, "tmux: permission denied\n", None),
+        ):
+            with self.subTest(returncode=returncode, stderr=stderr):
+                def popen(command, **kwargs):
+                    kwargs["stderr"].write(stderr.encode())
+                    return FakeProcess(returncode)
+
+                poller = self.make_poller(["dev"], popen=popen, clock=Mock(return_value=0))
+                self.assertTrue(poller.tick())
+                source = poller.snapshot.remotes["dev"]
+                self.assertEqual((source.available, source.status), (False, status))
+                # The first contact with a host fails while resolving its tmux instead.
+                with patch("mux15.discovery.sessions.remote_tmux", side_effect=(
+                        sessions.RemoteUnreachable if returncode == 255 else SystemExit)(stderr)):
+                    self.assertEqual(remote_snapshot("dev").status, status)
 
     def test_success_after_failure_uses_normal_interval(self):
         now = [0.0]

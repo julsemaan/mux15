@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import platform
-import shlex
 import stat
 import subprocess
 
@@ -90,7 +89,7 @@ def tmux(
             proc = subprocess.run(cmd, text=True, capture_output=capture, check=check, timeout=timeout, env=env)
         except subprocess.TimeoutExpired as exc:
             diagnostics.error(exc, handling="exit", reason="tmux_timeout")
-            raise SystemExit(f"{shlex.join(cmd)} timed out after {timeout:g} seconds") from None
+            raise SystemExit(f"tmux {args[0]} timed out after {timeout:g} seconds") from None
         except (OSError, subprocess.CalledProcessError) as exc:
             diagnostics.error(exc, handling="raise", reason="tmux_execution_failed")
             raise

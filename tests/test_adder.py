@@ -123,7 +123,8 @@ class AdderTest(unittest.TestCase):
 
         for key, expected in (("dev-box", "deploy"), "Switch to deploy on dev-box"), \
                 (("", "main"), "Track and open main on localhost"), \
-                (("",), "Collapse localhost"), (("down",), "down"), (ADD_HOST, "Add host"):
+                (("",), "Collapse localhost"), (("pending",), "pending"), \
+                (("down",), "Authenticate down"), (ADD_HOST, "Add host"):
             self.assertEqual(summary(key), expected)
         self.adder.toggle(("",))
         self.assertEqual(summary(("",)), "Expand localhost")

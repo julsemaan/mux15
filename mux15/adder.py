@@ -7,6 +7,7 @@ from typing import Literal
 
 from .finder import _match
 from .names import Target
+from .sessions import AUTH_STATUSES
 from .workspace import Host, Workspace, valid_session_name
 
 Key = tuple[str, ...]  # (host,) for a host, (host, name) for a session or create row, () for add host
@@ -40,6 +41,8 @@ class Row:
         if self.kind == "session":
             return "Switch" if self.tracked else "Track and open"
         if self.kind == "host":
+            if self.host.status in AUTH_STATUSES:
+                return "Authenticate"
             return ("Collapse" if self.expanded else "Expand") if self.has_children else ""
         return "Create" if self.kind == "create" else "Add host"
 

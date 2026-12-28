@@ -8,6 +8,8 @@ from . import diagnostics
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 SESSION_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+NAME_RULE = "Letters, numbers, _ -"  # SESSION_NAME_RE, as a hint under a field
+HOST_RULE = "SSH alias or user@host: letters, numbers, _ . - @"  # validate_host
 SESSION_ID_RE = re.compile(r"^\$\d+$")
 WINDOW_ID_RE = re.compile(r"^@\d+$")
 PANE_ID_RE = re.compile(r"^%\d+$")
@@ -20,7 +22,7 @@ SOCKET_GENERATION_SEPARATOR = "@"
 def validate_name(value: str, label: str = "name") -> str:
     if not NAME_RE.fullmatch(value):
         diagnostics.error(handling="exit", reason="invalid_name")
-        raise SystemExit(f"Invalid {label}: {value!r}. Must match [A-Za-z0-9_.-]{{1,64}}")
+        raise SystemExit(f"Invalid {label}: {value!r}. Use 1 to 64 letters, numbers, _ . or -")
     return value
 
 
@@ -28,7 +30,7 @@ def validate_session_name(value: str) -> str:
     """Validate names for new sessions. Targets may name existing sessions with dots."""
     if not SESSION_NAME_RE.fullmatch(value):
         diagnostics.error(handling="exit", reason="invalid_session_name")
-        raise SystemExit(f"Invalid session: {value!r}. Must match [A-Za-z0-9_-]{{1,64}}")
+        raise SystemExit(f"Invalid session: {value!r}. Use 1 to 64 letters, numbers, _ or -")
     return value
 
 
@@ -37,9 +39,7 @@ def validate_host(value: str) -> str:
     parts = value.split("@")
     if len(value) > 64 or len(parts) > 2 or not all(NAME_RE.fullmatch(part) for part in parts):
         diagnostics.error(handling="exit", reason="invalid_name")
-        raise SystemExit(
-            f"Invalid host: {value!r}. Must be [user@]host, each matching [A-Za-z0-9_.-], 64 chars max"
-        )
+        raise SystemExit(f"Invalid host: {value!r}. Use an SSH alias or user@host with up to 64 letters, numbers, _ . or -")
     if any(part.startswith("-") for part in parts):
         diagnostics.error(handling="exit", reason="host_option_prefix")
         raise SystemExit(f"Invalid host: {value!r}. Parts must not start with '-'")

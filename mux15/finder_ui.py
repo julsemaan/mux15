@@ -14,11 +14,12 @@ import time
 from . import operations, parking, runtime, sessions, tmux, tui
 from .errors import TransientError  # noqa: F401  re-exported for callers
 from .finder import FILTER_CATEGORIES, SCOPES, Finder, Row
-from .names import WindowTarget
+from .names import Target, WindowTarget
 from .popup_ui import LIST_TOP, Popup, clicked, read_mouse, retry as _retry, terminal
 from .workspace import Identity, Workspace
 
 FINDER_SCOPE_OPTION = "@mux15_finder_scope"
+UNAVAILABLE = "Unavailable"
 Commit = Callable[[Callable[[], bool]], None]
 FINDER_FILTERS_OPTION = "@mux15_finder_filters"
 
@@ -40,6 +41,7 @@ class _Popup(Popup):
         super().__init__(screen)
         self.finder = Finder(workspace)
         self.opening: Identity | None = None
+        self.opening_target: Target | None = None
         self.results: SimpleQueue[tuple[Commit | None, SystemExit | Exception | None]] = SimpleQueue()
         self.tabs: list[tuple[int, int, str]] = []
         self.filters_x = 0
@@ -141,7 +143,7 @@ class _Popup(Popup):
                 if self.retrying:
                     status += "  retrying: " + self.retrying
             elif self.finder.unavailable:
-                status = "Unavailable"
+                status = UNAVAILABLE
             elif self.finder.workspace.loading:
                 status = "Loading..."
             elif not rows:
@@ -154,10 +156,11 @@ class _Popup(Popup):
             return
         row = self.finder.selected_row
         if row is None or not row.available:
-            self.error = "Unavailable"
+            self.error = UNAVAILABLE
             return
         self.error = ""
         self.opening = row.key
+        self.opening_target = row.session.target
         self.retrying = ""
 
         def worker() -> None:
@@ -319,13 +322,14 @@ def run(
                     return True
                 destination = popup.finder.destination(popup.opening)
                 if error is None and (destination is None or not destination.available):
-                    popup.error = "Unavailable"
+                    popup.error = UNAVAILABLE
                 elif error is None:
                     committing = True
                     Thread(target=commit_worker, args=(commit,), name="mux15-finder-commit", daemon=True).start()
                     continue
                 else:
-                    popup.error = "Open failed: " + (str(error) or type(error).__name__)
+                    reason = operations.effect_error(operations.Effect("switch", popup.opening_target), error)
+                    popup.error = "Open failed: " + (reason or type(error).__name__)
                 popup.opening = None
                 popup.retrying = ""
                 committing = False
@@ -357,7 +361,7 @@ def _prepare_destination(row: Row, current_workspace: Callable[[], Workspace]) -
         # install an obsolete current-target marker in the existing sidebar.
         latest = Finder(current_workspace()).destination(row.key)
         if latest is None or not latest.available:
-            raise SystemExit("Destination is unavailable")
+            raise SystemExit(UNAVAILABLE)
         identity = dict(session_id=row.session.session_id, socket_path=row.session.socket_path,
                         window_id=row.window.window_id if row.window else "")
         if latest.agent is not None:

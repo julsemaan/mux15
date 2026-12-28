@@ -118,7 +118,7 @@ class FinderWorkerTest(unittest.TestCase):
             with self.subTest(latest=latest), patch.object(finder_ui.sessions, "existing_attach_command", return_value="prepared"), \
                     patch.object(operations, "navigate") as navigate:
                 commit = finder_ui._prepare_destination(row, lambda: latest)
-                with self.assertRaisesRegex(SystemExit, "unavailable"):
+                with self.assertRaisesRegex(SystemExit, finder_ui.UNAVAILABLE):
                     commit()
                 navigate.assert_not_called()
 

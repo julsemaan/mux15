@@ -29,6 +29,9 @@ class FakeWindow:
     def erase(self):
         self.writes = []
 
+    def clear(self):
+        self.erase()
+
     def addstr(self, y, x, text, attr=0):
         h, w = self.size
         assert 0 <= y < h and 0 <= x < w
@@ -517,6 +520,14 @@ class FinderUITest(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
         self.assertEqual(len(opened), 1)
         self.assertFalse(any("Open failed" in frame_text(frame) for frame in window.frames))
+
+    def test_open_failure_shows_only_the_reason(self):
+        def prepare(row):
+            raise SystemExit(f"find {row.session.target.format()} failed: target no longer exists")
+
+        window = FakeWindow(["\n"] + [lambda: (time.sleep(0.01), -1)[1]] * 20 + ["\x03"])
+        self.assertFalse(finder_ui.run(window, self.workspace, prepare_open=prepare))
+        self.assertTrue(frame_text(window.frames[-1]).endswith("Open failed: target no longer exists"))
 
     def test_cancel_during_backoff_stops_retrying(self):
         attempts = []

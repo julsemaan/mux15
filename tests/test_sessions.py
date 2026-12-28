@@ -497,11 +497,11 @@ class SessionOperationsTest(unittest.TestCase):
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                     "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
                     "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
-                    "dev", "tmux -L mux15.inner new-session -d -s work-one",
+                    "-o", "BatchMode=yes", "dev", "tmux -L mux15.inner new-session -d -s work-one",
                 ),
                 (
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
-                    "-o", "AddKeysToAgent=yes", "dev", "tmux -L mux15.inner kill-session -t work-one",
+                    "-o", "AddKeysToAgent=yes", "-o", "BatchMode=yes", "dev", "tmux -L mux15.inner kill-session -t work-one",
                 ),
             ],
         )
@@ -537,7 +537,7 @@ class SessionOperationsTest(unittest.TestCase):
                 "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                 "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
                 "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
-                "dev", "tmux -L mux15.inner rename-session -t work -- renamed",
+                "-o", "BatchMode=yes", "dev", "tmux -L mux15.inner rename-session -t work -- renamed",
             ),
         )
 
@@ -1414,6 +1414,81 @@ class SSHPreparationTest(unittest.TestCase):
 
         self.assertEqual(run.call_args.kwargs["timeout"], 60)
 
+    def authenticate(self, *results, enter=""):
+        """Run authenticate with ssh mocked; return its result, output and ssh commands."""
+        with (
+            patch.object(sessions, "ensure_ssh_agent") as agent,
+            patch.object(sessions.subprocess, "run", side_effect=results) as run,
+            patch("builtins.input", side_effect=[enter]) as pause,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            authenticated = sessions.authenticate("me@dev")
+        agent.assert_called_once_with()
+        return authenticated, output.getvalue(), run, pause
+
+    def test_authenticate_lets_ssh_prompt_and_returns_without_pausing(self):
+        authenticated, output, run, pause = self.authenticate(Mock(returncode=0))
+        self.assertTrue(authenticated)
+        self.assertEqual(output, "Authenticating me@dev...\n")
+        self.assertIn("BatchMode=no", run.call_args.args[0])
+        self.assertNotIn("stdin", run.call_args.kwargs)
+        run.assert_called_once()
+        pause.assert_not_called()
+
+    def test_authenticate_explains_failures_and_pauses(self):
+        changed = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n"
+        for probe, reason, hint in (
+            (Mock(returncode=255, stderr="dev: Permission denied (publickey).\n"), "auth failed", False),
+            (Mock(returncode=255, stderr=changed), "host key changed", True),
+            (subprocess.TimeoutExpired("ssh", 3), "timed out", False),
+        ):
+            with self.subTest(reason=reason):
+                authenticated, output, run, pause = self.authenticate(Mock(returncode=255), probe)
+                self.assertFalse(authenticated)
+                self.assertIn(f"Could not authenticate me@dev: {reason}\n", output)
+                self.assertEqual("ssh's warning above" in output, hint)
+                self.assertNotIn("ssh-keygen", output)
+                self.assertIn("BatchMode=yes", run.call_args.args[0])
+                pause.assert_called_once()
+
+    def test_authenticate_without_persistence_requires_a_working_batch_connection(self):
+        denied = Mock(returncode=255, stderr="dev: Permission denied (password).\n")
+        for probe, expected in ((denied, False), (Mock(returncode=0, stderr=""), True)):
+            with self.subTest(expected=expected), patch.object(sessions, "load_persistent_ssh", return_value=False):
+                authenticated, output, run, pause = self.authenticate(Mock(returncode=0), probe)
+                self.assertEqual(authenticated, expected)
+                self.assertEqual(run.call_count, 2)
+                self.assertIn("BatchMode=yes", run.call_args.args[0])
+                self.assertNotIn("ControlPath=none", run.call_args.args[0])
+                self.assertEqual("need persistent_ssh = true" in output, not expected)
+                self.assertEqual(pause.call_count, 0 if expected else 1)
+
+    def test_authenticate_cancelled_with_ctrl_c_does_not_pause(self):
+        authenticated, _, run, pause = self.authenticate(KeyboardInterrupt())
+        self.assertFalse(authenticated)
+        run.assert_called_once()
+        pause.assert_not_called()
+
+    def test_batch_commands_forbid_prompts(self):
+        command = ssh_command("-n", "dev", "true", batch=True)
+        self.assertEqual(command[-5:], ("-o", "BatchMode=yes", "-n", "dev", "true"))
+        self.assertNotIn("BatchMode=yes", ssh_command("dev", "true"))
+
+    def test_failure_reasons(self):
+        changed = "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n"
+        for stderr, reason, auth in (
+            ("Host key verification failed.\n", "unknown host key", True),
+            (changed, "host key changed", True),
+            ("me@dev: Permission denied (publickey,password).", "auth failed", True),
+            ("ssh: Could not resolve hostname dev: Name or service not known", "unknown host", False),
+            ("ssh: connect to host dev port 22: Connection timed out", "timed out", False),
+            ("first line\nlast line\n", "last line", False),
+            ("", "", False),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(sessions.failure_reason(stderr), reason)
+                self.assertEqual(sessions.auth_status(stderr), reason if auth else None)
+
     def test_probe_hosts_runs_checks_in_parallel_and_preserves_host_order(self):
         barrier = threading.Barrier(2)
 
@@ -1498,7 +1573,7 @@ class TmuxOverlayTest(unittest.TestCase):
                     "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                     "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
                     "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
-                    "dev", "tmux -L mux15.inner new-session -d -s work",
+                    "-o", "BatchMode=yes", "dev", "tmux -L mux15.inner new-session -d -s work",
                 ),
             ],
         )
@@ -1522,7 +1597,7 @@ class TmuxOverlayTest(unittest.TestCase):
                 "ssh", "-o", "ConnectTimeout=2", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
                 "-o", "AddKeysToAgent=yes", "-o", "ControlMaster=auto",
                 "-o", "ControlPath=~/.ssh/mux15-%C", "-o", "ControlPersist=10m",
-                "dev", sessions._SSH_INSTALL_OVERLAY,
+                "-o", "BatchMode=yes", "dev", sessions._SSH_INSTALL_OVERLAY,
             ),
         )
         self.assertEqual(install.kwargs["input"], sessions._remote_overlay_contents())

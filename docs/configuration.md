@@ -236,7 +236,7 @@ For example:
 hosts = ["my-remote-machine"]
 ```
 
-Changes to `hosts` apply while mux15 runs, whether you edit the file or use `＋ add host` and `Ctrl-D` in the Sessions popup. In-app edits keep the file's comments and layout. Hosts added at runtime skip the interactive SSH check that runs at startup, so their key must already be in the SSH agent or work without a passphrase. Otherwise the host shows `auth failed`; load the key with `ssh-add` or restart mux15. Tracked sessions on a removed host stay tracked and show as unavailable until you add the host back.
+Changes to `hosts` apply while mux15 runs, whether you edit the file or use `＋ add host` and `Ctrl-D` in the Sessions popup. In-app edits keep the file's comments and layout. Hosts added at runtime skip the interactive SSH check that runs at startup. If one needs a passphrase, password, 2FA code or host key confirmation, it shows `auth failed` or `unknown host key`; [authenticate it](usage.md#authenticate-a-host) from the Sessions popup. Removing a host in the popup also untracks its sessions in the current cockpit; the sessions keep running on the host. If you remove a host by editing the file, its sessions stay tracked and show as unavailable until you add the host back.
 
 By default, mux15 makes OpenSSH reuse one authenticated transport per host with `ControlMaster=auto`, `ControlPersist=10m`, and `ControlPath=~/.ssh/mux15-%C`. Later discovery polls, switches, creates, and kills avoid repeating TCP setup, key exchange, and authentication. Control sockets remain for 10 minutes after the last use.
 

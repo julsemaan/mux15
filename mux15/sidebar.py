@@ -30,8 +30,8 @@ from .config import (
     load_status_timeout,
     load_timing,
 )
-from .names import PaneTarget, Target, validate_session_name
-from .workspace import NAME_RULE, RETRYING_STATUSES, AgentActivity, name_conflicts, visible_agents
+from .names import NAME_RULE, PaneTarget, Target, validate_session_name
+from .workspace import RETRYING_STATUSES, AgentActivity, name_conflicts, visible_agents
 from .runtime import _focused_agent_id as _focused_agent_id
 
 
@@ -43,6 +43,12 @@ _ORDER_GAP = "  "
 _COLLAPSE = {False: "«", True: "<<"}  # keyed by ASCII mode
 _MORE = {"up": {False: "↑ more", True: "^ more"}, "down": {False: "↓ more", True: "v more"}}  # keyed by ASCII mode
 _SEPARATOR = {False: " · ", True: " - "}  # keyed by ASCII mode
+# Host problems Enter starts fixing, with the footer's word for what it does.
+_ENTER_FIXES = {**dict.fromkeys(sessions.AUTH_STATUSES, "authenticate"), sessions.MUX15_MISSING: "install"}
+_ACTION_RUNNING = "another action is still running"
+_SESSIONS_CHANGING = "another action is still changing sessions"
+_RENAME_UNAVAILABLE = "Session unavailable; rename a running session"
+_KILL_UNAVAILABLE = "Session unavailable; press {} to remove"
 MOVE_SCROLL_INTERVAL = 0.2
 MOVE_HANDLE_WIDTH = 3
 MOUSE_RECOVERY_WINDOW = 1.0
@@ -90,6 +96,7 @@ class SidebarState:
     favorites: list[Target] = field(default_factory=list)
     status: str = ""
     status_region: Literal["sessions", "agents"] = "sessions"
+    status_error: bool = False
     status_deadline: float | None = None
     rang_bells: set[Target] = field(default_factory=set)
     scroll_offset: int | None = None
@@ -626,8 +633,8 @@ def _sync_active_session(
     ):
         return interrupted
     if status in RETRYING_STATUSES:
-        # Startup moves a host from "connecting…" to "mux15 missing" under an overlay already on screen.
-        stale = retry is not None and (status == sessions.MUX15_MISSING) != (retry.overlay == sessions.MUX15_MISSING)
+        # A host can move between statuses with different screens under an overlay already on screen.
+        stale = retry is not None and _status_screen(status) != _status_screen(retry.overlay)
         if (interrupted != target or stale) and not run(Effect("show_reconnecting", target, automatic=True, message=status)):
             return interrupted
         return marker_after_submit(target)
@@ -646,6 +653,11 @@ def _sync_active_session(
     if status == "unavailable" and interrupted != target:
         return marker_after_submit(target) if run(Effect("show_unavailable", target, automatic=True)) else interrupted
     return interrupted if interrupted == target else None
+
+
+def _status_screen(status: str | None) -> str | None:
+    """Status with its own right-pane screen; None for those sharing the plain reconnecting one."""
+    return status if status in (sessions.MUX15_MISSING, *sessions.AUTH_STATUSES) else None
 
 
 def _overlay_status(effect: Effect) -> str | None:
@@ -726,7 +738,7 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
     slots = {target: slot for slot, target in enumerate(favorites[:9], 1)}
     out: list[Entry] = []
     for target in favorites:
-        status = "restoring…" if sessions.remote_restoring(target) else _target_status(target, snapshot)
+        status = sessions.RESTORING if sessions.remote_restoring(target) else _target_status(target, snapshot)
         out.append(Entry(
             target.session,
             "session",
@@ -739,7 +751,7 @@ def _entries(snapshot: SessionSnapshot, favorites: list[Target] | None = None) -
         ))
     return out or [
         Entry("No sessions yet", "empty"),
-        Entry(f"Press {'Enter' if _ascii() else '↵'} or click Sessions", "hint"),
+        Entry(f"Press {_enter_key()} or click Sessions", "hint"),
     ]
 
 
@@ -1052,6 +1064,7 @@ def _clear_status(state: SidebarState) -> None:
     state.status = ""
     state.status_deadline = None
     state.status_region = "sessions"
+    state.status_error = False
 
 
 def _set_status(
@@ -1059,9 +1072,12 @@ def _set_status(
     message: str,
     timeout: float,
     region: Literal["sessions", "agents"] = "sessions",
+    *,
+    error: bool = False,
 ) -> None:
     state.status = message
     state.status_region = region
+    state.status_error = error
     state.status_deadline = time.monotonic() + timeout
 
 
@@ -1120,6 +1136,7 @@ def _apply_effect(
             result.error,
             status_timeout,
             "agents" if effect.kind == "kill_agent" else "sessions",
+            error=True,
         )
         _log_effect_applied(result, state)
         return False
@@ -1192,6 +1209,7 @@ def _apply_effect(
             result.error,
             status_timeout,
             "agents" if effect.kind == "kill_agent" else "sessions",
+            error=True,
         )
     _log_effect_applied(result, state)
     return False
@@ -2284,6 +2302,10 @@ _cell_width = tui.cell_width
 _format_duration = tui.format_duration
 
 
+def _enter_key() -> str:
+    return "Enter" if _ascii() else "↵"
+
+
 def _truncate_cells(text: str, width: int) -> str:
     return tui.truncate_cells(text, width, ascii=_ascii())
 
@@ -2330,7 +2352,8 @@ def _entry_lines(
                 return [first]
             status = (entry.status or "unavailable").replace("…", "...") if _ascii() else (entry.status or "unavailable")
             branch = "`-" if _ascii() else "└─"
-            return [first, _truncate_cells(f"  {branch} {status}", width)]
+            fix = f"{_SEPARATOR[_ascii()]}{_enter_key()} to fix" if entry.status in _ENTER_FIXES else ""
+            return [first, _truncate_cells(f"  {branch} {status}{fix}", width)]
         prefix = f"{pointer} {icon[kind]} "
         first = prefix + _truncate_cells(entry.label, max(0, width - _cell_width(prefix) - _cell_width(bell))) + bell
         return [first]
@@ -2519,7 +2542,7 @@ def _draw_entries(
 
 def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) -> list[tuple[str, str]]:
     """Key hints for the focused row; `entry` is None when nothing actionable is selected."""
-    enter = "Enter" if _ascii() else "↵"
+    enter = _enter_key()
     if moving:
         return [("click", "place"), ("Esc", "cancel")]
     resize = (f"{keys['resize_inc']}/{keys['resize_dec']}", "resize")
@@ -2529,7 +2552,7 @@ def _footer_hints(entry: Entry | None, keys: dict[str, str], *, moving: bool) ->
         return [("Left/Right" if _ascii() else "←/→", "order"), resize]
     if entry.kind == "agent":
         return [(enter, "jump"), (keys["kill"], "kill"), resize]
-    hints = [(enter, "open"), (keys["rename"], "rename")]
+    hints = [(enter, _ENTER_FIXES.get(entry.status, "open")), (keys["rename"], "rename")]
     if entry.tracked:
         hints.append((keys["remove"], "remove"))
     return hints + [(keys["kill"], "kill")]
@@ -2721,6 +2744,7 @@ def _draw(
     move_target_entry: int | None = None,
     pane_active: bool = True,
     status_region: str = "sessions",
+    status_error: bool = False,
     agent_scroll_offset: int | None = None,
     compact: bool = False,
     active_agent_pane: PaneTarget | None = None,
@@ -2739,7 +2763,7 @@ def _draw(
     message_row = 1
     message_attr = _color("hints") or curses.A_DIM
     status = status.replace("\r", " ").replace("\n", " ")
-    if status_region == "agents" and status:
+    if status and (status_error or status_region == "agents"):
         message_attr = (_color("danger") or 0) | curses.A_BOLD
         message = _truncate_cells(f"{_icons()['unavailable']} {status}", max(1, w))
     else:
@@ -3209,9 +3233,9 @@ def run(stdscr: curses.window) -> None:
         )
 
     def show_status(
-        message: str, region: Literal["sessions", "agents"] = "sessions"
+        message: str, region: Literal["sessions", "agents"] = "sessions", *, error: bool = False
     ) -> None:
-        _set_status(state, message, status_timeout, region)
+        _set_status(state, message, status_timeout, region, error=error)
 
     def sync_cursor() -> None:
         curses.curs_set(1 if state.add_view == "name" else 0)
@@ -3275,9 +3299,9 @@ def run(stdscr: curses.window) -> None:
         if not queue_effect(effect, input_id):
             if effect.kind == "save_favorites" and effect.previous_favorites is not None:
                 _apply_effect(EffectResult(
-                    effect, effect.previous_favorites, error="another action is still running",
+                    effect, effect.previous_favorites, error=_ACTION_RUNNING,
                 ), state, poller, status_timeout)
-            show_status("another action is still running")
+            show_status(_ACTION_RUNNING)
             return False
         if effect.kind in ("switch", "add_switch", "show_reconnecting") and isinstance(effect.target, Target):
             pending_navigation = (effect.target, None, None)
@@ -3348,14 +3372,14 @@ def run(stdscr: curses.window) -> None:
             entry = entries[index]
             if action == "remove":
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                     return None
                 return _transition(state, "remove_session", current_target)
             if entry.target not in poller.snapshot.sessions:
-                show_status(f"Session unavailable; press {sidebar_keys['remove']} to remove")
+                show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                 return None
             if actions.busy:
-                show_status("another action is still running")
+                show_status(_ACTION_RUNNING)
                 return None
             if read_prompt(f"kill {current_target.format()}? y/N").key_code != ord("y"):
                 return None
@@ -3491,7 +3515,7 @@ def run(stdscr: curses.window) -> None:
         if source is None:
             return
         if actions.blocks_favorite_changes:
-            show_status("another action is still changing sessions")
+            show_status(_SESSIONS_CHANGING)
         elif source not in state.favorites:
             show_status("session disappeared during move")
         elif destination in state.favorites and source != destination:
@@ -3515,14 +3539,14 @@ def run(stdscr: curses.window) -> None:
     published_state: tuple[object, ...] | None = None
     popup_process: subprocess.Popen | None = None
 
-    def open_popup(command: str, name: str) -> None:
+    def open_popup(name: str, *command: str) -> None:
         """Start a popup launcher unless one is already showing."""
         nonlocal popup_process
         if popup_process is None:
             try:
-                popup_process = _launch_popup(command)
+                popup_process = _launch_popup(*command)
             except OSError as error:
-                show_status(f"Could not open {name}: {error}")
+                show_status(f"Could not open {name}: {error}", error=True)
 
     def publish_workspace(current_target: Target | None, current_agent: str | None) -> None:
         nonlocal published_workspace, published_state
@@ -3550,7 +3574,7 @@ def run(stdscr: curses.window) -> None:
         nonlocal last_render_outcome, last_render_log, last_drawn_render_id
         status = (state.status, state.status_deadline) if state.status else None
         if compact and status is not None and status != notified_status:
-            cockpit.tmux.tmux("display-message", "-t", cockpit.TARGET, state.status, check=False)
+            cockpit.show_message(state.status, status_timeout)
             notified_status = status
         elif status is None:
             notified_status = None
@@ -3592,7 +3616,7 @@ def run(stdscr: curses.window) -> None:
             frozenset(state.agent_alerts), spinner_frame,
             int(time.time()) if any(entry.kind == "agent" for entry in agent_entries) else None,
             state.agent_ordering,
-            state.add_button_selected, state.move_source, state.move_target, compact,
+            state.add_button_selected, state.move_source, state.move_target, compact, state.status_error,
         )
         render_id = debug.new_id("render")
         render_trace = {
@@ -3620,6 +3644,7 @@ def run(stdscr: curses.window) -> None:
                             add_button_selected=state.add_button_selected,
                             move_source_entry=move_src_entry, move_target_entry=move_tgt_entry,
                             pane_active=poller.pane_active, status_region=state.status_region,
+                            status_error=state.status_error,
                             agent_scroll_offset=state.agent_scroll_offset, compact=compact,
                             active_agent_pane=active_agent_pane, sidebar_keys=sidebar_keys,
                         )
@@ -3649,6 +3674,7 @@ def run(stdscr: curses.window) -> None:
         while True:
             if popup_process is not None and popup_process.poll() is not None:
                 popup_process = None
+                poller.refresh()  # The popup may have authenticated a host.
             if last_event is not None:
                 safe_event = event_burst_safe(last_event)
                 if safe_event:
@@ -3801,9 +3827,12 @@ def run(stdscr: curses.window) -> None:
                 except (OSError, UnicodeError, SystemExit) as error:
                     # Keep polling the current hosts while the file is mid-edit or invalid.
                     diagnostics.error(error, handling="status", operation="reload_hosts")
-                    show_status(str(error))
+                    show_status(str(error), error=True)
                 else:
                     if hosts is not None:
+                        if hosts:
+                            # Startup skips the agent without hosts; discovery's ssh inherits it from here.
+                            sessions.ensure_ssh_agent()
                         poller.set_hosts(hosts)
             if not burst_count and not actions.busy:
                 tracking = operations.tracking_snapshot(tracking_revision)
@@ -3855,7 +3884,7 @@ def run(stdscr: curses.window) -> None:
                         )
                 except SystemExit as error:
                     diagnostics.error(error, handling="status", operation="sync_active_session")
-                    show_status(str(error))
+                    show_status(str(error), error=True)
             if not burst_count:
                 render_sidebar(now, current_target, agent_alert, force=force_render)
                 force_render = False
@@ -4029,11 +4058,11 @@ def run(stdscr: curses.window) -> None:
                         effect = _rename_key(state, key, poller.snapshot.sessions)
                     except SystemExit as error:
                         diagnostics.error(error, handling="status", operation="rename_key", input_id=input_id)
-                        show_status(str(error))
+                        show_status(str(error), error=True)
                     else:
                         if effect:
                             if actions.busy:
-                                show_status("another action is still running")
+                                show_status(_ACTION_RUNNING)
                             else:
                                 sync_cursor()
                                 mark_input(dispatch(effect, input_id), "submit_effect")
@@ -4374,7 +4403,7 @@ def run(stdscr: curses.window) -> None:
                     and find_bounds[0] <= mouse_col < find_bounds[1]
                 ):
                     if _mouse_activates(mouse_state):
-                        open_popup("find-work", "Find")
+                        open_popup("Find", "find-work")
                         trace_mouse_decision(mouse_input_id, "find_work", row, mouse_col)
                         mark_input(True, "find_work")
                     continue
@@ -4466,7 +4495,7 @@ def run(stdscr: curses.window) -> None:
                     and mouse_col >= add_col
                 ):
                     if _mouse_activates(mouse_state):
-                        open_popup("add-session", "Sessions")
+                        open_popup("Sessions", "add-session")
                         trace_mouse_decision(mouse_input_id, "open_add", row, mouse_col)
                         mark_input(True, "open_add")
                     else:
@@ -4635,7 +4664,7 @@ def run(stdscr: curses.window) -> None:
                     entry = agent_entries[state.agent_selected_index]
                     if entry.kind == "agent" and entry.pane_target:
                         if actions.busy:
-                            show_status("another action is still running", "agents")
+                            show_status(_ACTION_RUNNING, "agents")
                         else:
                             confirmation = read_prompt(
                                 f"kill {entry.label} in {entry.pane_target.target.format()}? y/N",
@@ -4683,21 +4712,21 @@ def run(stdscr: curses.window) -> None:
                 mark_input(True, "navigate")
             elif key == ord(sidebar_keys["move_up"]):
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                 else:
                     effect = _transition(state, "move_session_up")
             elif key == ord(sidebar_keys["move_down"]):
                 if actions.blocks_favorite_changes:
-                    show_status("another action is still changing sessions")
+                    show_status(_SESSIONS_CHANGING)
                 else:
                     effect = _transition(state, "move_session_down")
             elif key == ord(sidebar_keys["rename"]) and state.focused_region == "sessions" and entries:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target and entry.tracked:
                     if actions.blocks_favorite_changes:
-                        show_status("another action is still changing sessions")
+                        show_status(_SESSIONS_CHANGING)
                     elif entry.target not in poller.snapshot.sessions:
-                        show_status("Session unavailable; rename a running session")
+                        show_status(_RENAME_UNAVAILABLE)
                     else:
                         _start_rename(state, entry.target)
                         sync_cursor()
@@ -4706,14 +4735,14 @@ def run(stdscr: curses.window) -> None:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target:
                     if actions.blocks_favorite_changes:
-                        show_status("another action is still changing sessions")
+                        show_status(_SESSIONS_CHANGING)
                     else:
                         effect = _transition(state, "remove_session", entry.target)
             elif key in (10, 13, curses.KEY_ENTER):
                 state.scroll_offset = None
                 mark_layout_dirty()
                 if state.add_button_selected:
-                    open_popup("add-session", "Sessions")
+                    open_popup("Sessions", "add-session")
                     mark_input(True, "activate_add_button")
                     continue
                 if not entries:
@@ -4723,6 +4752,8 @@ def run(stdscr: curses.window) -> None:
                 if entry.target:
                     if entry.status in RETRYING_STATUSES:
                         effect = Effect("show_reconnecting", target=entry.target, message=entry.status)
+                        if entry.status in sessions.AUTH_STATUSES:
+                            open_popup("Authenticate", "auth-host", entry.target.host)
                     else:
                         effect = _transition(state, "switch", entry.target)
             elif key == ord(sidebar_keys["kill"]):
@@ -4732,7 +4763,7 @@ def run(stdscr: curses.window) -> None:
                 if entry.kind != "session" or not entry.target:
                     continue
                 if entry.target not in poller.snapshot.sessions:
-                    show_status(f"Session unavailable; press {sidebar_keys['remove']} to remove")
+                    show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                     continue
                 if read_prompt(f"kill {entry.target.format()}? y/N").key_code != ord("y"):
                     continue
@@ -4756,10 +4787,10 @@ def run(stdscr: curses.window) -> None:
         debug.flush()
 
 
-def _launch_popup(command: str) -> subprocess.Popen:
-    """Run a popup launcher (find-work, add-session) without blocking the sidebar."""
+def _launch_popup(*command: str) -> subprocess.Popen:
+    """Run a popup launcher (find-work, add-session, auth-host) without blocking the sidebar."""
     return subprocess.Popen(
-        shlex.split(cockpit._mux15_command(command)),
+        shlex.split(cockpit._mux15_command(*command)),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -4807,6 +4838,14 @@ def main() -> int:
                 return 0
             except KeyboardInterrupt as error:
                 diagnostics.error(error, handling="retry", operation="sidebar_wrapper")
+            except SystemExit as error:
+                if not isinstance(error.code, str):
+                    raise
+                # The pane closes with this process, so keep the message up until it is read.
+                diagnostics.error(error, handling="reported", operation="sidebar_wrapper")
+                print(f"mux15: {error.code}")
+                input("\nPress Enter to close.")
+                return 1
     finally:
         stop.set()
         diagnostics.close()

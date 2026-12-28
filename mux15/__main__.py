@@ -34,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("sidebar", help=argparse.SUPPRESS)
     sub.add_parser("finder", help=argparse.SUPPRESS)
     sub.add_parser("adder", help=argparse.SUPPRESS)
+    for name in ("auth-host", "auth-host-prompt"):
+        sub.add_parser(name, help=argparse.SUPPRESS).add_argument("host")
     sub.add_parser("tmux-path", help=argparse.SUPPRESS)
     install_remote = sub.add_parser("install-remote", help=argparse.SUPPRESS)
     install_remote.add_argument("host")
@@ -224,8 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit("Usage: mux15 tmux --target <target> [tmux args...]")
             target = parse_target(tmux_args[1])
             # ponytail: no TTY on the ssh hop, so no remote attach. `switch` covers that.
-            command = sessions.host_command(
-                target, sessions.inner_argv(target.host, *tmux_args[2:]), "-o", "BatchMode=yes")
+            command = sessions.host_command(target, sessions.inner_argv(target.host, *tmux_args[2:]))
         diagnostics.flush()
         os.execvpe(command[0], command, sessions.bundle_env())
     args = build_parser().parse_args(argv)
@@ -306,6 +307,10 @@ def main(argv: list[str] | None = None) -> int:
         return cockpit.find_work()
     if args.command == "add-session":
         return cockpit.add_session()
+    if args.command == "auth-host":
+        return cockpit.auth_host(args.host)
+    if args.command == "auth-host-prompt":
+        return 0 if sessions.authenticate(args.host) else 1
     if args.command in (None, "cockpit"):
         return cockpit.cockpit()
     if args.command == "init":
@@ -391,12 +396,22 @@ def main(argv: list[str] | None = None) -> int:
             for host in config.load_hosts():
                 print(host)
         else:
-            {"add": config.add_host, "remove": config.remove_host}[args.host_action](args.host)
+            {"add": config.add_host, "remove": operations.remove_host}[args.host_action](args.host)
         return 0
     if args.command == "create":
         target = Target("local", args.session) if args.create_kind == "local" else Target("ssh", args.session, args.host)
         operations.create_and_switch(target)
         return 0
+
+
+def _report(message: str) -> int:
+    """Report a CLI failure and return its exit code."""
+    if os.environ.get(cockpit.KEY_BOUND_ENV):
+        # Built-in defaults for both timeouts, because an invalid config may be what failed.
+        cockpit.show_message(message, config.DEFAULT_STATUS_TIMEOUT, timeout=config.Timing().local_command_timeout)
+        return 0  # run-shell opens view mode over the active pane for a non-zero exit
+    print(message, file=sys.stderr)
+    return 1
 
 
 def run_cli(argv: list[str] | None = None) -> int:
@@ -406,27 +421,32 @@ def run_cli(argv: list[str] | None = None) -> int:
         diagnostics.error(error, handling="reported", operation="cli")
         command = Path(str(error.cmd[0] if isinstance(error.cmd, (list, tuple)) else error.cmd)).name
         reason = (error.stderr or error.stdout or "").strip() or f"exit status {error.returncode}"
-        print(f"mux15: {command} failed: {reason}", file=sys.stderr)
+        return _report(f"mux15: {command} failed: {reason}")
     except OSError as error:
         diagnostics.error(error, handling="reported", operation="cli")
         reason = error.strerror or str(error)
         detail = f"{error.filename}: {reason}" if error.filename else reason
-        print(f"mux15: {detail}", file=sys.stderr)
+        return _report(f"mux15: {detail}")
     except UnicodeError as error:
         diagnostics.error(error, handling="reported", operation="cli")
-        print(f"mux15: text decoding failed: {error}", file=sys.stderr)
+        return _report(f"mux15: text decoding failed: {error}")
     except subprocess.SubprocessError as error:
         diagnostics.error(error, handling="reported", operation="cli")
-        print(f"mux15: subprocess failed: {error}", file=sys.stderr)
+        return _report(f"mux15: subprocess failed: {error}")
     except BaseException as error:
         if isinstance(error, SystemExit) and error.code in (None, 0):
             diagnostics.log("cli_exit", outcome="completed", exit_code=0)
-        else:
-            diagnostics.error(error, handling="cancel" if isinstance(error, KeyboardInterrupt) else "propagate", operation="cli")
+            raise
+        if isinstance(error, KeyboardInterrupt):
+            diagnostics.error(error, handling="cancel", operation="cli")
+            return 130
+        if isinstance(error, SystemExit) and isinstance(error.code, str):
+            diagnostics.error(error, handling="reported", operation="cli")
+            return _report(f"mux15: {error.code}")
+        diagnostics.error(error, handling="propagate", operation="cli")
         raise
     finally:
         diagnostics.flush()
-    return 1
 
 
 if __name__ == "__main__":
