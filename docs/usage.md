@@ -110,7 +110,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 kill-agent <target> <pane-id>` | Send `SIGTERM` to the foreground job of a pane. The shell survives. |
 | `mux15 host add <host>` / `host remove <host>` / `host list` | Edit or print `hosts` in `config.toml`. |
 | `mux15 kill-server` | Kill the selected outer mux15 server. |
-| `mux15 tmux [args...]` | Run mux15's tmux with the arguments unchanged, for example `mux15 tmux -L mux15.inner ls`. `-L` after `tmux` goes to tmux. |
+| `mux15 tmux [args...]` | Run mux15's tmux with the arguments unchanged, for example `mux15 tmux -L mux15.inner ls`. `-L` after `tmux` goes to tmux. `--target <target>` right after `tmux` runs the command on that target's host against `mux15.inner`. |
 
 The optional `region` for `focus-sidebar` is `sessions`, `agents`, `add`, `remove`, `kill`, `alert`, `previous_agent`, `next_agent`, `previous_session`, or `next_session`.
 

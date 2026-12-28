@@ -156,6 +156,32 @@ class MainTest(unittest.TestCase):
             handling="fallback", operation="server_clients_probe", returncode=9, server="work",
         )
 
+    def test_tmux_passthrough_runs_on_the_target_host(self):
+        remote = sessions.ssh_command("-o", "BatchMode=yes", "dev", sessions.shell_join(
+            ("/opt/mux15/tmux", "-L", "mux15.inner", "send-keys", "-t", "%12", "make test", "Enter")))
+        self.assertIn("'make test'", remote[-1])
+        cases = (
+            (["--target", "ssh:dev:work", "send-keys", "-t", "%12", "make test", "Enter"], remote),
+            (["--target", "here:work", "list-panes", "-a"], ("tmux", "-L", "mux15.inner", "list-panes", "-a")),
+            (["-L", "mux15.inner", "ls"], ["tmux", "-L", "mux15.inner", "ls"]),
+            (["--target"], None),
+        )
+        for arguments, expected in cases:
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(MAIN_MODULE.os, "execvpe", side_effect=SystemExit(0)) as execute,
+                patch.object(sessions, "remote_tmux", return_value="/opt/mux15/tmux"),
+                patch("mux15.tmux.tmux_executable", return_value="tmux"),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main(["tmux", *arguments])
+            if expected is None:
+                execute.assert_not_called()
+                self.assertIn("Usage: mux15 tmux --target", str(raised.exception))
+            else:
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args[:2], (expected[0], expected))
+
     def test_version_prints_without_configuring_or_starting_cockpit(self):
         output = StringIO()
         with (

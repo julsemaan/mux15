@@ -700,10 +700,15 @@ def _inner_server_env() -> dict[str, str]:
     return env
 
 
+def host_command(target: Target, argv: tuple[str, ...], *ssh_options: str) -> tuple[str, ...]:
+    """argv as run on target's host: unchanged locally, wrapped in ssh for a remote one."""
+    return argv if target.kind == "local" else ssh_command(*ssh_options, target.host or "", shell_join(argv))
+
+
 def _run_inner(operation: str, target: Target, argv: tuple[str, ...], **kwargs: object) -> str:
     if target.kind == "local":
         return _run(operation, target, argv, env=_inner_server_env(), **kwargs)
-    return _run(operation, target, ssh_command(target.host or "", shell_join(argv)), **kwargs)
+    return _run(operation, target, host_command(target, argv), **kwargs)
 
 
 def _remote_overlay_contents() -> str:

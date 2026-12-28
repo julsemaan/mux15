@@ -15,11 +15,14 @@ mux15 tmux send-keys -t %12 'make test' Enter                   # type into a pa
 mux15 tmux capture-pane -p -t %12 -S -100                       # read its last 100 lines and the screen
 ```
 
-For another host's tmux, run it there:
+For another host's tmux, put `--target` first:
 
 ```sh
-ssh dev mux15 tmux -L mux15.inner list-panes -a
+mux15 tmux --target ssh:dev:work list-panes -a
+mux15 tmux --target ssh:dev:work send-keys -t %12 'make test' Enter
 ```
+
+The target only picks the host and its `mux15.inner` server. Address panes with tmux's own `-t`.
 
 ## Tracked sessions
 

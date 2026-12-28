@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     resurrect_parser = sub.add_parser("resurrect", help=argparse.SUPPRESS)
     resurrect_parser.add_argument("action", choices=("restore", "save", "forget"))
     resurrect_parser.add_argument("--no-pane-contents", action="store_true")
-    sub.add_parser("tmux", help="run mux15's tmux with the given arguments", add_help=False)
+    sub.add_parser("tmux", help="run mux15's tmux with the given arguments, on another host with --target <target> first", add_help=False)
     sub.add_parser("find-work", help="find a session, window, pane, or agent")
     sub.add_parser("add-session", help="open the Sessions popup to manage sessions and hosts")
     attachment_exit = sub.add_parser("attachment-exited", help=argparse.SUPPRESS)
@@ -218,9 +218,16 @@ def main(argv: list[str] | None = None) -> int:
     if (status := run_warm(argv)) is not None:
         return status
     if (tmux_args := _tmux_arguments(argv)) is not None:
-        executable = tmux.tmux_executable()
+        command = [tmux.tmux_executable(), *tmux_args]
+        if tmux_args[:1] == ["--target"]:
+            if len(tmux_args) < 2:
+                raise SystemExit("Usage: mux15 tmux --target <target> [tmux args...]")
+            target = parse_target(tmux_args[1])
+            # ponytail: no TTY on the ssh hop, so no remote attach. `switch` covers that.
+            command = sessions.host_command(
+                target, sessions.inner_argv(target.host, *tmux_args[2:]), "-o", "BatchMode=yes")
         diagnostics.flush()
-        os.execvpe(executable, [executable, *tmux_args], sessions.bundle_env())
+        os.execvpe(command[0], command, sessions.bundle_env())
     args = build_parser().parse_args(argv)
     if args.command == "open-file":
         return open_file.dispatch(args, tmux=tmux.tmux_executable())
