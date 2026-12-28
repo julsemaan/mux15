@@ -3830,6 +3830,9 @@ def run(stdscr: curses.window) -> None:
                     show_status(str(error), error=True)
                 else:
                     if hosts is not None:
+                        if hosts:
+                            # Startup skips the agent without hosts; discovery's ssh inherits it from here.
+                            sessions.ensure_ssh_agent()
                         poller.set_hosts(hosts)
             if not burst_count and not actions.busy:
                 tracking = operations.tracking_snapshot(tracking_revision)

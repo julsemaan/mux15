@@ -3952,12 +3952,21 @@ class AddRunLoopTest(OperationTestCase):
         return " ".join(str(item[3]) for item in screen.calls if item[0] == "addnstr")
 
     def test_config_host_edit_is_sent_to_the_status_worker(self):
-        watcher = unittest.mock.Mock(hosts=())
-        watcher.changed_hosts.side_effect = [("dev",)] + [None] * 20
-        with patch("mux15.sidebar._HostsWatcher", return_value=watcher):
-            self._run_add_flow([-1, -1, STOP], snapshot())
+        for hosts, agent_calls in ((("dev",), 1), ((), 0)):
+            with self.subTest(hosts=hosts):
+                watcher = unittest.mock.Mock(hosts=())
+                watcher.changed_hosts.side_effect = [hosts] + [None] * 20
+                with (
+                    patch("mux15.sidebar._HostsWatcher", return_value=watcher),
+                    patch(
+                        "mux15.sidebar.sessions.ensure_ssh_agent",
+                        side_effect=lambda: self.poller.set_hosts.assert_not_called(),
+                    ) as ensure_agent,
+                ):
+                    self._run_add_flow([-1, -1, STOP], snapshot())
 
-        self.poller.set_hosts.assert_called_once_with(("dev",))
+                self.assertEqual(ensure_agent.call_count, agent_calls)
+                self.poller.set_hosts.assert_called_once_with(hosts)
 
     def test_invalid_config_shows_status_and_keeps_hosts(self):
         cases = (
