@@ -169,6 +169,30 @@ class MainTest(unittest.TestCase):
         configure_server.assert_not_called()
         cockpit.assert_not_called()
 
+    def test_build_info_prints_without_configuring_or_starting_cockpit(self):
+        stamped = {"commit": "abc", "date": "2026-01-02T03:04:05Z", "branch": "main", "release": True}
+        cases = (
+            (stamped, "abc", "2026-01-02T03:04:05Z", "main", "release"),
+            (stamped | {"branch": "", "release": False}, "abc", "2026-01-02T03:04:05Z", "unknown", "dev"),
+            ({}, "unknown", "unknown", "unknown", "dev"),
+        )
+        for info, commit, date, branch, build in cases:
+            output = StringIO()
+            with (
+                self.subTest(info=info),
+                redirect_stdout(output),
+                patch("mux15.__main__.build_info.read", return_value=info),
+                patch("mux15.__main__._configure_server") as configure_server,
+                patch("mux15.__main__.cockpit.cockpit") as cockpit,
+            ):
+                self.assertEqual(main(["build-info"]), 0)
+                self.assertEqual(output.getvalue(), (
+                    f"version: {__version__}\ncommit:  {commit}\ndate:    {date}\n"
+                    f"branch:  {branch}\nbuild:   {build}\n"
+                ))
+                configure_server.assert_not_called()
+                cockpit.assert_not_called()
+
     def test_resurrect_dispatches_without_configuring_a_server(self):
         for action in ("restore", "save", "forget"):
             with (

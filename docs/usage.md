@@ -87,6 +87,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | --- | --- |
 | `mux15` or `mux15 cockpit` | Launch or attach the cockpit. |
 | `mux15 version` | Print the mux15 version. |
+| `mux15 build-info` | Print the version, commit, commit date, branch, and whether this is a release or dev build. |
 | `mux15 init` | Create missing `config.toml` and `wrapper.tmux.conf` files. |
 | `mux15 list` | List discovered local and remote targets. |
 | `mux15 find-work` | Open Find in an existing cockpit. |

@@ -35,6 +35,12 @@ owned() {
 	return 1
 }
 
+# Run Python through the temporary uv.
+run_python() {
+	"$tmp/uv/uv" run --no-project --managed-python \
+		--python "$PYTHON_VERSION" python "$@"
+}
+
 uninstall() {
 	if owned "$LINK"; then
 		rm -f "$LINK"
@@ -71,15 +77,17 @@ install() {
 	package="mux15${MUX15_VERSION:+==$MUX15_VERSION}"
 	if [ -n "$branch" ]; then
 		say "preparing branch $branch"
-		encoded_branch="$("$tmp/uv/uv" run --no-project --managed-python \
-			--python "$PYTHON_VERSION" python -c \
+		encoded_branch="$(run_python -c \
 			'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$branch")"
 		curl -LsSf "https://github.com/julsemaan/mux15/archive/refs/heads/$encoded_branch.tar.gz" \
 			-o "$tmp/source.tar.gz"
 		mkdir "$tmp/source"
 		tar -xzf "$tmp/source.tar.gz" -C "$tmp/source" --strip-components=1
-		"$tmp/uv/uv" run --no-project --managed-python \
-			--python "$PYTHON_VERSION" python "$tmp/source/tools/fetch_tmux.py"
+		run_python "$tmp/source/tools/fetch_tmux.py"
+		# Branches forked before this tool existed don't have it.
+		if [ -f "$tmp/source/tools/stamp_build.py" ]; then
+			run_python "$tmp/source/tools/stamp_build.py" --branch "$branch"
+		fi
 		package="$tmp/source"
 	fi
 

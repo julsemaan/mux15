@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-from . import __version__, agents, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, sessions, tmux
+from . import __version__, agents, build_info, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, sessions, tmux
 from .config import ensure_config
 from .discovery import discover
 from .entrypoint import run_warm
@@ -29,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("cockpit", help="launch or attach cockpit")
     sub.add_parser("version", help="show mux15 version")
+    sub.add_parser("build-info", help="show the commit, date, branch and release status of this build")
     sub.add_parser("paste-image", help="save the laptop clipboard image and print its path")
     open_file.add_arguments(sub.add_parser("open-file", help="open a file link in this window's Neovim"))
     sub.add_parser("sidebar", help=argparse.SUPPRESS)
@@ -219,6 +220,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if args.command == "version":
         print(__version__)
+        return 0
+    if args.command == "build-info":
+        info = build_info.read()
+        print(f"version: {__version__}")
+        for field in ("commit", "date", "branch"):
+            print(f"{field + ':':<8} {info.get(field) or 'unknown'}")
+        print(f"build:   {'release' if info.get('release') else 'dev'}")
         return 0
     if args.command == "tmux-path":
         executable = tmux.tmux_executable()

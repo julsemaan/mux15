@@ -1,7 +1,7 @@
 PYTHON ?= uv run python
 PEXPECT_DIR ?= /tmp/pexpect-pkg
 
-.PHONY: test lint coverage fetch-tmux build-check check-versions test-node check dev-install test-e2e test-e2e-docker bump-version demo
+.PHONY: test lint coverage fetch-tmux stamp-build build-check check-versions test-node check dev-install test-e2e test-e2e-docker bump-version demo
 
 test:
 	$(PYTHON) -m unittest discover -s tests -t .
@@ -16,7 +16,10 @@ coverage:
 fetch-tmux:
 	$(PYTHON) tools/fetch_tmux.py
 
-build-check: fetch-tmux
+stamp-build:
+	$(PYTHON) tools/stamp_build.py $(STAMP_ARGS)
+
+build-check: fetch-tmux stamp-build
 	rm -rf build dist
 	uv build
 	$(PYTHON) -m twine check dist/*
