@@ -458,6 +458,8 @@ PyPI, npm and the GitHub release share one version. `tools/version.py` lists eve
 
 GitHub doesn't run CI on pull requests opened by the workflow token, so `make check` in the publish run is the gate.
 
+`mux15 build-info` reads git in a checkout, and `mux15/_build_info.json` everywhere else. `tools/stamp_build.py` writes that file from git during `make build-check`, or from `.git_archival.txt` when `install.sh --branch` installs a GitHub tarball. Only `build-publish.yaml` passes `--release`, so every other build reports `dev`.
+
 If the build fails before anything is published, rerun it or fix `main` and prepare the next patch. After a registry has published, never reuse the version. Rerun the failed jobs, or release a new patch.
 
 Repository setup:

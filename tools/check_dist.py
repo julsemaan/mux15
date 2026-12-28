@@ -36,6 +36,7 @@ LICENSE_PATHS = frozenset(
     )
 )
 PROVENANCE_PATH = "mux15/_vendor/tmux/provenance.json"
+BUILD_INFO_PATH = "mux15/_build_info.json"
 RESURRECT_DIR = "mux15/_vendor/tmux_resurrect"
 _SUPPORTED_ARCHITECTURES = frozenset({"x86_64", "amd64", "aarch64", "arm64"})
 RAW_ARCHIVES = frozenset(artifact.filename for artifact in ARTIFACTS)
@@ -139,6 +140,10 @@ def _check_wheel(path: Path) -> None:
                 info = archive.getinfo(name)
                 _check_resurrect_file(archive.read(name), bool((info.external_attr >> 16) & 0o111),
                                       staged_executable, suffix, "wheel")
+            _check_staged_file(
+                archive.read(_member_for_exact_name(names, BUILD_INFO_PATH)),
+                BUILD_INFO_PATH, "wheel", "build info",
+            )
             _check_provenance(
                 archive.read(_member_for_exact_name(names, PROVENANCE_PATH)), str(path)
             )
@@ -179,6 +184,12 @@ def _check_sdist(path: Path) -> None:
                     raise ValueError(f"cannot read resurrect file in {path}: {suffix}")
                 _check_resurrect_file(extracted.read(), bool(member.mode & 0o111),
                                       staged_executable, suffix, "source distribution")
+            extracted = archive.extractfile(members[_member_for_suffix(set(members), BUILD_INFO_PATH)])
+            if extracted is None:
+                raise ValueError(f"cannot read build info in {path}")
+            _check_staged_file(
+                extracted.read(), BUILD_INFO_PATH, "source distribution", "build info"
+            )
             name = _member_for_suffix(set(members), PROVENANCE_PATH)
             extracted = archive.extractfile(members[name])
             if extracted is None:

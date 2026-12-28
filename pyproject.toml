@@ -44,6 +44,7 @@ include = ["mux15*"]
 
 [tool.setuptools.package-data]
 mux15 = [
+    "_build_info.json",
     "tmux-overlay.conf",
     "_vendor/tmux/*/tmux",
     "_vendor/tmux/licenses/*",

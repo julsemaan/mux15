@@ -17,9 +17,12 @@ fetch-tmux:
 	$(PYTHON) tools/fetch_tmux.py
 
 build-check: fetch-tmux
-	rm -rf build dist
-	uv build
-	$(PYTHON) -m twine check dist/*
+	set -e; \
+	trap 'rm -f mux15/_build_info.json' EXIT; \
+	$(PYTHON) tools/stamp_build.py $(STAMP_ARGS); \
+	rm -rf build dist; \
+	uv build; \
+	$(PYTHON) -m twine check dist/*; \
 	$(PYTHON) tools/check_dist.py dist
 
 check-versions:

@@ -149,6 +149,10 @@ def main() -> None:
             log.unlink()
             archive.unlink()
             check(marker)
+            output = subprocess.check_output(
+                [str(Path.home() / ".local/bin/mux15"), "build-info"], cwd=work, text=True,
+            )
+            assert f"branch:  {BRANCH}\n" in output and "build:   dev\n" in output, output
 
         subprocess.run(["sh", str(installer)], cwd=work, check=True)
         check("published")

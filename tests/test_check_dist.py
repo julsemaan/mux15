@@ -38,6 +38,7 @@ class CheckDistWheelTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"resurrect")
             path.chmod(0o755 if executable else 0o644)
+        (root / check_dist.BUILD_INFO_PATH).write_bytes(b"build info")
         provenance = root / check_dist.PROVENANCE_PATH
         provenance.parent.mkdir(parents=True, exist_ok=True)
         source = "https://example.invalid/tmux-builds"
@@ -77,6 +78,7 @@ class CheckDistWheelTest(unittest.TestCase):
         member_prefix: str = "",
         license_contents: dict[str, bytes] | None = None,
         resurrect_modes: dict[str, int] | None = None,
+        build_info: bytes | None = b"build info",
     ) -> None:
         if provenance is None:
             provenance = (path.parent / check_dist.PROVENANCE_PATH).read_bytes()
@@ -95,6 +97,8 @@ class CheckDistWheelTest(unittest.TestCase):
             for name in check_dist.LICENSE_PATHS:
                 archive.writestr(f"{member_prefix}{name}", license_contents[name])
             archive.writestr(f"{member_prefix}{check_dist.PROVENANCE_PATH}", provenance)
+            if build_info is not None:
+                archive.writestr(f"{member_prefix}{check_dist.BUILD_INFO_PATH}", build_info)
             if duplicate_name is not None:
                 info = ZipInfo(duplicate_name)
                 info.external_attr = 0o755 << 16
@@ -121,6 +125,7 @@ class CheckDistWheelTest(unittest.TestCase):
         provenance: bytes | None = None,
         license_contents: dict[str, bytes] | None = None,
         resurrect_modes: dict[str, int] | None = None,
+        build_info: bytes | None = b"build info",
     ) -> None:
         if provenance is None:
             provenance = (path.parent / check_dist.PROVENANCE_PATH).read_bytes()
@@ -150,6 +155,10 @@ class CheckDistWheelTest(unittest.TestCase):
             info.mode = 0o644
             info.size = len(provenance)
             archive.addfile(info, io.BytesIO(provenance))
+            if build_info is not None:
+                info = tarfile.TarInfo(f"{root}/{check_dist.BUILD_INFO_PATH}")
+                info.size = len(build_info)
+                archive.addfile(info, io.BytesIO(build_info))
             if duplicate_name is not None:
                 content = contents[duplicate_name]
                 info = tarfile.TarInfo(f"{root}/{duplicate_name}")
@@ -285,18 +294,19 @@ class CheckDistWheelTest(unittest.TestCase):
                                 checker(path)
 
 
-    def _check(self, distribution: str, resurrect_modes: dict[str, int | None]) -> None:
+    def _check(self, distribution: str, resurrect_modes: dict[str, int | None],
+               build_info: bytes | None = b"build info") -> None:
         with tempfile.TemporaryDirectory() as tempdir:
             root = Path(tempdir)
             contents = {name: b"tmux" for name in check_dist.BINARY_PATHS}
             self._stage_binaries(root, contents)
             if distribution == "wheel":
                 path = root / "mux15.whl"
-                self._write_wheel(path, contents, resurrect_modes=resurrect_modes)
+                self._write_wheel(path, contents, resurrect_modes=resurrect_modes, build_info=build_info)
                 checker = check_dist._check_wheel
             else:
                 path = root / "mux15.tar.gz"
-                self._write_sdist(path, contents, resurrect_modes=resurrect_modes)
+                self._write_sdist(path, contents, resurrect_modes=resurrect_modes, build_info=build_info)
                 checker = check_dist._check_sdist
             with patch.object(check_dist, "PROJECT_ROOT", root):
                 checker(path)
@@ -319,6 +329,13 @@ class CheckDistWheelTest(unittest.TestCase):
             with self.subTest(distribution=distribution):
                 with self.assertRaisesRegex(ValueError, "missing or duplicates"):
                     self._check(distribution, {helper: None})
+
+    def test_check_dist_rejects_missing_or_stale_build_info(self):
+        for distribution in ("wheel", "sdist"):
+            for content, message in ((None, "missing or duplicates"), (b"stale", "does not match staged build info")):
+                with self.subTest(distribution=distribution, content=content):
+                    with self.assertRaisesRegex(ValueError, message):
+                        self._check(distribution, {}, build_info=content)
 
 
 class CheckDistHostBinaryTest(unittest.TestCase):

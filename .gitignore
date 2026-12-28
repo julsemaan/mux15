@@ -9,6 +9,7 @@ dist/
 *.egg-info/
 .eggs/
 mux15/_vendor/tmux/
+mux15/_build_info.json
 release-assets/
 tools/demo/out/
 node_modules/

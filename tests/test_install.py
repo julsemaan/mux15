@@ -84,6 +84,15 @@ target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(b"fake bundled tmux")
 '''
 
+FAKE_STAMP = r'''
+import json
+import os
+import sys
+
+with open(os.environ["TEST_LOG"], "a") as log:
+    log.write(json.dumps({"kind": "stamp", "args": sys.argv[1:]}) + "\n")
+'''
+
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
@@ -102,15 +111,12 @@ class InstallTests(unittest.TestCase):
         self.write_executable(self.uv, FAKE_UV)
         self.write_executable(self.fake_bin / "curl", FAKE_CURL)
         self.archive = self.root / "source.tar.gz"
-        with tarfile.open(self.archive, "w:gz") as archive:
-            for name, content in {
-                "tools/fetch_tmux.py": FAKE_FETCH,
-                "pyproject.toml": '[project]\nname = "mux15"\nversion = "1.0.0"\n',
-            }.items():
-                payload = content.encode()
-                info = tarfile.TarInfo("mux15-test-source/" + name)
-                info.size = len(payload)
-                archive.addfile(info, io.BytesIO(payload))
+        self.source = {
+            "tools/fetch_tmux.py": FAKE_FETCH,
+            "tools/stamp_build.py": FAKE_STAMP,
+            "pyproject.toml": '[project]\nname = "mux15"\nversion = "1.0.0"\n',
+        }
+        self.write_archive()
         self.env = {
             "PATH": f"{self.fake_bin}{os.pathsep}{os.defpath}",
             "HOME": str(self.home),
@@ -122,6 +128,14 @@ class InstallTests(unittest.TestCase):
             "TEST_UV": str(self.uv),
             "TEST_ARCHIVE": str(self.archive),
         }
+
+    def write_archive(self):
+        with tarfile.open(self.archive, "w:gz") as archive:
+            for name, content in self.source.items():
+                payload = content.encode()
+                info = tarfile.TarInfo("mux15-test-source/" + name)
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
 
     @staticmethod
     def write_executable(path, source):
@@ -204,14 +218,17 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(download["url"], "https://github.com/julsemaan/mux15/archive/refs/heads/feature%2Fimage%20paste.tar.gz")
         self.assertTrue(any(arg in ("-o", "--output") or arg.startswith("--output=") for arg in download["args"]))
         runs = [event for event in self.events("uv") if event["args"][0] == "run"]
-        self.assertEqual(len(runs), 2)
+        self.assertEqual(len(runs), 3)
         for run in runs:
             self.assertEqual(run["args"][:6], ["run", "--no-project", "--managed-python", "--python", "3.14", "python"])
         self.assertIn("-c", runs[0]["args"])
         self.assertTrue(any(arg.endswith("tools/fetch_tmux.py") for arg in runs[1]["args"]))
+        stamps = self.events("stamp")
+        self.assertEqual([stamp["args"] for stamp in stamps], [["--branch", "feature/image paste"]])
         installs = self.installs()
         self.assertEqual(len(installs), 1)
         install = installs[0]
+        self.assertLess(self.events().index(stamps[0]), self.events().index(install))
         self.assertTrue(install["project"], "uv did not receive the extracted source directory")
         self.assertTrue(install["prepared"], "tool install ran before bundled tmux preparation")
         self.assertIn("--upgrade", install["args"])
@@ -220,6 +237,15 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn("-e", install["args"])
         self.assertTrue(Path(install["source"]).is_absolute())
         self.assertLess(next(i for i, event in enumerate(self.events()) if event["kind"] == "fetch"), self.events().index(install))
+        self.assert_cleaned()
+
+    def test_branch_without_stamp_tool_still_installs(self):
+        del self.source["tools/stamp_build.py"]
+        self.write_archive()
+        result = self.run_installer("--branch", "old")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.events("stamp"), [])
+        self.assertEqual(len(self.installs()), 1)
         self.assert_cleaned()
 
     def test_preparation_failures_never_install_and_clean_temp_files(self):
