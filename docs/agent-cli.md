@@ -93,7 +93,7 @@ Inside a mux15 session, the commands above are handed to the cockpit's sidebar. 
 - Both ends need a mux15 version with this feature, so rebuild your sandbox image and update remote hosts.
 - If a remote host also runs its own cockpit with the same name, either cockpit may answer. Use `here:` targets there, or name one cockpit with `-L`.
 
-`mux15 tmux` commands never go through the cockpit.
+`mux15 tmux` commands never go through the cockpit, so on a remote host `local:` can mean two machines. In `list` output it is the cockpit's machine, but in `mux15 tmux --target` it is the one you type on. Don't pass a `local:` target from `list` to `--target` there.
 
 ## Finding yourself
 

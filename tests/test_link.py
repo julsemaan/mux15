@@ -164,11 +164,12 @@ time.sleep(60)
     def test_remote_command_runs_link_over_batch_ssh(self):
         opened = object.__new__(link.HostLink)
         opened.host = 'me@dev'
-        with patch('mux15.sessions.ssh_command', side_effect=lambda *args: args):
-            command = opened._command()
-        self.assertEqual(command[:4], ('-T', '-o', 'BatchMode=yes', 'me@dev'))
-        self.assertTrue(command[4].startswith('exec '))
-        self.assertIn('link', command[4])
+        with patch('mux15.sessions.ssh_command', side_effect=lambda *args, batch=False: (batch, args)):
+            batch, command = opened._command()
+        self.assertTrue(batch)
+        self.assertEqual(command[:2], ('-T', 'me@dev'))
+        self.assertTrue(command[2].startswith('exec '))
+        self.assertIn('link', command[2])
 
 
 class ServeTests(unittest.TestCase):

@@ -155,8 +155,8 @@ class HostLink:
         if self.host is None:
             return sys.executable, '-P', '-m', 'mux15', 'link'
         from . import sessions
-        return sessions.ssh_command('-T', '-o', 'BatchMode=yes', self.host,
-                                    'exec ' + sessions.remote_mux15_command('link'))
+        return sessions.ssh_command('-T', self.host,
+                                    'exec ' + sessions.remote_mux15_command('link'), batch=True)
 
     def _run(self) -> None:
         while not self._closed.is_set():
