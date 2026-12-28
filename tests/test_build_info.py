@@ -40,6 +40,7 @@ class BuildInfoTest(unittest.TestCase):
         (self.root / ".git").write_text("gitdir: elsewhere\n")  # a worktree has a file here
         self.stamp.write_text(json.dumps(STAMPED))
         self.assertEqual(build_info.read(), GIT | {"release": False})
+        self.assertIn("--no-show-signature", self.git.call_args_list[0].args[0])
 
     def test_stamp_is_read_without_checkout(self):
         self.stamp.write_text(json.dumps(STAMPED))

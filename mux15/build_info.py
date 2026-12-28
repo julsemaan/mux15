@@ -14,7 +14,7 @@ def from_git(root: Path) -> dict:
     def git(*args: str) -> str:
         return subprocess.run(["git", "-C", str(root), *args],
                               capture_output=True, text=True, check=True).stdout.strip()
-    commit, date = git("log", "-1", "--format=%H%n%cI").splitlines()
+    commit, date = git("log", "-1", "--no-show-signature", "--format=%H%n%cI").splitlines()
     return {"commit": commit, "date": date, "branch": git("branch", "--show-current")}
 
 
