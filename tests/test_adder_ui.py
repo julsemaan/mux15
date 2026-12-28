@@ -11,6 +11,7 @@ from mux15.names import Target
 from mux15.operations import EffectResult
 from mux15.popup_ui import LIST_TOP
 from mux15.sessions import MUX15_MISSING
+from mux15.workspace import Host, Session
 from tests.test_adder import adder_workspace
 from tests.test_finder_ui import FakeWindow, frame_text
 
@@ -251,6 +252,16 @@ class AdderUITest(unittest.TestCase):
         # A previous error must not hide the confirmation prompt.
         _, window = self.run_ui(self.select("pending", ("pending",)) + ["\n", "\x04", "\x03"])
         self.assertTrue(any("remove host pending? y/N" in frame_text(frame) for frame in window.frames))
+
+    def test_remove_prompt_shortens_only_the_host_in_a_narrow_popup(self):
+        host = "h" * 53
+        self.workspace = adder_workspace(
+            sessions=tuple(Session(Target("ssh", name, host), "$1", "/remote") for name in ("one", "two")),
+            hosts=(Host(host, True, True, None, ("one", "two")),))
+        _, window = self.run_ui(self.select("", (host,)) + ["\x04", "\x03"], size=(20, 62))
+        writes = {y: text for y, x, text, _ in window.frames[-1][0] if y == 19}
+        self.assertRegex(writes[19], r"^remove host h+(…|\.\.\.) and untrack 2 sessions\? y/N$")
+        self.assertIn(host, frame_text(window.frames[-1]))  # The host row still shows the full name
 
     def test_host_field_saves_valid_host_and_reports_invalid(self):
         to_add_host = [curses.KEY_DOWN] * 50 + ["\n"]

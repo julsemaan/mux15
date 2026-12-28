@@ -75,7 +75,9 @@ class _Popup(Popup):
             # Counts saved tracked sessions, so an offline host reports them too.
             count = sum(session.target.host == self.removing for session in self.adder.workspace.sessions)
             untrack = f" and untrack {count} session{'s' if count > 1 else ''}" if count else ""
-            return f"remove host {self.removing}{untrack}? y/N"
+            # Shorten only the host, so put() doesn't clip the warning or y/N.
+            prefix, suffix = "remove host ", f"{untrack}? y/N"
+            return prefix + tui.truncate_cells(self.removing, self.width - 1 - len(prefix + suffix)) + suffix
         if self.notice:
             return self.notice
         row = self.adder.selected_row
