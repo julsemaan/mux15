@@ -42,6 +42,41 @@ Run these on the machine that runs the cockpit. For a named cockpit, put `-L <na
 
 A target is `here:<session>`, `local:<session>` or `ssh:<host>:<session>`. `here:` is the machine you type the command on.
 
+## `list --json` format
+
+```json
+{
+  "version": 1,
+  "current": {"target": "ssh:dev:work", "window_id": "@3"},
+  "sessions": [
+    {
+      "target": "ssh:dev:work",
+      "kind": "ssh",
+      "host": "dev",
+      "session": "work",
+      "session_id": "$17",
+      "socket_path": "/tmp/tmux-1000/mux15.inner",
+      "available": true,
+      "windows": [
+        {
+          "window_id": "@3",
+          "index": 1,
+          "name": "tests",
+          "agents": [{"pane_id": "%12", "name": "Claude Code", "state": "working"}]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `current` is what the right pane shows, or null. Its `window_id` can be null.
+- `sessions` is in sidebar order, so the first one is slot 1 for `mux15 move`.
+- `host` is null for local sessions. `session_id` and `socket_path` are null until the sidebar has seen the session.
+- An unreachable session has `available: false` and keeps its last known windows.
+
+`version` changes only when a field is removed, renamed or changes type. New fields can appear at any time, so ignore fields you don't know.
+
 ## Finding yourself
 
 `list --json` identifies a session by `socket_path` and `session_id`. This prints yours:

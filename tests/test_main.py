@@ -14,6 +14,7 @@ from mux15 import __version__, diagnostics
 from mux15.__main__ import _tmux_socket_dir, main
 from mux15.discovery import SessionSnapshot, SourceSnapshot
 from mux15.names import Target
+from mux15.workspace import Session, Workspace, workspace_to_json
 from tests import disable_session_restore
 
 
@@ -734,11 +735,19 @@ class MainTest(unittest.TestCase):
             main(["host", "list"])
         self.assertEqual(output.getvalue(), "me@prod\n")
 
-    def test_list_json_prints_the_published_workspace(self):
+    def test_list_json_prints_the_public_format(self):
+        published = workspace_to_json(Workspace((Session(Target("local", "work"), "$1", "/tmp/sock"),)))
         output = StringIO()
-        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value='{"version":1}'), redirect_stdout(output):
+        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value=published), redirect_stdout(output):
             main(["list", "--json"])
-        self.assertEqual(output.getvalue(), '{"version":1}\n')
+        decoded = json.loads(output.getvalue())
+        self.assertEqual(decoded["version"], 1)
+        self.assertEqual([session["target"] for session in decoded["sessions"]], ["local:work"])
+
+    def test_list_json_from_another_sidebar_version_asks_for_a_restart(self):
+        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value='{"version":1}'), \
+             self.assertRaisesRegex(SystemExit, "^Sidebar in cockpit work runs another mux15 version. Restart the cockpit.$"):
+            main(["-L", "work", "list", "--json"])
 
     def test_list_json_without_a_sidebar_names_the_cockpit(self):
         # No server, and a server whose sidebar has not published yet.

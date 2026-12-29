@@ -21,6 +21,7 @@ from .names import (
     server_socket,
     validate_server,
 )
+from .workspace import workspace_from_json, workspace_to_cli_json
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -362,10 +363,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "list" and args.json:
         try:
-            print(runtime.read_workspace())
+            print(workspace_to_cli_json(workspace_from_json(runtime.read_workspace())))
         except (OSError, subprocess.CalledProcessError) as error:
             diagnostics.error(error, handling="exit", operation="read_workspace")
             raise SystemExit(f"No running sidebar in cockpit {config.current_server()}") from error
+        except ValueError as error:
+            diagnostics.error(error, handling="exit", operation="workspace_from_json")
+            raise SystemExit(f"Sidebar in cockpit {config.current_server()} runs another mux15 version. Restart the cockpit.") from error
         return 0
     if args.command == "list":
         snapshot = discover()

@@ -275,6 +275,38 @@ def workspace_to_json(workspace: Workspace) -> str:
     }, ensure_ascii=False, separators=(",", ":"))
 
 
+def workspace_to_cli_json(workspace: Workspace) -> str:
+    """Encode the public `list --json` format documented in docs/agent-cli.md.
+
+    Its version is independent of the sidebar snapshot's. Bump it when a field is removed, renamed or retyped.
+    """
+    current = None
+    if workspace.current:
+        session = next(session for session in workspace.sessions if session.key == workspace.current[:4])
+        current = {
+            "target": session.target.format(),
+            "window_id": workspace.current[4] if len(workspace.current) > 4 else None,
+        }
+    return json.dumps({
+        "version": 1,
+        "current": current,
+        "sessions": [{
+            "target": session.target.format(), "kind": session.target.kind, "host": session.target.host,
+            "session": session.target.session,
+            # A session the sidebar never saw has a placeholder ID and no socket.
+            "session_id": session.session_id if session.socket_path else None,
+            "socket_path": session.socket_path or None,
+            "available": session.available,
+            "windows": [{
+                "window_id": window.window_id, "index": window.index, "name": window.name,
+                "agents": [{
+                    "pane_id": agent.pane_target.pane_id, "name": agent.name, "state": agent.state,
+                } for agent in window.agents],
+            } for window in session.windows],
+        } for session in workspace.sessions],
+    }, ensure_ascii=False, separators=(",", ":"))
+
+
 def _json_field(obj: object, name: str, kind: type):
     if not isinstance(obj, dict) or name not in obj or type(obj[name]) is not kind:
         raise ValueError(f"Invalid workspace field: {name}")
