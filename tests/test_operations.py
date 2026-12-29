@@ -1074,6 +1074,37 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         ensure.assert_called_once_with(target)
         self.assertEqual(config.load_sessions(), [self.work, target])
 
+    def test_track_survives_navigation_to_the_same_target_during_remote_restore(self):
+        target = Target("ssh", "new", "dev")
+
+        def navigate_to_target(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), explicit=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=navigate_to_target), \
+             patch.object(operations.sessions, "ensure_created") as ensure:
+            operations.track(target)
+        ensure.assert_called_once_with(target)
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
+    def test_track_aborts_when_the_target_is_invalidated_during_remote_restore(self):
+        target = Target("ssh", "new", "dev")
+
+        def invalidate(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), invalidated=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=invalidate), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "changed while it was being created"):
+            operations.track(target)
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
     def test_track_allows_recreation_again_after_untrack(self):
         with patch.object(operations.sessions, "ensure_created"), \
              patch.object(cockpit, "current_target", return_value=None):

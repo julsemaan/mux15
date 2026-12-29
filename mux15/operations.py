@@ -172,7 +172,10 @@ def _explicit_background(effect: Effect) -> bool:
 
 
 def _recovery_current(effect: Effect, state: dict, target: Target) -> bool:
-    return ((effect.recovery_launch == state["launch"] or _explicit_background(effect))
+    if _explicit_background(effect):
+        # Navigation renews the revision too; only a kill, rename or untrack invalidates the target.
+        return target.format() not in state["invalidated"]
+    return (effect.recovery_launch == state["launch"]
             and effect.recovery_revision == state.get("revisions", {}).get(target.format(), ""))
 
 
