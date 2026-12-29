@@ -1046,14 +1046,13 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertIn("#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}", hook)
         self.assertIn("#{==:#{@mux15_attachment_target},#{@mux15_current_target}}", hook)
         self.assertIn("#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}", hook)
-        unsuccessful = "#{||:#{pane_dead_status},#{pane_dead_signal}}"
         identity = (
             "#{&&:#{&&:#{pane_dead},#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}},"
             "#{&&:#{==:#{@mux15_attachment_target},#{@mux15_current_target}},"
             "#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}}}"
         )
         self.assertIn(
-            f"if-shell -F '#{{&&:{unsuccessful},{identity}}}' {{ "
+            f"if-shell -F '{identity}' {{ "
             "set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_target", hook,
         )
         self.assertIn("set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_generation '#{pane_pid}'", hook)

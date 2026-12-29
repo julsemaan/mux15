@@ -1728,7 +1728,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(launch.call_count, 6)
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
-    def test_clean_detach_does_not_retry_but_failure_markers_do(self, _timing):
+    def test_only_failure_markers_retry(self, _timing):
         for target, healthy in (
             (Target("local", "work"), snapshot(local=("work",))),
             (Target("ssh", "work", "dev"), snapshot(
@@ -1764,7 +1764,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         cockpit = sidebar.cockpit
         target = Target("local", "work")
         for exit_status, signal, generation, attachment_target, expected, preparation, failed in (
-            ("0", "", "123", target.format(), "", False, False),
+            ("0", "", "123", target.format(), "", False, True),
             ("1", "", "123", target.format(), "", False, True),
             ("0", "TERM", "123", target.format(), "", False, True),
             ("1", "", "122", target.format(), "", False, False),
