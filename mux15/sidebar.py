@@ -3860,6 +3860,8 @@ def run(stdscr: curses.window) -> None:
                 and not actions.busy
                 and getattr(poller, "refresh_pending", False) is not True
                 and not awaiting_navigation_sample
+                # Recovery focuses the right pane, which would receive the rest of the name.
+                and state.add_view is None
             ):
                 try:
                     if (

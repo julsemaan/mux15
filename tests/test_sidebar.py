@@ -6828,6 +6828,33 @@ class SidebarDrawTest(OperationTestCase):
 
         sync_active_session.assert_not_called()
 
+    def test_automatic_session_actions_wait_while_rename_is_open(self):
+        old = Target("local", "old")
+        for keys, recovers in (([ord("e"), -1, -1], False), ([ord("e"), -1, 27, -1, -1], True)):
+            with self.subTest(keys=keys):
+                poller = unittest.mock.Mock(launch_id=None,
+                    snapshot=snapshot(local=("old",)), current_target=old, bell_target=None,
+                    current_agent=None, pane_active=True, refresh_pending=False,
+                    startup_deadline=0,
+                )
+                poller.tick.return_value = False
+                screen = FakeScreen([*keys, STOP], size=(10, 40))
+                with (
+                    patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+                    patch("mux15.sidebar.DiscoveryPoller"),
+                    patch("mux15.sidebar.load_hosts", return_value=[]),
+                    patch("mux15.config.load_sessions", return_value=[old]),
+                    patch("mux15.cockpit.current_target", return_value=old),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._mouse_mask"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._sync_active_session", return_value=None) as sync_active_session,
+                ):
+                    run(screen)
+
+                self.assertTrue(any(call[0] == "addnstr" and "mux15 / Rename" in call[3] for call in screen.calls))
+                self.assertEqual(sync_active_session.called, recovers)
+
     def test_rename_refresh_does_not_recover_active_session_from_stale_snapshot(self):
         for old, renamed, stale in (
             (
