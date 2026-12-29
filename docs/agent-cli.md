@@ -22,7 +22,7 @@ mux15 tmux --target ssh:dev:work list-panes -a
 mux15 tmux --target ssh:dev:work send-keys -t %12 'make test' Enter
 ```
 
-The target only picks the host and its `mux15.inner` server. Address panes with tmux's own `-t`.
+The target only picks the host and its `mux15.inner` server, so `-L` and `-S` before the tmux command are rejected. Address panes with tmux's own `-t`.
 
 ## Tracked sessions
 

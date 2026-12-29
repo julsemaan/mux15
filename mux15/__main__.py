@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getopt
 from pathlib import Path
 import os
 import shutil
@@ -216,6 +217,17 @@ def _tmux_arguments(argv: list[str]) -> list[str] | None:
     return argv[index + 1:] if index < len(argv) and argv[index] == "tmux" else None
 
 
+def _reject_socket_options(args: list[str]) -> None:
+    """Refuse -L and -S among tmux's global options: they would override the target's server."""
+    try:
+        # tmux's own getopt string. Parsing stops at the tmux command, whose options are its own.
+        options, _ = getopt.getopt(args, "2c:CDdf:hlL:NqS:T:uUvV")
+    except getopt.GetoptError as error:
+        raise SystemExit(f"mux15 tmux --target: {error}") from None
+    if any(option in ("-L", "-S") for option, _ in options):
+        raise SystemExit("mux15 tmux --target always uses mux15.inner. Drop -L and -S, or omit --target.")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if (status := run_warm(argv)) is not None:
@@ -226,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             if len(tmux_args) < 2:
                 raise SystemExit("Usage: mux15 tmux --target <target> [tmux args...]")
             target = parse_target(tmux_args[1])
+            _reject_socket_options(tmux_args[2:])
             # ponytail: no TTY on the ssh hop, so no remote attach. `switch` covers that.
             command = sessions.host_command(target, sessions.inner_argv(target.host, *tmux_args[2:]))
         diagnostics.flush()

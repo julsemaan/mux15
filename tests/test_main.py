@@ -182,6 +182,36 @@ class MainTest(unittest.TestCase):
                 execute.assert_called_once()
                 self.assertEqual(execute.call_args.args[:2], (expected[0], expected))
 
+    def test_targeted_tmux_passthrough_rejects_socket_options(self):
+        cases = (
+            ("-L x ls", "always uses mux15.inner"),
+            ("-Lx ls", "always uses mux15.inner"),
+            ("-S /p ls", "always uses mux15.inner"),
+            ("-S/p ls", "always uses mux15.inner"),
+            ("-uLx ls", "always uses mux15.inner"),
+            ("-c sh -S /p ls", "always uses mux15.inner"),
+            ("-f /dev/null -L x ls", "always uses mux15.inner"),
+            ("-Z -L x ls", "option -Z not recognized"),
+            ("capture-pane -p -t %12 -S -100", None),
+            ("-f /dev/null -T clipboard ls", None),
+            ("-c -L ls", None),
+            ("-- ls", None),
+        )
+        for arguments, error in cases:
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(MAIN_MODULE.os, "execvpe", side_effect=SystemExit(0)) as execute,
+                patch("mux15.tmux.tmux_executable", return_value="tmux"),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main(["tmux", "--target", "here:work", *arguments.split()])
+            if error:
+                execute.assert_not_called()
+                self.assertIn(error, str(raised.exception))
+            else:
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args[1], ("tmux", "-L", "mux15.inner", *arguments.split()))
+
     def test_version_prints_without_configuring_or_starting_cockpit(self):
         output = StringIO()
         with (
