@@ -554,6 +554,15 @@ class OperationsTest(unittest.TestCase):
         reset.assert_called_once_with(active)
         kill.assert_not_called()
 
+    def test_remove_host_keeps_tracking_when_the_host_is_not_configured(self):
+        tracked = [self.work, Target("ssh", "work", "gone")]
+        config.save_sessions(tracked)
+        with patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"), \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: gone$"):
+            operations.remove_host("gone")
+        self.assertEqual(config.load_sessions(), tracked)
+
     def test_remove_host_can_be_retried_after_untracking_fails(self):
         remote = Target("ssh", "work", "dev")
         config.add_host("dev")

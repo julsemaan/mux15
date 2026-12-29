@@ -521,12 +521,17 @@ def rename(target: Target, name: str) -> None:
 def track(target: Target) -> None:
     """Create the session if missing and track it, leaving the right pane alone."""
     # Discovery only polls configured hosts, so a session tracked elsewhere would stay unavailable.
-    if target.host and target.host not in config.load_hosts():
-        raise SystemExit(f"Host not configured: {target.host}")
+    if target.host:
+        _require_configured(target.host)
     result = perform(Effect("ensure_created", target), raise_errors=True)
     if result.stale_navigation:
         raise SystemExit(f"{target.format()} changed while it was being created")
     _report(result)
+
+
+def _require_configured(host: str) -> None:
+    if host not in config.load_hosts():
+        raise SystemExit(f"Host not configured: {host}")
 
 
 def _require_tracked(target: Target) -> list[Target]:
@@ -579,6 +584,7 @@ def kill_agent(target: Target, pane_id: str) -> None:
 
 def remove_host(host: str) -> None:
     """Remove host from the config and untrack its sessions, which keep running."""
+    _require_configured(host)
     with config.sessions_lock():
         tracked = config.load_sessions()
     for target in tracked:
