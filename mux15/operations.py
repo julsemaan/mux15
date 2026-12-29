@@ -102,7 +102,8 @@ def renamed_target(effect: Effect) -> Target | None:
 
 
 def planned_favorites(effect: Effect, favorites: tuple[Target, ...]) -> tuple[Target, ...]:
-    if (effect.kind == "add_switch" or (effect.kind == "create" and effect.track)) and isinstance(effect.target, Target):
+    if ((effect.kind == "add_switch" or (effect.kind == "create" and effect.track) or _explicit_background(effect))
+            and isinstance(effect.target, Target)):
         return favorites if effect.target in favorites else (*favorites, effect.target)
     if effect.kind == "kill" and isinstance(effect.target, Target):
         return tuple(target for target in favorites if target != effect.target)
@@ -365,6 +366,11 @@ def _perform_unlocked(
         elif effect.kind == "ensure_created" and isinstance(target, Target):
             if not remote_exists:
                 sessions.ensure_created(target)
+            if _explicit_background(effect):
+                if planned != favorites:
+                    config.save_sessions(list(planned))
+                # An earlier untrack or kill blocks automatic recreation until this clears it.
+                _advance(state, explicit=target, new_launch=False)
         elif effect.kind == "kill_agent" and isinstance(effect.target, PaneTarget):
             sessions.kill_agent(effect.target)
         elif effect.kind == "rename" and isinstance(target, Target):
@@ -514,12 +520,6 @@ def track(target: Target) -> None:
     if result.stale_navigation:
         raise SystemExit(f"{target.format()} changed while it was being created")
     _report(result)
-    with config.sessions_lock():
-        favorites = config.load_sessions()
-        if target not in favorites:
-            config.save_sessions([*favorites, target])
-        # An earlier untrack or kill blocks automatic recreation until this clears it.
-        _advance(_state(), explicit=target, new_launch=False)
 
 
 def _require_tracked(target: Target) -> list[Target]:

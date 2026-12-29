@@ -1083,6 +1083,23 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             recreated = operations.perform(operations.Effect("ensure_created", self.work, automatic=True))
         self.assertFalse(recreated.stale_navigation)
 
+    def test_track_does_not_undo_a_kill_that_follows_creation(self):
+        perform = operations.perform
+
+        def kill_after_creation(effect, *args, **kwargs):
+            result = perform(effect, *args, **kwargs)
+            perform(operations.Effect("kill", self.work), raise_errors=True)
+            return result
+
+        with patch.object(operations.sessions, "ensure_created"), \
+             patch.object(operations.sessions, "kill"), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(cockpit, "reset_to_help", return_value=False), \
+             patch.object(operations, "perform", side_effect=kill_after_creation):
+            operations.track(self.work)
+        self.assertNotIn(self.work, config.load_sessions())
+        self.assertIn(self.work.format(), operations._state()["invalidated"])
+
     def test_failed_track_does_not_save_the_target(self):
         with patch.object(operations.sessions, "ensure_created", side_effect=SystemExit("create failed")), \
              self.assertRaisesRegex(SystemExit, "create failed"):
