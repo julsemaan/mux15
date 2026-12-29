@@ -124,7 +124,7 @@ class PathPrefixTest(unittest.TestCase):
             sessions.kill(target)
             self.assertEqual(run.call_args.args[0][-1], f"{prefix} -L mux15.inner kill-session -t work")
             sessions.kill_agent(PaneTarget(target, "@3", "%7", "/tmp/sock"))
-            self.assertIn(f" -- {REMOTE_TMUX} /tmp/sock %7 ", run.call_args.args[0][-1])
+            self.assertIn(f" -- {REMOTE_TMUX} /tmp/sock =work:@3.%7 ", run.call_args.args[0][-1])
         with patch("mux15.sessions.remote_tmux", return_value="tmux"), \
                 patch("mux15.sessions.subprocess.run") as run:
             sessions.kill(target)
