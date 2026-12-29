@@ -1106,6 +1106,24 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             operations.track(Target("local", "new"))
         self.assertEqual(config.load_sessions(), [self.work])
 
+    def test_failed_track_of_the_active_target_keeps_the_right_pane(self):
+        target = Target("ssh", "new", "dev")
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", return_value=operations.sessions.RestoreOutcome()), \
+             patch.object(operations.sessions, "ensure_created", side_effect=SystemExit("create failed")), \
+             patch.object(cockpit, "current_target", return_value=target), \
+             patch.object(cockpit, "show_unavailable") as show_unavailable:
+            with self.subTest("raised error"):
+                with self.assertRaisesRegex(SystemExit, "create failed"):
+                    operations.track(target)
+                show_unavailable.assert_not_called()
+            show_unavailable.reset_mock()
+            with self.subTest("error result"):
+                result = operations.perform(operations.Effect("ensure_created", target))
+                self.assertEqual(result.error, "create failed")
+                show_unavailable.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
     def test_move_places_the_target_in_the_requested_slot(self):
         a, b, c = targets = [Target("local", name) for name in "abc"]
         for target, slot, expected in ((a, 3, [b, c, a]), (c, 1, [c, a, b]), (a, 2, [b, a, c]), (b, 2, [a, b, c])):

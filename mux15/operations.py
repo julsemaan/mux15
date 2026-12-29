@@ -244,7 +244,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     try:
                         result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
                                                    remote_exists=remote_exists)
-                        if result.error and cockpit.current_target() == target:
+                        if result.error and not _explicit_background(effect) and cockpit.current_target() == target:
                             cockpit.show_unavailable(target, result.error)
                         if restore_outcome and restore_outcome.error and not result.error:
                             reason = effect_error(effect, SystemExit(restore_outcome.error))
@@ -262,7 +262,8 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     if _recovery_current(effect, _state(), target):
                         cockpit.reset_to_help(target)
     except (Exception, SystemExit) as error:
-        if effect.recovery_launch is not None and cockpit.current_target() == target:
+        if (effect.recovery_launch is not None and not _explicit_background(effect)
+                and cockpit.current_target() == target):
             cockpit.show_unavailable(target, effect_error(effect, error))
         diagnostics.error(error, handling="reraise" if raise_errors else "status", operation="perform_effect", effect=effect.kind)
         if raise_errors:
