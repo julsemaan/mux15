@@ -1767,7 +1767,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
             ("0", "", "123", target.format(), "", False, True),
             ("1", "", "123", target.format(), "", False, True),
             ("0", "TERM", "123", target.format(), "", False, True),
-            ("1", "", "122", target.format(), "", False, False),
+            ("1", "", "", target.format(), "", False, False),
             ("1", "", "123", "local:other", "", False, False),
             ("1", "", "123", target.format(), "123", False, False),
             ("0", "", "123", target.format(), "", True, True),
@@ -1776,7 +1776,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                               attachment_target=attachment_target, expected=expected,
                               preparation=preparation):
                 options = {
-                    "hook_pane": "%2", "pane_dead": "1", "pane_pid": "123",
+                    "hook_pane": "%2", "pane_dead": "1", "pane_pid": "",
                     "window_name": "cockpit", cockpit.RIGHT_PANE_OPTION: "%2",
                     "pane_dead_status": exit_status, "pane_dead_signal": signal,
                     cockpit.CURRENT_TARGET_OPTION: target.format(),

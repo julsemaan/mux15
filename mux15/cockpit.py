@@ -421,7 +421,8 @@ def _install_bindings(
     _bind_mux15(keybindings["next_session"], "focus-sidebar", "next_session")
     right_pane = TARGET + ".{right}"
     _bind_key(keybindings["focus_right"], "select-pane", "-t", right_pane)
-    _bind_key(keybindings["help"], "respawn-pane", "-k", "-t", right_pane, help_cmd)
+    _bind_key(keybindings["help"], "respawn-pane", "-k", "-t", right_pane, help_cmd,
+              "\\;", *_clear_launch_generation(right_pane))
     for slot in range(1, 10):
         _bind_mux15(f"prefix+{slot}", "switch-session", str(slot))
     new_root_keys = [_split_prefix_value(v)[1] for v in keybindings.values() if not _split_prefix_value(v)[0]]
@@ -485,6 +486,11 @@ def _clear_expected_right_pane_death() -> str:
     )
 
 
+def _clear_launch_generation(pane: str) -> tuple[str, ...]:
+    """Queue after a placeholder respawn, so its exit is not blamed on the old attachment."""
+    return ("set-option", "-p", "-t", pane, ATTACHMENT_LAUNCH_GENERATION_OPTION, "")
+
+
 def _option_equals(name: str, value: str) -> str:
     return f"#{{==:#{{{name}}},{value}}}"
 
@@ -510,11 +516,12 @@ def _right_pane_death_action(
 ) -> str:
     cleanup = "set-option -u -t mux15 @mux15_current_agent ; set-option -u -t mux15 @mux15_bell_target"
     marker_cleanup = _clear_expected_right_pane_death()
+    clear_generation = f"set-option -p -t {right} {ATTACHMENT_LAUNCH_GENERATION_OPTION} ''"
     if succeeded:
         return (
             f"{cleanup} ; {marker_cleanup} ; "
             f"set-option -u -t {tmux.SESSION} {CURRENT_TARGET_OPTION} ; "
-            f"respawn-pane -k -t {right} {shlex.quote(help_command(prefix))} ; select-pane -t {left}"
+            f"respawn-pane -k -t {right} {shlex.quote(help_command(prefix))} ; {clear_generation} ; select-pane -t {left}"
         )
     restore_target = (
         f"set-option -t {tmux.SESSION} {CURRENT_TARGET_OPTION} {shlex.quote(target.format())} ; "
@@ -526,9 +533,12 @@ def _right_pane_death_action(
         f"'#{{{CURRENT_TARGET_OPTION}}}:#{{{STARTUP_LAUNCH_OPTION}}}' ; "
         if record_failure else ""
     )
+    # The death hook keeps the generation: rename_target matches it to the recorded
+    # failure, and recording the same failure twice changes nothing.
+    clear_generation = f"{clear_generation} ; " if record_failure else ""
     return (
         f"{cleanup} ; {restore_target}{marker_cleanup} ; {failure_marker}"
-        f"respawn-pane -k -t {right} {shlex.quote(_unavailable_command(target))} ; select-pane -t {left}"
+        f"respawn-pane -k -t {right} {shlex.quote(_unavailable_command(target))} ; {clear_generation}select-pane -t {left}"
     )
 
 
@@ -555,17 +565,17 @@ def _install_right_pane_reset(left: str, right: str, prefix: str) -> None:
     tmux.tmux("set-option", "-p", "-t", right, "remain-on-exit", "on")
     right = shlex.quote(TARGET + ".{right}")
     target_match = f"#{{==:#{{{EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION}}},#{{{CURRENT_TARGET_OPTION}}}}}"
-    generation_match = _option_equals(EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION, "#{pane_pid}")
-    attachment_match = (
-        f"#{{&&:#{{pane_dead}},{_option_equals(ATTACHMENT_LAUNCH_GENERATION_OPTION, '#{pane_pid}')}}}"
-    )
+    # tmux next-3.9 empties pane_pid once the pane dies, so use the PID saved at launch.
+    launch_generation = f"#{{{ATTACHMENT_LAUNCH_GENERATION_OPTION}}}"
+    generation_match = _option_equals(EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION, launch_generation)
+    attachment_match = f"#{{&&:#{{pane_dead}},#{{!=:{launch_generation},}}}}"
     current_attachment = _option_equals(ATTACHMENT_TARGET_OPTION, f"#{{{CURRENT_TARGET_OPTION}}}")
-    unexpected = f"#{{!=:#{{{EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION}}},#{{pane_pid}}}}"
+    unexpected = f"#{{!=:#{{{EXPECTED_RIGHT_PANE_DEATH_GENERATION_OPTION}}},{launch_generation}}}"
     # Exit status is ignored: a clean exit, such as an inner detach, is retried too.
     record_failure = (
         f"if-shell -F '#{{&&:{attachment_match},#{{&&:{current_attachment},{unexpected}}}}}' {{ "
         f"set-option -F -t {right} {ATTACHMENT_FAILURE_TARGET_OPTION} '#{{{ATTACHMENT_TARGET_OPTION}}}' ; "
-        f"set-option -F -t {right} {ATTACHMENT_FAILURE_GENERATION_OPTION} '#{{pane_pid}}' ; "
+        f"set-option -F -t {right} {ATTACHMENT_FAILURE_GENERATION_OPTION} '{launch_generation}' ; "
         f"set-option -F -t {tmux.SESSION} {ATTACHMENT_FAILURE_OPTION} "
         f"'#{{{CURRENT_TARGET_OPTION}}}:#{{{STARTUP_LAUNCH_OPTION}}}' "
         f"}} ; "
@@ -1506,7 +1516,8 @@ def show_agent_menu(agent_name: str, pane_target: PaneTarget, x: int, y: int, si
 def show_unavailable(target: Target, reason: str = "") -> None:
     pane = _require_right_pane()
     replacement = _record_attachment_replacement(pane, reason="unavailable")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target, reason))
+    tmux.tmux("respawn-pane", "-k", "-t", pane, _unavailable_command(target, reason),
+              ";", *_clear_launch_generation(pane))
     if replacement:
         diagnostics.log("attachment_replaced", **replacement)
 
@@ -1515,7 +1526,8 @@ def show_unavailable(target: Target, reason: str = "") -> None:
 def show_reconnecting(target: Target, status: str = "") -> None:
     pane = _require_right_pane()
     replacement = _record_attachment_replacement(pane, reason="reconnecting")
-    tmux.tmux("respawn-pane", "-k", "-t", pane, _reconnecting_command(target, status))
+    tmux.tmux("respawn-pane", "-k", "-t", pane, _reconnecting_command(target, status),
+              ";", *_clear_launch_generation(pane))
     if replacement:
         diagnostics.log("attachment_replaced", **replacement)
 

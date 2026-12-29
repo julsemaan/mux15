@@ -853,7 +853,8 @@ class CockpitLayoutTest(unittest.TestCase):
                 ("bind-key", "Up", "run-shell", key_command("focus-sidebar", "previous_session")),
                 ("bind-key", "Down", "run-shell", key_command("focus-sidebar", "next_session")),
                 ("bind-key", "w", "select-pane", "-t", "mux15:cockpit.{right}"),
-                ("bind-key", "?", "respawn-pane", "-k", "-t", "mux15:cockpit.{right}", cockpit.help_command("C-x")),
+                ("bind-key", "?", "respawn-pane", "-k", "-t", "mux15:cockpit.{right}", cockpit.help_command("C-x"),
+                 "\\;", "set-option", "-p", "-t", "mux15:cockpit.{right}", "@mux15_attachment_launch_generation", ""),
                 *[
                     ("bind-key", str(slot), "run-shell", key_command("switch-session", str(slot)))
                     for slot in range(1, 10)
@@ -1043,19 +1044,18 @@ class CockpitLayoutTest(unittest.TestCase):
         hook = call.call_args.args[-1]
         self.assertNotIn("run-shell", hook)
         self.assertIn("#{==:#{@mux15_right_pane},#{hook_pane}}", hook)
-        self.assertIn("#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}", hook)
+        self.assertNotIn("pane_pid", hook)
         self.assertIn("#{==:#{@mux15_attachment_target},#{@mux15_current_target}}", hook)
-        self.assertIn("#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}", hook)
         identity = (
-            "#{&&:#{&&:#{pane_dead},#{==:#{@mux15_attachment_launch_generation},#{pane_pid}}},"
+            "#{&&:#{&&:#{pane_dead},#{!=:#{@mux15_attachment_launch_generation},}},"
             "#{&&:#{==:#{@mux15_attachment_target},#{@mux15_current_target}},"
-            "#{!=:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}}}"
+            "#{!=:#{@mux15_expected_right_pane_death_generation},#{@mux15_attachment_launch_generation}}}}"
         )
         self.assertIn(
             f"if-shell -F '{identity}' {{ "
             "set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_target", hook,
         )
-        self.assertIn("set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_generation '#{pane_pid}'", hook)
+        self.assertIn("set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_generation '#{@mux15_attachment_launch_generation}'", hook)
         self.assertLess(hook.index("@mux15_attachment_failure_generation"), hook.index("Active session is unavailable"))
         self.assertIn("respawn-pane", hook)
 
@@ -1128,7 +1128,7 @@ class CockpitLayoutTest(unittest.TestCase):
 
         command = calls[1][4]
         target_match = "#{==:#{@mux15_expected_right_pane_death_target},#{@mux15_current_target}}"
-        generation_match = "#{==:#{@mux15_expected_right_pane_death_generation},#{pane_pid}}"
+        generation_match = "#{==:#{@mux15_expected_right_pane_death_generation},#{@mux15_attachment_launch_generation}}"
         fallback = cockpit._right_pane_death_action(
             "%1", "'mux15:cockpit.{right}'", "", succeeded=False, record_failure=False,
         )
