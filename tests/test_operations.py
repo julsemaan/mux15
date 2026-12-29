@@ -1166,6 +1166,21 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             with self.subTest(slot=slot), self.assertRaisesRegex(SystemExit, "^Slot must be from 1 to 3$"):
                 operations.move(a, slot)
 
+    def test_move_resolves_the_slot_under_the_lock(self):
+        a, b, c = [Target("local", name) for name in "abc"]
+        config.save_sessions([a, b, c])
+        sessions_lock = config.sessions_lock
+
+        @contextmanager
+        def lock_after_reorder(*, blocking=True):
+            with sessions_lock(blocking=blocking) as acquired:
+                config.save_sessions([a, c, b])
+                yield acquired
+
+        with patch.object(config, "sessions_lock", lock_after_reorder):
+            operations.move(a, 2)
+        self.assertEqual(config.load_sessions(), [c, a, b])
+
     def test_untracked_targets_cannot_be_untracked_or_moved(self):
         other = Target("local", "other")
         for action in (lambda: operations.untrack(other), lambda: operations.move(other, 1)):

@@ -539,10 +539,12 @@ def untrack(target: Target) -> None:
 
 
 def move(target: Target, slot: int) -> None:
-    favorites = _require_tracked(target)
-    if not 1 <= slot <= len(favorites):
-        raise SystemExit(f"Slot must be from 1 to {len(favorites)}")
-    perform(Effect("save_favorites", favorite_move=(target, favorites[slot - 1])), raise_errors=True)
+    with config.sessions_lock():
+        favorites = _require_tracked(target)
+        if not 1 <= slot <= len(favorites):
+            raise SystemExit(f"Slot must be from 1 to {len(favorites)}")
+        _perform_unlocked(Effect("save_favorites", favorite_move=(target, favorites[slot - 1])),
+                          tuple(favorites), _state(), raise_errors=True)
 
 
 def _find_pane(target: Target, *, window_id: str = "", pane_id: str = "") -> PaneTarget:
