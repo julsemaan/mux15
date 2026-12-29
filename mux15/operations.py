@@ -520,6 +520,9 @@ def rename(target: Target, name: str) -> None:
 
 def track(target: Target) -> None:
     """Create the session if missing and track it, leaving the right pane alone."""
+    # Discovery only polls configured hosts, so a session tracked elsewhere would stay unavailable.
+    if target.host and target.host not in config.load_hosts():
+        raise SystemExit(f"Host not configured: {target.host}")
     result = perform(Effect("ensure_created", target), raise_errors=True)
     if result.stale_navigation:
         raise SystemExit(f"{target.format()} changed while it was being created")

@@ -1037,7 +1037,16 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         ensure.assert_called_once_with(target)
         self.assertEqual(config.load_sessions(), [self.work])
 
+    def test_track_rejects_an_unconfigured_host(self):
+        config.add_host("dev")
+        with patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: prod$"):
+            operations.track(Target("ssh", "new", "prod"))
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
     def test_track_creates_and_appends_without_touching_the_right_pane(self):
+        config.add_host("dev")
         launch = operations.launch_identity()
         for restore in (False, True):
             for target in (Target("local", f"new-{restore}"), Target("ssh", f"new-{restore}", "dev")):
@@ -1060,6 +1069,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertEqual(operations.launch_identity(), launch)
 
     def test_track_survives_navigation_elsewhere_during_remote_restore(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
 
         def navigate_away(_target):
@@ -1075,6 +1085,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertEqual(config.load_sessions(), [self.work, target])
 
     def test_track_survives_navigation_to_the_same_target_during_remote_restore(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
 
         def navigate_to_target(_target):
@@ -1090,6 +1101,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertEqual(config.load_sessions(), [self.work, target])
 
     def test_track_aborts_when_the_target_is_invalidated_during_remote_restore(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
 
         def invalidate(_target):
@@ -1138,6 +1150,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertEqual(config.load_sessions(), [self.work])
 
     def test_failed_track_of_the_active_target_keeps_the_right_pane(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "restore_remote", return_value=operations.sessions.RestoreOutcome()), \
