@@ -568,11 +568,8 @@ def move(target: Target, slot: int) -> None:
 
 
 def _find_pane(target: Target, *, window_id: str = "", pane_id: str = "") -> PaneTarget:
-    """Resolve a window or pane ID through a fresh look at the target's own host."""
-    source = discovery.remote_snapshot(target.host) if target.host else discovery.local_snapshot()
-    if not source.available:
-        raise SystemExit(f"{target.format()} unavailable: {source.error or 'unknown error'}")
-    for pane in source.panes:
+    """Resolve a window or pane ID through a fresh tmux query on the target's own host."""
+    for pane in discovery.live_panes(target):
         if pane.target == target and (pane.pane_id == pane_id if pane_id else pane.window_id == window_id):
             return pane
     raise SystemExit(f"{pane_id or window_id} not found in {target.format()}")

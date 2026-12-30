@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from tests import disable_session_restore, use_bare_inner_tmux
 from mux15 import config, cockpit, errors, operations
-from mux15.discovery import SourceSnapshot
 from mux15.names import PaneTarget, Target, WindowTarget
 
 
@@ -1289,15 +1288,14 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         self.assertEqual(config.load_sessions(), [self.work])
 
     def test_exact_window_and_pane_resolve_on_the_targets_own_host(self):
-        for target, probe in ((self.work, "local_snapshot"), (Target("ssh", "work", "dev"), "remote_snapshot")):
+        for target in (self.work, Target("ssh", "work", "dev")):
             panes = (
                 PaneTarget(Target("local", "decoy"), "@2", "%5", "/tmp/inner", session_id="$1"),
                 PaneTarget(target, "@2", "%4", "/tmp/inner", session_id="$3"),
                 PaneTarget(target, "@2", "%5", "/tmp/inner", session_id="$3"),
             )
-            snapshot = SourceSnapshot(True, (target,), frozenset(), panes=panes)
             with self.subTest(target=target), \
-                 patch.object(operations.discovery, probe, return_value=snapshot), \
+                 patch.object(operations.discovery, "live_panes", return_value=panes) as live_panes, \
                  patch.object(operations.sessions, "validate_destination") as validate, \
                  patch.object(operations.sessions, "existing_pane_attach_command", return_value="pane") as pane_command, \
                  patch.object(operations.sessions, "window_attach_command", return_value="window") as window_command, \
@@ -1316,9 +1314,9 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
                 kill_agent.assert_called_once_with(panes[2])
                 with self.assertRaisesRegex(SystemExit, "^%9 not found in "):
                     operations.kill_agent(target, "%9")
+                live_panes.assert_called_with(target)
 
     def test_exact_navigation_reports_an_unavailable_host(self):
-        with patch.object(operations.discovery, "remote_snapshot",
-                          return_value=SourceSnapshot(False, (), frozenset(), "timed out")), \
-             self.assertRaisesRegex(SystemExit, "^ssh:dev:work unavailable: timed out$"):
+        with patch.object(operations.discovery, "live_panes", side_effect=SystemExit("find ssh:dev:work timed out")), \
+             self.assertRaisesRegex(SystemExit, "^find ssh:dev:work timed out$"):
             operations.switch_exact(Target("ssh", "work", "dev"), window_id="@1")

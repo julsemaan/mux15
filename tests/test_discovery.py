@@ -24,7 +24,9 @@ from mux15.discovery import (
     _stop_process,
     _ssh_command,
     discover,
+    live_panes,
     local_snapshot,
+    panes_argv,
     remote_command,
     remote_snapshot,
 )
@@ -590,6 +592,16 @@ class DiscoverySnapshotTest(unittest.TestCase):
         self.assertEqual(snapshot.focused_panes, frozenset({snapshot.panes[0]}))
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0][:4], ("tmux", "-L", INNER_SERVER_SOCKET, "list-panes"))
+
+    def test_live_panes_queries_tmux_without_agent_records(self):
+        target = Target("ssh", "work", "dev")
+        row = "work:@1:%2:0:*:1:1:/tmp/inner\t$3:0:1:osc7501::\tmain\n"
+        with patch("mux15.sessions._run_inner", return_value=row) as run:
+            panes = live_panes(target)
+
+        run.assert_called_once_with("find", target, panes_argv(sessions.inner_tmux("dev")))
+        self.assertEqual([(pane.target, pane.window_id, pane.pane_id, pane.session_id, pane.socket_path) for pane in panes],
+                         [(target, "@1", "%2", "$3", "/tmp/inner")])
 
     def test_configured_command_deadlines(self):
         timing = replace(load_timing(), local_command_timeout=0.25, remote_command_timeout=0.75, ssh_master_check_timeout=0.1)
