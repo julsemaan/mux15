@@ -42,6 +42,12 @@ Run these on the machine that runs the cockpit. For a named cockpit, put `-L <na
 
 A target is `here:<session>`, `local:<session>` or `ssh:<host>:<session>`. `here:` is the machine you type the command on.
 
+Pane IDs are only valid while their tmux server runs. A restarted server, for example after a reboot, counts from `%0` again, so a saved ID can name a different pane. `mux15 list --json` is cached, so don't pass its `pane_id` to `kill-agent`. Ask the target's tmux right before each kill, and check that the pane runs what you expect:
+
+```sh
+mux15 tmux --target ssh:dev:work list-panes -a -F '#{session_name} #{pane_id} #{pane_current_command}'
+```
+
 ## `list --json` format
 
 ```json
