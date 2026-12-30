@@ -1440,6 +1440,27 @@ class AutomaticSessionEffectTest(OperationTestCase):
         finally:
             runner.close()
 
+    def test_automatic_remote_switch_recovery_blocks_favorite_changes(self):
+        from concurrent.futures import Future
+
+        target = Target("ssh", "work", "dev")
+        effect = sidebar.Effect("switch", target, automatic=True)
+        runner = sidebar.EffectRunner()
+        future = Future()
+        try:
+            with (
+                patch.object(operations, "needs_remote_recovery", return_value=True),
+                patch.object(runner._recovery_executor, "submit", return_value=future),
+            ):
+                self.assertTrue(runner.submit(effect, (target,)))
+            self.assertTrue(runner.blocks_favorite_changes)
+            self.assertFalse(runner.busy)
+            future.set_result(sidebar.EffectResult(effect, (target,)))
+            runner.poll()
+            self.assertFalse(runner.blocks_favorite_changes)
+        finally:
+            runner.close()
+
     def test_ensure_created_blocks_favorite_changes_but_queues_navigation(self):
         from concurrent.futures import Future
 

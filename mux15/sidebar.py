@@ -1351,9 +1351,14 @@ class EffectRunner:
 
     @property
     def blocks_favorite_changes(self) -> bool:
-        return self._effect is not None and (
-            self._effect.kind in ("add_switch", "create", "kill", "rename", "ensure_created", "save_favorites")
-            or (self._effect.automatic and self._effect.kind == "switch")
+        # Automatic switches focus the right pane, including those running as remote recoveries.
+        return any(
+            effect.automatic and effect.kind == "switch"
+            for effect in (self._effect, *self._recovery_effects.values()) if effect is not None
+        ) or (
+            self._effect is not None and self._effect.kind in (
+                "add_switch", "create", "kill", "rename", "ensure_created", "save_favorites"
+            )
         )
 
     def submit(
