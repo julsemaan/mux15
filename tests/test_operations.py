@@ -1264,6 +1264,23 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             operations.move(a, 2)
         self.assertEqual(config.load_sessions(), [c, a, b])
 
+    def test_untrack_checks_membership_under_the_lock(self):
+        sessions_lock = config.sessions_lock
+
+        @contextmanager
+        def lock_after_untrack(*, blocking=True):
+            with sessions_lock(blocking=blocking) as acquired:
+                config.save_sessions([])
+                yield acquired
+
+        with patch.object(config, "sessions_lock", lock_after_untrack), \
+             patch.object(operations.cockpit, "current_target", return_value=self.work), \
+             patch.object(operations.cockpit, "reset_to_help") as reset, \
+             self.assertRaisesRegex(SystemExit, "^Session not tracked: local:work$"):
+            operations.untrack(self.work)
+        reset.assert_not_called()
+        self.assertNotIn(self.work.format(), operations._state()["invalidated"])
+
     def test_untracked_targets_cannot_be_untracked_or_moved(self):
         other = Target("local", "other")
         for action in (lambda: operations.untrack(other), lambda: operations.move(other, 1)):

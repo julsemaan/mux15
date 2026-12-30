@@ -553,8 +553,9 @@ def _require_tracked(target: Target) -> list[Target]:
 
 
 def untrack(target: Target) -> None:
-    _require_tracked(target)
-    perform(Effect("save_favorites", target), raise_errors=True)
+    with config.sessions_lock():
+        favorites = _require_tracked(target)
+        _perform_unlocked(Effect("save_favorites", target), tuple(favorites), _state(), raise_errors=True)
 
 
 def move(target: Target, slot: int) -> None:
