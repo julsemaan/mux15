@@ -1126,6 +1126,48 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         ensure.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work])
 
+    def test_track_aborts_when_navigation_follows_an_untrack_during_remote_restore(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+
+        def untrack_then_switch(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), invalidated=target)
+                operations._advance(operations._state(), explicit=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=untrack_then_switch), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "changed while it was being created"):
+            operations.track(target)
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_does_not_cancel_a_concurrent_create_of_the_same_target(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+        restores = []
+
+        def track_during_create(_target):
+            restores.append(_target)
+            if len(restores) == 1:
+                operations.track(target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "remote_state", return_value=operations.sessions.RemoteState()), \
+             patch.object(operations.sessions, "restore_remote", side_effect=track_during_create), \
+             patch.object(operations.sessions, "ensure_created"), \
+             patch.object(operations.sessions, "attach_command", return_value="attach"), \
+             patch.object(cockpit, "switch_reconnecting"), \
+             patch.object(cockpit, "switch") as switch:
+            result = operations.perform(operations.Effect("create", target, track=False), raise_errors=True)
+        self.assertEqual(len(restores), 2)
+        self.assertFalse(result.stale_navigation)
+        switch.assert_called_once()
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
     def test_track_allows_recreation_again_after_untrack(self):
         with patch.object(operations.sessions, "ensure_created"), \
              patch.object(cockpit, "current_target", return_value=None):

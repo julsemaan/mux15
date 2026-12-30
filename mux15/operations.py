@@ -72,19 +72,24 @@ def capture(effect: Effect) -> Effect:
     return effect
 
 
-def _advance(state: dict, invalidated: Target | None = None, explicit: Target | None = None, *, new_launch: bool = True) -> None:
+def _advance(state: dict, invalidated: Target | None = None, explicit: Target | None = None, *,
+             tracked: Target | None = None, new_launch: bool = True) -> None:
+    """tracked only lifts an invalidation; explicit also supersedes pending navigation to the target."""
     original = state
-    state = {**state, "revisions": dict(state.get("revisions", {})), "invalidated": list(state["invalidated"])}
+    state = {**state, "revisions": dict(state.get("revisions", {})), "removals": dict(state.get("removals", {})),
+             "invalidated": list(state["invalidated"])}
     if new_launch:
         state["launch"] = uuid.uuid4().hex
     if invalidated is not None:
-        state.setdefault("revisions", {})[invalidated.format()] = uuid.uuid4().hex
+        state["revisions"][invalidated.format()] = uuid.uuid4().hex
+        state["removals"][invalidated.format()] = uuid.uuid4().hex
         if invalidated.format() not in state["invalidated"]:
             state["invalidated"].append(invalidated.format())
     if explicit is not None:
-        state.setdefault("revisions", {})[explicit.format()] = uuid.uuid4().hex
-        if explicit.format() in state["invalidated"]:
-            state["invalidated"].remove(explicit.format())
+        state["revisions"][explicit.format()] = uuid.uuid4().hex
+    for target in (explicit, tracked):
+        if target is not None and target.format() in state["invalidated"]:
+            state["invalidated"].remove(target.format())
     config.save_operations(state)
     original.update(state)
     if invalidated and invalidated.host:
@@ -171,12 +176,15 @@ def _explicit_background(effect: Effect) -> bool:
     return effect.kind == "ensure_created" and not effect.automatic
 
 
+def _recovery_revision(effect: Effect, state: dict, target: Target) -> str:
+    # Navigation renews "revisions" too; only a kill, rename or untrack renews "removals".
+    revisions = state.get("removals" if _explicit_background(effect) else "revisions", {})
+    return revisions.get(target.format(), "")
+
+
 def _recovery_current(effect: Effect, state: dict, target: Target) -> bool:
-    if _explicit_background(effect):
-        # Navigation renews the revision too; only a kill, rename or untrack invalidates the target.
-        return target.format() not in state["invalidated"]
-    return (effect.recovery_launch == state["launch"]
-            and effect.recovery_revision == state.get("revisions", {}).get(target.format(), ""))
+    return ((_explicit_background(effect) or effect.recovery_launch == state["launch"])
+            and effect.recovery_revision == _recovery_revision(effect, state, target))
 
 
 def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors: bool = False) -> EffectResult:
@@ -202,7 +210,8 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     if effect.navigation_current is not None and not effect.navigation_current():
                         return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     if not effect.automatic:
-                        _advance(state, explicit=target, new_launch=not _explicit_background(effect))
+                        if not _explicit_background(effect):
+                            _advance(state, explicit=target)
                     else:
                         revision = state.get("revisions", {}).get(target.format(), "")
                         if (effect.launch_id != state["launch"] or effect.target_revision != revision
@@ -216,7 +225,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                         if effect.kind == "ensure_created" and target not in config.load_sessions() and cockpit.current_target() != target:
                             return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     effect = replace(effect, recovery_launch=state["launch"],
-                                     recovery_revision=state.get("revisions", {}).get(target.format(), ""))
+                                     recovery_revision=_recovery_revision(effect, state, target))
                 remote = sessions.remote_state(target)
                 remote_exists = remote.ready and remote.session_exists
                 with config.sessions_lock():
@@ -374,7 +383,7 @@ def _perform_unlocked(
                 if planned != favorites:
                     config.save_sessions(list(planned))
                 # An earlier untrack or kill blocks automatic recreation until this clears it.
-                _advance(state, explicit=target, new_launch=False)
+                _advance(state, tracked=target, new_launch=False)
         elif effect.kind == "kill_agent" and isinstance(effect.target, PaneTarget):
             sessions.kill_agent(effect.target)
         elif effect.kind == "rename" and isinstance(target, Target):
