@@ -150,6 +150,7 @@ class OperationsTest(unittest.TestCase):
             self.assertNotEqual(launched.launch_id, recovered.launch_id)
 
     def test_existing_ready_remote_attaches_without_creation(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.return_value = operations.sessions.RemoteState(ready=True, session_exists=True)
         for kind in ("switch_pane", "create", "ensure_created"):
@@ -1125,6 +1126,24 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             operations.track(target)
         ensure.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_aborts_when_its_host_is_removed_during_remote_restore(self):
+        config.add_host("dev")
+
+        def remove_host(_target):
+            operations.remove_host("dev")
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"), \
+             patch.object(operations.sessions, "restore_remote", side_effect=remove_host), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: dev$"):
+            operations.track(Target("ssh", "new", "dev"))
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+        self.assertEqual(config.load_hosts(), [])
 
     def test_track_aborts_when_navigation_follows_an_untrack_during_remote_restore(self):
         config.add_host("dev")

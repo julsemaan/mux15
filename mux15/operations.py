@@ -377,6 +377,8 @@ def _perform_unlocked(
             else:
                 cockpit.switch(target, command if command is not None else lambda: sessions.attach_command(target), launch_id=state["launch"], **options)
         elif effect.kind == "ensure_created" and isinstance(target, Target):
+            if _explicit_background(effect) and target.host:
+                _require_configured(target.host)  # The host may have been removed during the restore.
             if not remote_exists:
                 sessions.ensure_created(target)
             if _explicit_background(effect):
@@ -594,12 +596,16 @@ def kill_agent(target: Target, pane_id: str) -> None:
 def remove_host(host: str) -> None:
     """Remove host from the config and untrack its sessions, which keep running."""
     _require_configured(host)
+    # One lock hold, so a concurrent track() commits either before the untracking or after the removal.
     with config.sessions_lock():
-        tracked = config.load_sessions()
-    for target in tracked:
-        if target.host == host and (error := perform(Effect("save_favorites", target)).error):
-            raise SystemExit(error)
-    config.remove_host(host)
+        favorites, state = tuple(config.load_sessions()), _state()
+        for target in favorites:
+            if target.host == host:
+                result = _perform_unlocked(Effect("save_favorites", target), favorites, state)
+                if result.error:
+                    raise SystemExit(result.error)
+                favorites = result.favorites
+        config.remove_host(host)
 
 
 def synchronize_target() -> Target | None:
