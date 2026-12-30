@@ -419,6 +419,20 @@ class SessionOperationsTest(unittest.TestCase):
         self.assertNotIn("kill-pane", command[-1])
         self.assertEqual(run.call_args.kwargs["timeout"], 7)
 
+    def test_remote_commands_leave_caller_stdin_alone(self):
+        target = Target("ssh", "work", "dev")
+        pane = PaneTarget(target, "@3", "%7", "/tmp/tmux")
+        for call in (lambda: sessions._run_inner("find", target, ("tmux", "list-panes")), lambda: kill_agent(pane)):
+            with patch("mux15.sessions.subprocess.run") as run:
+                call()
+            self.assertEqual(run.call_args.args[0][0], "ssh")
+            self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+        with patch("mux15.sessions.subprocess.run") as run:
+            sessions._install_overlay(target)
+        self.assertIn("input", run.call_args.kwargs)
+        self.assertNotIn("stdin", run.call_args.kwargs)
+
     def test_kill_agent_tmux_lookup_failure_includes_operation_and_target(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
         error = subprocess.CalledProcessError(1, ["tmux"], stderr="pane disappeared\n")
@@ -486,6 +500,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_create_mutates_without_cockpit_dependency(self):
@@ -504,6 +519,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_remote_create_and_kill_use_configured_persistence(self):
@@ -547,6 +563,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_rename_remote_session_uses_configured_persistence(self):

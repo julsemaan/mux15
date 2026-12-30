@@ -1023,6 +1023,9 @@ def _run(
                 timing = load_timing()
                 timeout = timing.remote_command_timeout if target.kind == "ssh" else timing.local_command_timeout
             span.fields["timeout"] = timeout
+            if "input" not in kwargs:
+                # ssh would otherwise drain the caller's stdin, e.g. a `while read` loop.
+                kwargs["stdin"] = subprocess.DEVNULL
             result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout, **kwargs)
         except subprocess.TimeoutExpired as error:
             _remote_metadata(operation, target, error)
