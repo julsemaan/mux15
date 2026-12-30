@@ -1440,7 +1440,7 @@ class AutomaticSessionEffectTest(OperationTestCase):
         finally:
             runner.close()
 
-    def test_automatic_remote_switch_recovery_blocks_favorite_changes(self):
+    def test_automatic_remote_switch_recovery_does_not_block_favorite_changes(self):
         from concurrent.futures import Future
 
         target = Target("ssh", "work", "dev")
@@ -1453,11 +1453,12 @@ class AutomaticSessionEffectTest(OperationTestCase):
                 patch.object(runner._recovery_executor, "submit", return_value=future),
             ):
                 self.assertTrue(runner.submit(effect, (target,)))
-            self.assertTrue(runner.blocks_favorite_changes)
+            self.assertTrue(runner.recovery_switching)
+            self.assertFalse(runner.blocks_favorite_changes)
             self.assertFalse(runner.busy)
             future.set_result(sidebar.EffectResult(effect, (target,)))
             runner.poll()
-            self.assertFalse(runner.blocks_favorite_changes)
+            self.assertFalse(runner.recovery_switching)
         finally:
             runner.close()
 
@@ -2900,7 +2901,7 @@ class CompactSidebarTest(OperationTestCase):
                 return True
 
             poller.tick.side_effect = tick
-        actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False)
+        actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=False)
         actions.submit.return_value = True
         actions.poll.return_value = None
         compact = True
@@ -10254,7 +10255,7 @@ class PrefixActionTest(OperationTestCase):
             ("agent", [curses.KEY_F7, curses.KEY_DOWN, ord("x")]),
             ("session", [curses.KEY_F6, ord("x")]),
         ):
-            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=True)
+            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=True)
             actions.poll.return_value = None
             with (
                 self.subTest(name),
@@ -10269,6 +10270,21 @@ class PrefixActionTest(OperationTestCase):
                     for call in screen.calls
                     if call[0] == "addnstr"
                 ))
+
+    def test_remove_reaches_runner_during_remote_recovery(self):
+        target = Target("local", "work")
+        for name, keys in (
+            ("prefix", [curses.KEY_F6, curses.KEY_F8]),
+            ("session", [curses.KEY_F6, ord("r")]),
+        ):
+            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=True)
+            actions.poll.return_value = None
+            with self.subTest(name), patch.object(sidebar, "EffectRunner", return_value=actions):
+                self._run([*keys, STOP], [target], target, snapshot(local=("work",)))
+
+                actions.submit.assert_called_once()
+                effect = actions.submit.call_args.args[0]
+                self.assertEqual((effect.kind, effect.target), ("save_favorites", target))
 
     def test_prefix_actions_never_fall_back_when_active_target_is_missing_or_untracked(self):
         tracked = Target("local", "tracked")
