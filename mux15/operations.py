@@ -593,9 +593,9 @@ def kill_agent(target: Target, pane_id: str) -> None:
 
 def remove_host(host: str) -> None:
     """Remove host from the config and untrack its sessions, which keep running."""
-    _require_configured(host)
-    # One lock hold, so a concurrent track() commits either before the untracking or after the removal.
-    with config.sessions_lock():
+    # One hold of both locks, so a concurrent track() commits either before the untracking or after
+    # the removal, and a removal that loses to another cockpit fails before untracking anything.
+    with config.sessions_lock(), config.removing_host(host):
         favorites, state = tuple(config.load_sessions()), _state()
         for target in favorites:
             if target.host == host:
@@ -603,7 +603,6 @@ def remove_host(host: str) -> None:
                 if result.error:
                     raise SystemExit(result.error)
                 favorites = result.favorites
-        config.remove_host(host)
 
 
 def synchronize_target() -> Target | None:

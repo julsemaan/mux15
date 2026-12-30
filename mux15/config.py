@@ -532,13 +532,21 @@ def add_host(host: str) -> None:
         hosts.append(host)
 
 
-def remove_host(host: str) -> None:
+@contextmanager
+def removing_host(host: str):
+    """Hold the shared config lock while the body runs, then remove host unless the body raised."""
     host = validate_host(host)
     with _edit_hosts() as hosts:
         if host not in hosts:
             raise SystemExit(f"Host not configured: {host}")
+        yield
         while host in hosts:
             hosts.remove(host)
+
+
+def remove_host(host: str) -> None:
+    with removing_host(host):
+        pass
 
 
 def load_sessions(server: str | None = None) -> list[Target]:

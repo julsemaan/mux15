@@ -563,6 +563,21 @@ class OperationsTest(unittest.TestCase):
             operations.remove_host("gone")
         self.assertEqual(config.load_sessions(), tracked)
 
+    def test_remove_host_holds_the_shared_config_lock_while_untracking(self):
+        config.add_host("dev")
+        config.save_sessions([Target("ssh", "work", "dev")])
+        acquired = []
+
+        def current_target(*_args, **_kwargs):
+            with config.file_lock(config.paths()[0].with_suffix(".lock"), blocking=False) as held:
+                acquired.append(held)
+
+        with patch.object(cockpit, "current_target", side_effect=current_target), \
+             patch.object(operations.parking, "invalidate"):
+            operations.remove_host("dev")
+        self.assertTrue(acquired)
+        self.assertFalse(any(acquired))
+
     def test_remove_host_can_be_retried_after_untracking_fails(self):
         remote = Target("ssh", "work", "dev")
         config.add_host("dev")
