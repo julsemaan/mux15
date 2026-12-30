@@ -1053,9 +1053,9 @@ class CockpitLayoutTest(unittest.TestCase):
         )
         self.assertIn(
             f"if-shell -F '{identity}' {{ "
-            "set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_target", hook,
+            "set-option -F -t '' @mux15_attachment_failure_target", hook,
         )
-        self.assertIn("set-option -F -t 'mux15:cockpit.{right}' @mux15_attachment_failure_generation '#{@mux15_attachment_launch_generation}'", hook)
+        self.assertIn("set-option -F -t '' @mux15_attachment_failure_generation '#{@mux15_attachment_launch_generation}'", hook)
         self.assertLess(hook.index("@mux15_attachment_failure_generation"), hook.index("Active session is unavailable"))
         self.assertIn("respawn-pane", hook)
 
@@ -1130,7 +1130,7 @@ class CockpitLayoutTest(unittest.TestCase):
         target_match = "#{==:#{@mux15_expected_right_pane_death_target},#{@mux15_current_target}}"
         generation_match = "#{==:#{@mux15_expected_right_pane_death_generation},#{@mux15_attachment_launch_generation}}"
         fallback = cockpit._right_pane_death_action(
-            "%1", "'mux15:cockpit.{right}'", "", succeeded=False, record_failure=False,
+            "%1", "''", "", succeeded=False, record_failure=False,
         )
         stale_ack = f"if-shell -F '{generation_match}' {{ {cockpit._clear_expected_right_pane_death()} }} "
         self.assertIn(target_match, command)

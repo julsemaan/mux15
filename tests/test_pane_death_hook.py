@@ -34,6 +34,8 @@ class PaneDeathHookTest(unittest.TestCase):
                              "-s", "mux15", "-n", "cockpit", "exec cat")
         self.addCleanup(tmux, "kill-server")
         self.right = self.out("split-window", "-h", "-P", "-F", "#{pane_id}", "exec cat")
+        # {right} now names this pane, as it can name a floating popup on tmux next-3.9.
+        self.out("split-window", "-h", "-t", self.right, "exec cat")
         # Every cockpit tmux call goes to the scratch socket, never the user's server.
         for patcher in (
             patch.dict(os.environ, {"MUX15_DEBUG_LOG": ""}),

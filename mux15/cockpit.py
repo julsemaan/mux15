@@ -563,7 +563,8 @@ def _switching_command(target: Target) -> str:
 
 def _install_right_pane_reset(left: str, right: str, prefix: str) -> None:
     tmux.tmux("set-option", "-p", "-t", right, "remain-on-exit", "on")
-    right = shlex.quote(TARGET + ".{right}")
+    # An empty target is the pane that fired the hook. {right} can be a floating popup.
+    right = "''"
     target_match = f"#{{==:#{{{EXPECTED_RIGHT_PANE_DEATH_TARGET_OPTION}}},#{{{CURRENT_TARGET_OPTION}}}}}"
     # tmux next-3.9 empties pane_pid once the pane dies, so use the PID saved at launch.
     launch_generation = f"#{{{ATTACHMENT_LAUNCH_GENERATION_OPTION}}}"

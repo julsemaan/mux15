@@ -2002,7 +2002,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                     cockpit._install_right_pane_reset("%1", "%2", "C-x")
                 hook = command.call_args.args[-1]
                 condition = re.search(
-                    r"if-shell -F '([^']+)' \{ set-option -F -t 'mux15:cockpit\.\{right\}' @mux15_attachment_failure_target", hook,
+                    r"if-shell -F '([^']+)' \{ set-option -F -t '' @mux15_attachment_failure_target", hook,
                 )[1]
                 options["pane_dead"] = "1"
                 failure = (new, "123") if expand(condition) == "1" else None
