@@ -10242,6 +10242,34 @@ class PrefixActionTest(OperationTestCase):
             if call[0] == "addnstr"
         ))
 
+    def test_remote_recovery_skips_every_kill_confirmation(self):
+        target = Target("local", "work")
+        pane = PaneTarget(target, "@1", "%2", "/tmp/tmux")
+        data = SessionSnapshot(
+            SourceSnapshot(True, (target,), frozenset(), agents=(AgentEntry(pane, "id", "pi", "working"),)),
+            {},
+        )
+        for name, keys in (
+            ("prefix", [curses.KEY_F6, curses.KEY_F9]),
+            ("agent", [curses.KEY_F7, curses.KEY_DOWN, ord("x")]),
+            ("session", [curses.KEY_F6, ord("x")]),
+        ):
+            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=True)
+            actions.poll.return_value = None
+            with (
+                self.subTest(name),
+                patch.object(sidebar, "EffectRunner", return_value=actions),
+                patch.object(sidebar, "_read_key") as read_key,
+            ):
+                screen = self._run([*keys, STOP], [target], target, data)
+
+                read_key.assert_not_called()
+                self.assertTrue(any(
+                    "another action is still" in call[3]
+                    for call in screen.calls
+                    if call[0] == "addnstr"
+                ))
+
     def test_prefix_actions_never_fall_back_when_active_target_is_missing_or_untracked(self):
         tracked = Target("local", "tracked")
         active = Target("local", "active")

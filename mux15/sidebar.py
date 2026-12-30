@@ -3383,7 +3383,7 @@ def run(stdscr: curses.window) -> None:
             if entry.target not in poller.snapshot.sessions:
                 show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                 return None
-            if actions.busy:
+            if actions.busy or actions.blocks_favorite_changes:
                 show_status(_ACTION_RUNNING)
                 return None
             if read_prompt(f"kill {current_target.format()}? y/N").key_code != ord("y"):
@@ -4670,7 +4670,7 @@ def run(stdscr: curses.window) -> None:
                 if agent_entries:
                     entry = agent_entries[state.agent_selected_index]
                     if entry.kind == "agent" and entry.pane_target:
-                        if actions.busy:
+                        if actions.busy or actions.blocks_favorite_changes:
                             show_status(_ACTION_RUNNING, "agents")
                         else:
                             confirmation = read_prompt(
@@ -4771,6 +4771,9 @@ def run(stdscr: curses.window) -> None:
                     continue
                 if entry.target not in poller.snapshot.sessions:
                     show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
+                    continue
+                if actions.busy or actions.blocks_favorite_changes:
+                    show_status(_ACTION_RUNNING)
                     continue
                 if read_prompt(f"kill {entry.target.format()}? y/N").key_code != ord("y"):
                     continue
