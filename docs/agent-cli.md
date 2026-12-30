@@ -70,7 +70,7 @@ A target is `here:<session>`, `local:<session>` or `ssh:<host>:<session>`. `here
 }
 ```
 
-- `current` is what the right pane shows, or null. Its `window_id` can be null.
+- `current` is the tracked session the right pane shows. It is null when the pane shows no session or an untracked one, which `create` and `switch` can open. Its `window_id` can be null.
 - `sessions` is in sidebar order, so the first one is slot 1 for `mux15 move`.
 - `host` is null for local sessions. `session_id` and `socket_path` are null until the sidebar has seen the session.
 - An unreachable session has `available: false` and keeps its last known windows.
