@@ -103,6 +103,7 @@ class OperationsTest(unittest.TestCase):
                 runner.close()
 
     def test_explicit_remote_switch_has_no_preflight_commands(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         for kind in ("switch", "add_switch"):
             with self.subTest(kind=kind), \
@@ -187,6 +188,7 @@ class OperationsTest(unittest.TestCase):
             self.assertNotIn("resurrect restore", command)
 
     def test_ready_remote_skips_restore_and_progress_without_caching(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.side_effect = [operations.sessions.RemoteState(True, True), operations.sessions.RemoteState()]
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -207,6 +209,7 @@ class OperationsTest(unittest.TestCase):
             ensure.assert_called_once_with(target)
 
     def test_ready_remote_with_missing_session_still_prepares_creation(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.return_value = operations.sessions.RemoteState(ready=True)
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -260,6 +263,7 @@ class OperationsTest(unittest.TestCase):
             switch.assert_not_called()
 
     def test_restore_failure_is_reported_after_fallback(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "_run", side_effect=RuntimeError("restore broke")), \
@@ -409,6 +413,7 @@ class OperationsTest(unittest.TestCase):
             self.assertFalse(sessions.remote_restoring(target))
 
     def test_remote_restore_precedes_creation_and_attaches_only(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         order = []
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -435,6 +440,7 @@ class OperationsTest(unittest.TestCase):
         switch.assert_not_called()
 
     def test_existing_legacy_navigation_uses_attach_only(self):
+        config.add_host("dev")
         for kind in ("switch", "add_switch"):
             for target in (Target("local", "work.one"), Target("ssh", "work.one", "dev")):
                 with self.subTest(kind=kind, target=target):
@@ -621,6 +627,7 @@ class OperationsTest(unittest.TestCase):
         self.assertEqual(switch.call_args.args, (target, "mux15 missing"))
 
     def test_create_on_mux15_missing_host_only_tracks_and_shows_install_screen(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "create") as create, \
@@ -1028,6 +1035,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
                             unavailable.assert_not_called()
 
     def test_cancel_after_remote_create_attached_keeps_the_new_session(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
         closed = []
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -1158,6 +1166,33 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
         ensure.assert_not_called()
         self.assertEqual(config.load_sessions(), [self.work])
         self.assertEqual(config.load_hosts(), [])
+
+    def test_track_aborts_when_another_cockpit_removes_its_host_during_creation(self):
+        config.add_host("dev")
+        # Another cockpit holds its own sessions lock, so only the config lock is shared.
+        with patch.object(operations.sessions, "ensure_created", side_effect=lambda _target: config.remove_host("dev")) as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: dev$"):
+            operations.track(Target("ssh", "new", "dev"))
+        ensure.assert_called_once()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_tracked_create_fails_when_its_host_is_removed_during_remote_restore(self):
+        config.add_host("dev")
+
+        def remove_host(_target):
+            operations.remove_host("dev")
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.sessions, "restore_remote", side_effect=remove_host), \
+             patch.object(operations.sessions, "ensure_created"), \
+             patch.object(cockpit, "switch_reconnecting"), \
+             patch.object(cockpit, "switch") as switch:
+            result = operations.perform(operations.Effect("create", Target("ssh", "new", "dev")))
+        self.assertEqual(result.error, "Host not configured: dev")
+        switch.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
 
     def test_track_aborts_when_navigation_follows_an_untrack_during_remote_restore(self):
         config.add_host("dev")

@@ -333,8 +333,7 @@ def _perform_unlocked(
         if effect.kind in ("switch", "add_switch", "switch_pane", "create") and isinstance(target, Target):
             if installs_mux15(effect):
                 # Discovery creates the session once mux15 is installed.
-                if planned != favorites:
-                    config.save_sessions(list(planned))
+                _save_added(planned, favorites, target)
                 _show_reconnecting(state, target, sessions.MUX15_MISSING)
                 return result()
             if effect.kind == "create":
@@ -345,8 +344,7 @@ def _perform_unlocked(
                 if effect.navigation_current is not None and not effect.navigation_current():
                     planned = favorites  # Cancelled during create; perform() clears any placeholder it showed.
                     return result(stale=True)
-            if planned != favorites:
-                config.save_sessions(list(planned))
+            _save_added(planned, favorites, target)
             # Ensure creation under the lock; delayed pane commands must not recreate renamed targets.
             # Automatic preparation must leave the current overlay in place on failure.
             command = effect.attach_command
@@ -382,8 +380,7 @@ def _perform_unlocked(
             if not remote_exists:
                 sessions.ensure_created(target)
             if _explicit_background(effect):
-                if planned != favorites:
-                    config.save_sessions(list(planned))
+                _save_added(planned, favorites, target)
                 # An earlier untrack or kill blocks automatic recreation until this clears it.
                 _advance(state, tracked=target, new_launch=False)
         elif effect.kind == "kill_agent" and isinstance(effect.target, PaneTarget):
@@ -545,6 +542,18 @@ def _require_configured(host: str) -> None:
         raise SystemExit(f"Host not configured: {host}")
 
 
+def _save_added(planned: tuple[Target, ...], favorites: tuple[Target, ...], target: Target) -> None:
+    """Save planned if it adds target, unless any cockpit has removed target's host."""
+    if planned == favorites:
+        return
+    if not target.host:
+        config.save_sessions(list(planned))
+        return
+    with config.hosts_lock():
+        _require_configured(target.host)
+        config.save_sessions(list(planned))
+
+
 def _require_tracked(target: Target) -> list[Target]:
     favorites = config.load_sessions()
     if target not in favorites:
@@ -593,8 +602,9 @@ def kill_agent(target: Target, pane_id: str) -> None:
 
 def remove_host(host: str) -> None:
     """Remove host from the config and untrack its sessions, which keep running."""
-    # One hold of both locks, so a concurrent track() commits either before the untracking or after
-    # the removal, and a removal that loses to another cockpit fails before untracking anything.
+    # One hold of both locks, so this cockpit's concurrent track() commits before the untracking or fails
+    # after the removal, and a removal that loses to another cockpit fails before untracking anything.
+    # Other cockpits can't add the host's sessions after the removal, but keep those already tracked.
     with config.sessions_lock(), config.removing_host(host):
         favorites, state = tuple(config.load_sessions()), _state()
         for target in favorites:

@@ -496,13 +496,18 @@ def config_revision() -> tuple[int, ...] | None:
         return None
 
 
+def hosts_lock():
+    """Serialize host edits and new remote favorites across cockpits. Take sessions_lock first."""
+    return file_lock(paths()[0].with_suffix(".lock"))
+
+
 @contextmanager
 def _edit_hosts():
     """Yield the `hosts` array and write config.toml back atomically, keeping comments and layout."""
     cfg = paths()[0]
     try:
         ensure_config()
-        with file_lock(cfg.with_suffix(".lock")):
+        with hosts_lock():
             try:
                 document = tomlkit.parse(cfg.read_text())
             except ParseError as error:
