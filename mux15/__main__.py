@@ -24,6 +24,12 @@ from .names import (
 from .workspace import workspace_from_json, workspace_to_cli_json
 
 
+def _tmux_id(value: str) -> str:
+    if not value:
+        raise argparse.ArgumentTypeError("must not be empty")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mux15")
     parser.add_argument("-L", dest="server", metavar="SERVER", help="select named mux15 server")
@@ -83,8 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
     switch = sub.add_parser("switch", help="switch cockpit target")
     switch.add_argument("target")
     exact = switch.add_mutually_exclusive_group()
-    exact.add_argument("--window", metavar="WINDOW_ID", default="", help="open this window, such as @3")
-    exact.add_argument("--pane", metavar="PANE_ID", default="", help="open this pane, such as %%5")
+    exact.add_argument("--window", metavar="WINDOW_ID", type=_tmux_id, help="open this window, such as @3")
+    exact.add_argument("--pane", metavar="PANE_ID", type=_tmux_id, help="open this pane, such as %%5")
 
     switch_star = sub.add_parser("switch-session", help="switch to numbered tracked target")
     switch_star.add_argument("slot", type=int, choices=range(1, 10))
@@ -389,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "switch":
         target = parse_target(args.target)
         if args.window or args.pane:
-            operations.switch_exact(target, window_id=args.window, pane_id=args.pane)
+            operations.switch_exact(target, window_id=args.window or "", pane_id=args.pane or "")
         else:
             operations.navigate(target)
         return 0

@@ -722,6 +722,18 @@ class MainTest(unittest.TestCase):
             main(["switch", "local:work", "--window", "@3", "--pane", "%4"])
         switch.assert_not_called()
 
+    def test_switch_rejects_an_empty_exact_destination(self):
+        for flag in ("--window", "--pane"):
+            with (
+                self.subTest(flag=flag),
+                patch.object(MAIN_MODULE.operations, "navigate") as navigate,
+                patch.object(MAIN_MODULE.operations, "switch_exact") as switch,
+            ):
+                with self.assertRaises(SystemExit):
+                    main(["switch", "local:work", flag, ""])
+                navigate.assert_not_called()
+                switch.assert_not_called()
+
     def test_host_commands_edit_and_list_configured_hosts(self):
         main(["host", "add", "dev"])
         main(["host", "add", "me@prod"])
