@@ -4,7 +4,7 @@ FROM node:22-bookworm-slim AS node
 
 FROM ghcr.io/charmbracelet/vhs:v2.0.1 AS demo
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates fd-find fonts-ipafont-gothic git librsvg2-bin make ncurses-term openssh-client openssh-server \
+      ca-certificates fd-find fonts-inter fonts-ipafont-gothic git librsvg2-bin make ncurses-term openssh-client openssh-server \
       python3 python3-pip ripgrep \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/ /usr/local/
@@ -90,7 +90,7 @@ MAKE
 test:
 	@for t in auth cart checkout orders search webhooks; do sleep 0.3; printf '\033[32m PASS \033[0m %s.test.ts\n' $$t; done; echo; echo '6 files, 48 tests passed'
 migrate:
-	@for i in $$(seq 1 300); do echo "orders.currency: $$((i * 1600)) / 480000 rows"; sleep 1; done
+	@for i in $$(seq 1 300); do echo "$$((i * 1600)) / 480000 rows"; sleep 1; done
 MAKE
     printf 'ALTER TABLE orders ADD COLUMN currency text;\n' > src/0042_currency.sql
     ;;

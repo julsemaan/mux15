@@ -449,7 +449,7 @@ The goal is the first prompt. It survives resume and compact, and a clear resets
 
 `make demo-gif` renders the shorter README GIF and copies it to `docs/demo.gif`. Commit that file.
 
-To change a timeline, edit its variant, `video` or `gif`, in `STEPS` in `tools/demo/play.py` and `HIGHLIGHTS` in `tools/demo/overlay.py`. The check PNGs in the output directory show the main moments.
+To change a timeline, edit its variant, `video` or `gif`, in `STEPS` in `tools/demo/play.py`. The drawings on top are `HIGHLIGHTS` in `overlay.py` for the video, and `CAPTIONS` and `SPOTS` in `gif.py` for the GIF. The check PNGs in the output directory show the main moments.
 
 ## Preparing a release
 

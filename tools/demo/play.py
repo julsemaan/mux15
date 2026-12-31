@@ -30,25 +30,22 @@ def frame(*args):
 
 
 def caption(*caps):
-    drawn = " ".join(CAP.format(cap.replace("#", "##")) for cap in caps)
-    frame("set-option", "-g", "@caption", drawn, ";", "refresh-client", "-S")
-
-
-def text(words):
-    """Show words before the key caps until the next text()."""
-    return lambda: frame("set-option", "-g", "@text", words.replace("#", "##"), ";", "refresh-client", "-S")
+    text = " ".join(CAP.format(cap.replace("#", "##")) for cap in caps)
+    frame("set-option", "-g", "@caption", text, ";", "refresh-client", "-S")
 
 
 def keys(*names):
     return lambda: frame("send-keys", "-t", "frame", *names)
 
 
-def typed(text):
+def typed(text, rate=CHARS_PER_SECOND, pause=0):
+    """Type text, then press Enter after pause seconds."""
     def action():
         start = now()
         for i, char in enumerate(text):
-            wait_until(start + i / CHARS_PER_SECOND)
+            wait_until(start + i / rate)
             frame("send-keys", "-t", "frame", "-l", char)
+        time.sleep(pause)
         frame("send-keys", "-t", "frame", "Enter")
     return action
 
@@ -100,29 +97,21 @@ STEPS = {"video": [
     (18.6, ("Ctrl-a", "|"), keys("C-a", "|")),
     (20.0, ("make test", "⏎"), typed("make test")),
     (24.4, ("Click",), click("api")),
-], "gif": [
-    (0.0, None, text("3 agents, 2 machines")),
-    (1.2, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
-    (2.0, None, ask),
-    (3.8, None, text("One needs you")),
-    (5.5, None, text("Jump to it")),
-    (5.5, ("Ctrl-s", "j"), keys("C-s", "j")),
-    (7.8, ("yes", "⏎"), typed("yes")),
-    (9.3, None, text("Still your tmux")),
-    (9.3, ("Ctrl-a", "|"), keys("C-a", "|")),
-    (10.5, ("make test", "⏎"), typed("make test")),
-    (12.0, None, text("Your config, your plugins")),
-    (13.5, ("Click",), click("api")),                             # back to the first frame
+], "gif": [  # gif.py draws the captions
+    (3.0, None, ask),
+    (7.9, None, keys("C-s", "j")),
+    (10.4, None, typed("yes", rate=8, pause=0.5)),
+    (13.6, None, keys("C-a", "|")),
+    (14.8, None, typed("make test", rate=12, pause=0.4)),
 ]}
 
 
 def main():
     clear_at = None
     for t, caps, action in STEPS[(DEMO / "variant").read_text().strip()]:
-        if clear_at and clear_at < t:
+        if clear_at and caps and clear_at < t:
             wait_until(clear_at)
             caption()
-            clear_at = None
         wait_until(t)
         if caps:
             caption(*caps)
@@ -130,8 +119,9 @@ def main():
         if caps:
             clear_at = max(t + CAPTION_SECONDS, now() + 0.4)
         print(f"{now():6.2f} {t} {caps}", flush=True)
-    wait_until(clear_at)
-    caption()
+    if clear_at:
+        wait_until(clear_at)
+        caption()
     (DEMO / "pointer.json").write_text(json.dumps(pointer))
 
 
