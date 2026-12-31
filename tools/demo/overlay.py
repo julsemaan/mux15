@@ -1,19 +1,22 @@
 """Prints the ffmpeg filter graph that draws the highlights and the mouse pointer from pointer.json.
 
+Usage: overlay.py <width> <height>
 Inputs: 0 = video, 1 = cursor image, 2 = ring image, 3... = highlight images.
 Writes highlight-NN.svg to the current directory, one per HIGHLIGHTS entry.
 """
 import json
 from pathlib import Path
+import sys
 
-WIDTH, HEIGHT, PADDING = 1920, 1080, 20  # keep in sync with demo.tape
+WIDTH, HEIGHT = map(int, sys.argv[1:])
+PADDING = 20  # keep in sync with render.sh
 GLIDE, LINGER, FADE = 0.4, 0.9, 0.25
 RING_SIZE, RING_SECONDS = 72, 0.35
 CAPTION_ROWS = 3  # keep in sync with frame.tmux.conf
 
-# (start, end, first column, first row, last column, last row). Seconds, and 1-based terminal cells.
+# Per variant: (start, end, first column, first row, last column, last row). Seconds, and 1-based terminal cells.
 # Everything outside the box is dimmed, except the caption bar.
-HIGHLIGHTS = [
+HIGHLIGHTS = {"video": [
     (0.8, 4.8, 1, 3, 40, 6),         # sessions
     (5.1, 7.2, 31, 4, 37, 5),        # their @devbox labels
     (7.5, 9.2, 1, 11, 40, 16),       # agents
@@ -21,7 +24,13 @@ HIGHLIGHTS = [
     (12.9, 15.4, 42, 15, 154, 35),   # its pane
     (16.8, 18.5, 1, 11, 40, 12),     # working again
     (19.0, 23.4, 99, 15, 154, 35),   # the new split
-]
+], "gif": [
+    (0.0, 1.2, 1, 11, 40, 16),       # agents
+    (3.8, 5.4, 1, 11, 40, 12),       # the one that asks
+    (6.0, 7.7, 42, 7, 94, 20),       # its pane
+    (9.7, 11.9, 69, 7, 94, 20),      # the new split
+    (12.0, 13.3, 42, 21, 94, 21),    # the tmux status line
+]}
 
 DEMO = Path("/tmp/demo")
 cols, rows = map(int, (DEMO / "size").read_text().split())
@@ -63,7 +72,7 @@ count = len(gestures)
 graph = [f"[1]format=rgba,split={count}" + "".join(f"[c{i}]" for i in range(count)),
          f"[2]format=rgba,split={count}" + "".join(f"[r{i}]" for i in range(count))]
 video = "0"
-for i, (start, end, *box) in enumerate(HIGHLIGHTS):
+for i, (start, end, *box) in enumerate(HIGHLIGHTS[(DEMO / "variant").read_text().strip()]):
     Path(f"highlight-{i:02}.svg").write_text(highlight_svg(*box))
     graph += [
         f"[{i + 3}]format=rgba,fade=in:st={start}:d={FADE}:alpha=1,fade=out:st={end - FADE:.3f}:d={FADE}:alpha=1[box{i}]",

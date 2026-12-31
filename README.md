@@ -4,6 +4,10 @@
 
 This project originates from the friction I've felt trying other terminals and cockpits around tmux. I've never felt they respected the spirit of tmux and allowed me to carry my own tmux configs and workflow. mux15 lives on top of your existing tmux and is made so you have a single view of your agents across all your machines and your agentic tmux workflows.
 
+![mux15 lists three coding agents on a laptop and a remote host. One asks a question, a shortcut jumps to its pane and answers it, then a tmux binding splits the window to run the tests.](https://raw.githubusercontent.com/julsemaan/mux15/main/docs/demo.gif)
+
+The status line, prefix and split binding in this recording come from an ordinary `~/.tmux.conf` with [catppuccin](https://github.com/catppuccin/tmux). mux15 loads yours the same way.
+
 - **It feels like your tmux.** Your prefix, keybindings, plugins and existing tmux workflows work as usual. mux15 has a light configuration layer it adds on top of it and you can decide to leave it all out.
 - **Try it without any risk.** Your mux15 sessions live on a separate tmux server on each machine. mux15 doesn't list or change sessions on your default tmux server.
 - **It behaves the same on every machine.** mux15 ships its own tmux, so local and remote sessions run on the same version whatever the machine has installed.

@@ -1,4 +1,4 @@
-# Renders the mux15 demo video: `make demo`.
+# Renders the mux15 demo: `make demo` for the video, `make demo-gif` for the README GIF.
 # "julien" is the laptop running the cockpit, "dev" is the remote host "devbox".
 FROM node:22-bookworm-slim AS node
 
@@ -42,7 +42,7 @@ set -eu
 host=$1; shift
 colour=$([ "$host" = laptop ] && echo 36 || echo 35)
 # The OSC 2 title keeps the build container's hostname out of the tmux status bar.
-echo "PS1='\[\e]2;$host\a\e[1;${colour}m\]\u@$host\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ '" >> ~/.bashrc
+echo "PS1='\[\e]2;$host\a\e[1;${colour}m\]\u@$host\[\e[0m\]:\[\e[34m\]\W\[\e[0m\]\$ '" >> ~/.bashrc
 mkdir -p ~/.pi/agent
 cat > ~/.pi/agent/settings.json <<'JSON'
 {
@@ -52,7 +52,24 @@ cat > ~/.pi/agent/settings.json <<'JSON'
   "defaultProjectTrust": "always"
 }
 JSON
-printf 'set -g extended-keys on\nset -g extended-keys-format csi-u\n' > ~/.tmux.conf  # pi warns without these
+git clone -q --depth 1 -b v2.3.2 https://github.com/catppuccin/tmux ~/.config/tmux/plugins/catppuccin/tmux
+cat > ~/.tmux.conf <<'TMUX'
+# pi warns without these two.
+set -g extended-keys on
+set -g extended-keys-format csi-u
+set -g prefix C-a
+unbind C-b
+bind C-a send-prefix
+bind | split-window -h -c "#{pane_current_path}"
+set -g @catppuccin_flavor "mocha"
+set -g @catppuccin_window_status_style "rounded"
+set -g @catppuccin_window_text " #W"
+set -g @catppuccin_window_current_text " #W"
+run ~/.config/tmux/plugins/catppuccin/tmux/catppuccin.tmux
+set -g status-left ""
+set -g status-right "#{E:@catppuccin_status_application}#{E:@catppuccin_status_session}"
+set -g status-right-length 100
+TMUX
 git config --global user.name "$(id -un)"
 git config --global user.email "$(id -un)@example.com"
 git config --global init.defaultBranch main
@@ -71,7 +88,7 @@ MAKE
   web)
     cat > Makefile <<'MAKE'
 test:
-	@for t in auth cart checkout orders search webhooks; do sleep 0.3; printf '\033[32m PASS \033[0m tests/%s.test.ts\n' $$t; done; echo; echo '6 files, 48 tests passed'
+	@for t in auth cart checkout orders search webhooks; do sleep 0.3; printf '\033[32m PASS \033[0m %s.test.ts\n' $$t; done; echo; echo '6 files, 48 tests passed'
 migrate:
 	@for i in $$(seq 1 300); do echo "orders.currency: $$((i * 1600)) / 480000 rows"; sleep 1; done
 MAKE
@@ -94,7 +111,13 @@ RUN su julien -c 'bash /tmp/projects.sh laptop api' && su dev -c 'bash /tmp/proj
 COPY tools/demo /opt/mux15/tools/demo
 
 FROM demo AS render
-RUN /opt/mux15/tools/demo/render.sh
+RUN /opt/mux15/tools/demo/render.sh video
+
+FROM demo AS render-gif
+RUN /opt/mux15/tools/demo/render.sh gif
 
 FROM scratch AS out
 COPY --from=render /tmp/demo/out/ /
+
+FROM scratch AS out-gif
+COPY --from=render-gif /tmp/demo/out/ /

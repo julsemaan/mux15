@@ -30,8 +30,13 @@ def frame(*args):
 
 
 def caption(*caps):
-    text = " ".join(CAP.format(cap.replace("#", "##")) for cap in caps)
-    frame("set-option", "-g", "@caption", text, ";", "refresh-client", "-S")
+    drawn = " ".join(CAP.format(cap.replace("#", "##")) for cap in caps)
+    frame("set-option", "-g", "@caption", drawn, ";", "refresh-client", "-S")
+
+
+def text(words):
+    """Show words before the key caps until the next text()."""
+    return lambda: frame("set-option", "-g", "@text", words.replace("#", "##"), ";", "refresh-client", "-S")
 
 
 def keys(*names):
@@ -79,30 +84,45 @@ def click(text):
     return action
 
 
-# (seconds, caption, action). Each caption item is drawn as one key cap.
-STEPS = [
+# Per variant: (seconds, caption, action). Each caption item is drawn as one key cap.
+# The sidebar shows the question about 1.5s after ask(), but only while a devbox session is active:
+# mux15 polls inactive hosts every 10s.
+STEPS = {"video": [
     # Every session in one window, local or remote.
     (3.0, ("Ctrl-s", "↓"), keys("C-s", "Down")),                  # devbox web
     (6.0, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
-    # See which agent needs you. The sidebar shows the question about 1.5s later, but only while a
-    # devbox session is active: mux15 polls inactive hosts every 10s.
+    # See which agent needs you.
     (7.6, None, ask),
     # Jump to it and answer.
     (12.4, ("Ctrl-s", "j"), keys("C-s", "j")),
     (15.6, ("yes", "⏎"), typed("yes")),
     # It's still tmux, and the mouse works.
-    (18.6, ("Ctrl-b", "%"), keys("C-b", "%")),
+    (18.6, ("Ctrl-a", "|"), keys("C-a", "|")),
     (20.0, ("make test", "⏎"), typed("make test")),
     (24.4, ("Click",), click("api")),
-]
+], "gif": [
+    (0.0, None, text("3 agents, 2 machines")),
+    (1.2, ("Ctrl-s", "3"), keys("C-s", "3")),                     # devbox infra
+    (2.0, None, ask),
+    (3.8, None, text("One needs you")),
+    (5.5, None, text("Jump to it")),
+    (5.5, ("Ctrl-s", "j"), keys("C-s", "j")),
+    (7.8, ("yes", "⏎"), typed("yes")),
+    (9.3, None, text("Still your tmux")),
+    (9.3, ("Ctrl-a", "|"), keys("C-a", "|")),
+    (10.5, ("make test", "⏎"), typed("make test")),
+    (12.0, None, text("Your config, your plugins")),
+    (13.5, ("Click",), click("api")),                             # back to the first frame
+]}
 
 
 def main():
     clear_at = None
-    for t, caps, action in STEPS:
-        if clear_at and caps and clear_at < t:
+    for t, caps, action in STEPS[(DEMO / "variant").read_text().strip()]:
+        if clear_at and clear_at < t:
             wait_until(clear_at)
             caption()
+            clear_at = None
         wait_until(t)
         if caps:
             caption(*caps)

@@ -447,7 +447,9 @@ The goal is the first prompt. It survives resume and compact, and a clear resets
 
 `make demo` renders the demo video in Docker and writes it to `tools/demo/out/`. `demo.mp4` has the highlights and mouse pointer drawn on, `demo-raw.mp4` doesn't. Both are silent.
 
-To change the timeline, edit `STEPS` in `tools/demo/play.py` and `HIGHLIGHTS` in `tools/demo/overlay.py`. The check PNGs next to the videos show the main moments.
+`make demo-gif` renders the shorter README GIF and copies it to `docs/demo.gif`. Commit that file.
+
+To change a timeline, edit its variant, `video` or `gif`, in `STEPS` in `tools/demo/play.py` and `HIGHLIGHTS` in `tools/demo/overlay.py`. The check PNGs in the output directory show the main moments.
 
 ## Preparing a release
 

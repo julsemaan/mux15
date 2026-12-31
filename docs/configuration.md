@@ -272,7 +272,7 @@ tmux_config_overlay = true
 
 Your normal system and user tmux configuration loads first, exactly as without mux15. mux15 never uses `tmux -f` for managed inner sessions. The overlay then sets only:
 
-- Catppuccin Mocha colors for existing status elements, pane borders, messages, menus, and copy mode
+- mux15's own colors, the same as the sidebar's, for existing status elements, pane borders, messages, menus, and copy mode
 - `mouse on`
 - `set-clipboard on`
 - `allow-passthrough on`
