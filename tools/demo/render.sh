@@ -7,7 +7,7 @@ here=$(dirname "$(readlink -f "$0")")
 out=/tmp/demo/out
 case $variant in
 video) width=1920 height=1080 padding=20 seconds=30 capture=capture.mp4 ;;
-gif) width=1136 height=560 padding=0 seconds=21 capture=frames/ ;;  # 92x21 cells, lossless frames
+gif) width=1280 height=638 padding=0 seconds=21 capture=frames/ ;;  # 104x24 cells, lossless frames
 esac
 install -d -o julien -g julien /tmp/demo "$out"
 echo "$variant" > /tmp/demo/variant
@@ -73,8 +73,8 @@ gif() {
     -loop 1 -framerate "$fps" -i first.png -loop 1 -framerate "$fps" -i base.png -framerate "$fps" -i overlay/%04d.png \
     -filter_complex "[0][1]overlay=format=rgb,fps=$fps[recording];
       [2]format=rgba,fade=in:s=$((seconds * fps - fade)):n=$fade:alpha=1[first];
-      [recording][first]overlay=format=rgb,crop=1104:546[terminal];
-      [3][terminal]overlay=48:184:format=rgb[canvas];
+      [recording][first]overlay=format=rgb,crop=1248:624[terminal];
+      [3][terminal]overlay=48:204:format=rgb[canvas];
       [canvas][4]overlay=format=rgb:shortest=1,split[a][b];
       [a]palettegen=stats_mode=full[palette];
       [b][palette]paletteuse=dither=none:diff_mode=rectangle" \

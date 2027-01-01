@@ -9,7 +9,7 @@ extensions="-e /opt/mux15/integrations/pi/index.js -e $here/demo-provider.js"
 variant=$(cat /tmp/demo/variant)
 case $variant in
 video) sidebar=40 visits="2 3 1" ;;
-gif) sidebar=36 visits="2 3 2 3 a" ;;  # only the second visit to web keeps its terminal warm
+gif) sidebar=30 visits="2 3 2 3 a" ;;  # only the second visit to web keeps its terminal warm
 esac
 
 local_tmux() { mux15 tmux -L mux15.inner "$@"; }
@@ -40,7 +40,7 @@ frame_tmux -f "$here/frame.tmux.conf" new-session -d -s frame -x "$cols" -y "$ro
 [ "$variant" = video ] || frame_tmux set -g status off
 
 # Wait until the sidebar lists the three agents, then visit the remote sessions so their connections are warm.
-until [ "$(frame_tmux capture-pane -p -t frame | cut -c1-40 | grep -c 'pi\b')" -ge 3 ]; do sleep 0.5; done
+until [ "$(frame_tmux capture-pane -p -t frame | cut -c1-"$sidebar" | grep -c 'pi\b')" -ge 3 ]; do sleep 0.5; done
 for key in $visits; do
   frame_tmux send-keys -t frame C-s "$key"
   sleep 3

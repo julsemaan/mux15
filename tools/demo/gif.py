@@ -9,14 +9,15 @@ import subprocess
 import sys
 
 SECONDS, FPS = map(int, sys.argv[1:])
-WIDTH, HEIGHT = 1200, 784
-CELL_W, CELL_H, COLS, ROWS = 12, 26, 92, 21
-GRID_X, GRID_Y = 48, 184  # keep in sync with render.sh
+WIDTH, HEIGHT = 1344, 882
+CELL_W, CELL_H, COLS, ROWS = 12, 26, 104, 24
+GRID_X, GRID_Y = 48, 204  # keep in sync with render.sh
 FRAME = 16  # from the grid to the window edge
 WINDOW = (GRID_X - FRAME, GRID_Y - FRAME, COLS * CELL_W + 2 * FRAME, ROWS * CELL_H + 2 * FRAME)
 CANVAS, TERMINAL, TEXT, MUTED, ACCENT = "#0c2d2d", "#171717", "#f3f7f5", "#a3c9bf", "#ffaf00"
 
 FADE_OUT, FADE_IN, GLIDE, PRESS = 0.2, 0.35, 0.6, 0.45
+CAPTION_SCALE = 1.12  # keeps the captions readable at README width
 
 # (start, headline, key caps, when they are pressed, detail)
 CAPTIONS = [
@@ -28,11 +29,11 @@ CAPTIONS = [
 # (start of the glide, dimming outside the box, first column, first row, last column, last row).
 # Cells are 1-based.
 SPOTS = [
-    (0.0, 0, 1, 8, 36, 16),          # the agents
-    (4.2, 0.35, 1, 11, 36, 12),      # the one that asks
-    (7.9, 0.35, 38, 1, 92, 20),      # its pane
-    (13.6, 0.35, 66, 1, 92, 20),     # the new split
-    (18.0, 0.35, 38, 21, 92, 21),    # the catppuccin status line
+    (0.0, 0, 1, 8, 30, 16),          # the agents
+    (4.2, 0.35, 1, 11, 30, 12),      # the one that asks
+    (7.9, 0.35, 32, 1, 104, 23),     # its pane
+    (13.6, 0.35, 69, 1, 104, 23),    # the new split
+    (18.0, 0.35, 32, 24, 104, 24),   # the catppuccin status line
 ]
 # The end leads back into the first frame, which has no box.
 CAPTIONS.append((SECONDS - FADE_IN, *CAPTIONS[0][1:]))
@@ -64,11 +65,11 @@ def caption(t):
     end = CAPTIONS[i + 1][0] if i + 1 < len(CAPTIONS) else SECONDS + 1
     opacity = shown * ease((end - t) / FADE_OUT)
     pressed = 0 if press is None else ease((t - press + 0.1) / 0.1) * ease((press + PRESS - t) / 0.1)
-    drawn, x = key_caps(caps, GRID_X - FRAME, pressed)
+    drawn, x = key_caps(caps, 0, pressed)
     if caps:
         x += 8
-    return (f'<g opacity="{opacity:.3f}" transform="translate(0 {8 * (1 - shown):.2f})">'
-            f'<text x="{GRID_X - FRAME - 2}" y="78" font-family="Inter" font-weight="700" font-size="46" '
+    return (f'<g opacity="{opacity:.3f}" transform="translate({GRID_X - FRAME} {8 * (1 - shown):.2f}) scale({CAPTION_SCALE})">'
+            f'<text x="-2" y="78" font-family="Inter" font-weight="700" font-size="46" '
             f'letter-spacing="-1" fill="{TEXT}">{headline}</text>{drawn}'
             f'<text x="{x}" y="129" font-family="Inter" font-weight="500" font-size="25" fill="{MUTED}">{detail}</text></g>')
 
