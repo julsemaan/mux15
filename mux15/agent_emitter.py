@@ -105,6 +105,7 @@ class SessionState:
         self.hooks_dir = hooks_dir
         self.resume_without_goal = False
         self.session_id: str | None = None
+        self.resumable = False  # agents only save a session once it has a conversation
         self.workspace: str | None = None
         self.goal: dict[str, str] | None = None
         self.task: dict[str, str] | None = None
@@ -177,7 +178,9 @@ class SessionState:
                 self.goal = None
                 self.task = None
                 self.resume_without_goal = False
+                self.resumable = False
             elif source in {"resume", "compact"}:
+                self.resumable = True
                 if self.goal is None:
                     self._load_goal()
                 self.resume_without_goal = source == "resume" and self.goal is None
@@ -186,6 +189,7 @@ class SessionState:
                 self.resume_without_goal = False
             self.started = True
         elif name == "UserPromptSubmit":
+            self.resumable = True
             summary = normalize_summary(event.get("prompt"))
             self._set_task(event, "working", summary)
             self.last_activity_at = now_utc()
@@ -262,6 +266,8 @@ class SessionState:
         if host_meta or self.tmux:
             meta_key = "claude_code" if self.agent_name == "claude-code" else "codex"
             payload["x_meta"] = {meta_key: host_meta, **(self.tmux or {})}
+            if self.session_id and self.resumable:
+                payload["x_meta"]["session"] = self.session_id
         return payload
 
 

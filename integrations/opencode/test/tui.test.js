@@ -61,6 +61,7 @@ test("home route writes an idle record", () => {
     assert.equal(record.runtime.pid, process.pid);
     assert.equal("task" in record, false);
     assert.equal("session_id" in record.x_meta.opencode, false);
+    assert.equal("session" in record.x_meta, false);
   } finally { h.done(); }
 });
 
@@ -74,6 +75,7 @@ test("routing to a session restores the goal from messages", async () => {
     assert.deepEqual(calls, [{ sessionID: "s1", order: "asc", type: "user", limit: 1 }]);
     const record = h.read();
     assert.equal(record.x_meta.opencode.session_id, "s1");
+    assert.equal(record.x_meta.session, "s1");
     assert.deepEqual({ ...record.goal, updated_at: undefined }, { summary: "Original goal", updated_at: undefined, source: "initial-prompt" });
   } finally { h.done(); }
 });
@@ -205,6 +207,7 @@ test("route change keeps agent id and started_at and picks up live state", () =>
     assert.equal(second.agent_id, first.agent_id);
     assert.equal(second.runtime.started_at, first.runtime.started_at);
     assert.equal(second.x_meta.opencode.session_id, "s2");
+    assert.equal(second.x_meta.session, "s2");
     assert.equal("goal" in second, false);
     assert.equal(second.task.state, "input-required");
   } finally { h.done(); }
@@ -244,6 +247,7 @@ test("returning home clears the previous session", () => {
     assert.equal("goal" in record, false);
     assert.equal("task" in record, false);
     assert.equal("session_id" in record.x_meta.opencode, false);
+    assert.equal("session" in record.x_meta, false);
     h.emit("session.execution.started", { sessionID: "s1" });
     record = h.read();
     assert.equal("task" in record, false);

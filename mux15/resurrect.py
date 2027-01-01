@@ -14,7 +14,7 @@ import subprocess
 import threading
 from typing import TYPE_CHECKING
 
-from . import diagnostics, pane_log, sessions
+from . import agent_resume, diagnostics, pane_log, sessions
 from .config import file_lock, load_session_restore_pane_contents, load_timing
 from .state import state_dir as mux15_state_dir
 
@@ -153,6 +153,7 @@ def _save(pane_contents: bool) -> str:
         result = _tmux(*_script("save.sh", "quiet"), timeout=load_timing().session_restore_timeout)
         if result.returncode != 0:
             return "failed"
+        agent_resume.save(_tmux, state_dir())
         if pane_contents:
             pane_log.save(_tmux, state_dir())
         else:

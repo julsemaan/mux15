@@ -29,7 +29,8 @@ Each running agent owns one file, `<agent_id>.json`, in `${MUX15_AGENTS_DIR:-${X
   },
   "x_meta": {
     "tmux_socket": "/tmp/tmux-1000/mux15.inner",
-    "tmux_pane": "%3"
+    "tmux_pane": "%3",
+    "session": "0197c1f2-6d0e-7c3a-9b1e-3f5a2c7d8e90"
   }
 }
 ```
@@ -45,6 +46,7 @@ The [JSON schema](https://github.com/julsemaan/mux15/blob/main/docs/agent-record
 - `goal` is what the session is for, usually its first prompt. It survives idle periods.
 - `task` is the current work. Leave it out when the agent is idle. `idle` and `stale` are worked out by the reader and never written.
 - `x_meta.tmux_socket` and `x_meta.tmux_pane` come from `TMUX` and `TMUX_PANE`. Without both, mux15 can't show the agent.
+- `x_meta.session` is the ID the agent's resume option takes. mux15 uses it to reopen Claude Code, Codex, Pi and OpenCode sessions after a restart. Write it only once the session has a conversation to reopen.
 
 `task.state` is one of:
 

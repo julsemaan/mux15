@@ -23,7 +23,12 @@ full_command() {
 	if [ -r "/proc/${pid}/cmdline" ]; then
 		# Shell-quote each argument; %q also escapes newlines and tabs.
 		command="$(xargs -0r bash -c 'printf "%q " "$0" "$@"' < "/proc/${pid}/cmdline" 2>/dev/null)"
-		[ -n "$command" ] && printf '%s\n' "${command% }"
+		command="${command% }"
+		# Programs that set their process title leave NUL padding, which reads as trailing empty arguments.
+		while [ "${command% \'\'}" != "$command" ]; do
+			command="${command% \'\'}"
+		done
+		[ -n "$command" ] && printf '%s\n' "$command"
 	else
 		# `ps args` loses argv boundaries, so keep single-word commands only.
 		command="$(ps -o "args=" -p "$pid")"

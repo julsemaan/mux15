@@ -37,7 +37,7 @@ curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | s
 
 `C-s` is the sidebar's prefix. Your own tmux prefix still works inside the session.
 
-Closing mux15 leaves your sessions running. After a reboot, mux15 [brings them back](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart) with their windows, layout, working directories and pane contents.
+Closing mux15 leaves your sessions running. After a reboot, mux15 [brings them back](https://github.com/julsemaan/mux15/blob/main/docs/usage.md#restore-after-a-restart) with their windows, layout, working directories and pane contents. Coding agents resume the session they were in.
 
 ## See your coding agents
 

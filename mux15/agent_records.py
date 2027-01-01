@@ -194,6 +194,10 @@ def load_status_file(path: Path, warnings: list[str] | None = None) -> dict[str,
         if warnings is not None:
             warnings.append(f"warning: ignored invalid JSON {path}: {exc}")
         return None
+    except (OSError, UnicodeError) as exc:
+        if warnings is not None:
+            warnings.append(f"warning: ignored unreadable status {path}: {exc}")
+        return None
     errors = validate_payload(payload)
     if errors:
         if warnings is not None:
