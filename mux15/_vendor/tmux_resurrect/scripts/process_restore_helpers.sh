@@ -19,6 +19,13 @@ restore_pane_process() {
 		return
 	fi
 	_wait_for_prompt "$target"
+	# mux15: a pane that ran a coding agent runs the resume command agent_resume.py saved for it.
+	local resume="$(target="$target" awk -F'\t' '$1 == ENVIRON["target"] { print $2; exit }' "$(resurrect_dir)/agent_resume.tsv" 2>/dev/null)"
+	if [ -n "$resume" ]; then
+		tmux send-keys -t "$target" -l "$resume"
+		tmux send-keys -t "$target" C-m
+		return
+	fi
 	if ! _process_should_be_restored "$pane_full_command"; then
 		# Type the command at the prompt without running it; -l stops tmux reading words as key names.
 		tmux send-keys -t "$target" -l "$pane_full_command"

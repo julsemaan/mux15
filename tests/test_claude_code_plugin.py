@@ -63,6 +63,20 @@ class ClaudeCodePluginTests(unittest.TestCase):
             self.assertEqual(payload["x_meta"]["claude_code"]["session_id"], "claude/session")
             self.assertEqual(agent_records.validate_payload(payload), [])
 
+    def test_session_is_reported_once_it_can_be_resumed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = self.state(Path(tmp))
+            state.apply(self.event("SessionStart", source="startup"))
+            self.assertNotIn("session", state.payload()["x_meta"])
+            state.apply(self.event("UserPromptSubmit", prompt="Build thing"))
+            self.assertEqual(state.payload()["x_meta"]["session"], "claude/session")
+            state.apply(self.event("SessionStart", source="clear"))
+            self.assertNotIn("session", state.payload()["x_meta"])
+
+            resumed = self.state(Path(tmp))
+            resumed.apply(self.event("SessionStart", source="resume"))
+            self.assertEqual(resumed.payload()["x_meta"]["session"], "claude/session")
+
     def test_claude_question_tools_stop_and_goal_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)

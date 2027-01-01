@@ -79,7 +79,7 @@ def _load_state(directory: Path) -> dict:
         return {"server": None, "panes": {}}
 
 
-def _write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text)
     os.replace(tmp, path)
@@ -142,7 +142,7 @@ class _Capture:
             return None
         text, fresh, pane = captured
         if fresh:
-            _write_atomic(log, text)
+            write_atomic(log, text)
             log_lines = text.count("\n")
             screen.unlink(missing_ok=True)
         else:
@@ -152,7 +152,7 @@ class _Capture:
                     handle.write(text)
                 log_lines += text.count("\n")
                 if log_lines > 2 * pane.limit:
-                    _write_atomic(log, _tail(log.read_text(), pane.limit))
+                    write_atomic(log, _tail(log.read_text(), pane.limit))
                     log_lines = pane.limit
         now = int(time.time())
         if not pane.alternate and (fresh or pane.activity >= entry["at"]):
@@ -160,7 +160,7 @@ class _Capture:
             if text is None:
                 return None
             # Like resurrect, drop trailing empty rows below the cursor.
-            _write_atomic(screen, text.rstrip("\n") + "\n")
+            write_atomic(screen, text.rstrip("\n") + "\n")
         return {"added": pane.added, "generation": pane.generation, "log_lines": log_lines,
                 "limit": pane.limit, "target": pane.target, "at": now}
 
@@ -186,7 +186,7 @@ def save(run: Run, directory: Path) -> None:
     finally:
         # Panes not reached keep their old entries, which still match their files; the pane
         # that failed has none, so its next save is a full capture.
-        _write_atomic(_state_file(directory), json.dumps({"server": server, "panes": entries}))
+        write_atomic(_state_file(directory), json.dumps({"server": server, "panes": entries}))
     for path in panes_dir(directory).glob("%*"):
         if path.name.split(".")[0] not in entries:
             path.unlink()

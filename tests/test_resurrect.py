@@ -253,6 +253,12 @@ class EnsureRestoredTest(ResurrectTestCase):
 
 
 class SaveTest(ResurrectTestCase):
+    def setUp(self):
+        super().setUp()
+        resume = patch("mux15.resurrect.agent_resume.save")
+        self.resume_save = resume.start()
+        self.addCleanup(resume.stop)
+
     def test_no_server_skips(self):
         fake = FakeTmux()
         self.assertEqual(self.run_with(fake, resurrect.save), "no_server")
@@ -297,6 +303,17 @@ class SaveTest(ResurrectTestCase):
         fake = FakeTmux(running=True, ready=True)
         with patch("mux15.resurrect.pane_log.save", side_effect=subprocess.CalledProcessError(1, "tmux")):
             self.assertEqual(self.run_with(fake, resurrect.save), "failed")
+
+    def test_agent_resume_is_saved_only_after_a_successful_script(self):
+        for script_rc, pane_contents, outcome in ((0, True, "saved"), (0, False, "saved"), (1, True, "failed")):
+            with self.subTest(script_rc=script_rc, pane_contents=pane_contents), patch("mux15.resurrect.pane_log.save"):
+                self.resume_save.reset_mock()
+                fake = FakeTmux(running=True, ready=True, script_rc=script_rc)
+                self.assertEqual(self.run_with(fake, resurrect.save, pane_contents), outcome)
+                if script_rc:
+                    self.resume_save.assert_not_called()
+                else:
+                    self.resume_save.assert_called_once_with(resurrect._tmux, self.state)
 
     def test_failed_script_skips_pane_capture(self):
         fake = FakeTmux(running=True, ready=True, script_rc=1)
@@ -466,6 +483,13 @@ class PsStrategyTest(unittest.TestCase):
         reparsed = subprocess.run(["bash", "-c", f"printf '%s\\0' {saved}"], capture_output=True, text=True, check=True)
         self.assertEqual(reparsed.stdout.split("\0")[:-1], argv)
 
+    @unittest.skipUnless(Path("/proc/self/cmdline").exists(), "needs procfs")
+    def test_procfs_drops_only_trailing_empty_arguments(self):
+        # A process title shorter than the original argv leaves the same trailing NULs.
+        pane = self.spawn_pane("python3 -c 'import time; time.sleep(30)' a '' b '' '' '' & wait")
+        self.wait_for_children(pane, 1)
+        self.assertEqual(self.save_command(pane.pid), "python3 -c import\\ time\\;\\ time.sleep\\(30\\) a '' b\n")
+
     def test_several_children_save_nothing(self):
         pane = self.spawn_pane("sleep 30 & sleep 30 & wait")
         self.wait_for_children(pane, 2)
@@ -555,6 +579,28 @@ class RestorePaneProcessTest(VendoredScriptTestCase):
         for command in ("less notes.txt", "make test"):
             with self.subTest(command=command):
                 self.assertEqual(self.restore(command, existing=":work:1:0"), [])
+
+    def save_resume(self, *lines):
+        (self.tmp / "state").mkdir()
+        (self.tmp / "state" / "agent_resume.tsv").write_text("".join(f"{line}\n" for line in lines))
+
+    def test_agent_pane_runs_its_resume_command(self):
+        command = "claude --model a\\ b --resume id-1"
+        self.save_resume("work:1.1\tclaude --resume other", f"work:1.0\t{command}")
+        # Wins over a strategy the user set for the same program.
+        self.assertEqual(self.restore("claude --model a\\ b", processes='"~claude->claude --continue"'), [
+            ("send-keys", "-t", "work:1.0", "-l", command),
+            ("send-keys", "-t", "work:1.0", "C-m"),
+        ])
+
+    def test_resume_command_for_another_pane_is_ignored(self):
+        self.save_resume("work:1.1\tpi --session other")
+        self.assertEqual(self.restore("pi"), [("send-keys", "-t", "work:1.0", "-l", "pi")])
+
+    def test_resume_respects_pre_existing_panes_and_disabled_processes(self):
+        self.save_resume("work:1.0\tpi --session id-1")
+        self.assertEqual(self.restore("pi", existing=":work:1:0"), [])
+        self.assertEqual(self.restore("pi", processes="false"), [])
 
 
 def pane(host, session="work", pane_id="%1"):

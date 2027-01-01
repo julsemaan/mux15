@@ -443,3 +443,48 @@ test("extension instances created later in the same process get later started_at
     else process.env.MUX15_AGENTS_DIR = previous;
   }
 });
+
+test("extension reports the session only once pi has saved a conversation", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mux15-ext-"));
+  const previous = process.env.MUX15_AGENTS_DIR;
+  process.env.MUX15_AGENTS_DIR = tmp;
+
+  const handlers = new Map();
+  const session = () => {
+    const [file] = fs.readdirSync(tmp);
+    return JSON.parse(fs.readFileSync(path.join(tmp, file), "utf8")).x_meta?.session;
+  };
+  const context = (id, { file = `/tmp/${id}.jsonl`, entries = [] } = {}) => ({
+    cwd: "/work/tree",
+    mux15Summarize: () => undefined,
+    sessionManager: { getSessionFile: () => file, getSessionId: () => id, getEntries: () => entries },
+  });
+  const setup = [{ type: "model_change" }, { type: "thinking_level_change" }];
+
+  try {
+    mux15PiExtension({ on(event, handler) { handlers.set(event, handler); } });
+
+    const fresh = context("report-fresh", { entries: setup });
+    await handlers.get("session_start")({ reason: "startup" }, fresh);
+    assert.equal(session(), undefined);
+    await handlers.get("before_agent_start")({ prompt: "do work" }, fresh);
+    assert.equal(session(), "report-fresh");
+
+    await handlers.get("session_start")({ reason: "new" }, context("report-new", { entries: setup }));
+    assert.equal(session(), undefined);
+
+    const resumed = context("report-resumed", { entries: [...setup, { type: "message" }] });
+    await handlers.get("session_start")({ reason: "resume" }, resumed);
+    assert.equal(session(), "report-resumed");
+
+    const unsaved = context("report-unsaved", { file: null });
+    await handlers.get("session_start")({ reason: "new" }, unsaved);
+    await handlers.get("before_agent_start")({ prompt: "do work" }, unsaved);
+    assert.equal(session(), undefined);
+
+    await handlers.get("session_shutdown")({ reason: "quit" }, unsaved);
+  } finally {
+    if (previous === undefined) delete process.env.MUX15_AGENTS_DIR;
+    else process.env.MUX15_AGENTS_DIR = previous;
+  }
+});

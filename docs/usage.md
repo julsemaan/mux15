@@ -56,13 +56,13 @@ mux15 saves every session on `mux15.inner` with a bundled copy of [tmux-resurrec
 
 Remote recovery runs in the background. The selected pane shows elapsed time and affected sidebar sessions show `restoring…`. You can switch sessions or hosts while it finishes. Recovery only attaches automatically if you are still waiting there; it never switches you back. If recovery fails, mux15 reports the failure and tries opening the selected session without restoring. Select it again to retry.
 
-To restart more programs, set `@resurrect-processes` in your `~/.tmux.conf`, which `mux15.inner` loads. For example, to resume Claude Code sessions:
+Coding agents with the [mux15 plugin](https://github.com/julsemaan/mux15/blob/main/docs/agents.md) reopen the session they had. mux15 runs the pane's command again, without waiting for Enter, and adds the agent's resume argument. Some limits:
 
-```tmux
-set -g @resurrect-processes '"~claude->claude --continue"'
-```
+- A prompt passed on the agent's command line is sent again.
+- A pane with no saved command is not resumed. This happens on macOS when the command has arguments, and in shells running several programs at once.
+- An agent session started less than a minute before a crash may be missed.
 
-`set -g @resurrect-processes false` stops mux15 from restarting or typing any program.
+To restart more programs, set `@resurrect-processes` in your `~/.tmux.conf`, which `mux15.inner` loads. `set -g @resurrect-processes false` stops mux15 from restarting or typing any program, agents included.
 
 Saves live in `${XDG_STATE_HOME:-~/.local/state}/mux15/resurrect` on each host, readable only by you. They include each pane's scrollback, so anything printed in a pane ends up on disk. Set `session_restore_pane_contents = false` to stop saving it and delete what was saved. Changes made while no sidebar runs for a host are not saved. Don't enable `@continuum-restore` on `mux15.inner`; mux15 already decides when to restore. Turn the feature off with `session_restore = false` in the [configuration](https://github.com/julsemaan/mux15/blob/main/docs/configuration.md).
 

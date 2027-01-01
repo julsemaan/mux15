@@ -39,7 +39,7 @@ function setup(ctx) {
         workspace,
         ...(state.lastActivity ? { last_activity_at: state.lastActivity } : {}),
       },
-      x_meta: { opencode: { session_id: state.sessionID }, ...parseTmuxEnvironment() },
+      x_meta: { opencode: { session_id: state.sessionID }, session: state.sessionID, ...parseTmuxEnvironment() },
     };
     if (state.goal) record.goal = state.goal;
     const summary = state.blocked || state.error || state.active;

@@ -184,6 +184,7 @@ export default function mux15PiExtension(pi) {
   let goal = undefined; // first-prompt durable session intent
   let bridgeData = undefined; // from mux15:profile event
   let publishedTask = undefined;
+  let session = undefined; // ID for `pi --session`, once there is a conversation to reopen
   let promptSequence = 0;
   let activeTaskSequence = undefined;
   let goalSequence = undefined;
@@ -205,7 +206,8 @@ export default function mux15PiExtension(pi) {
     const xMeta = { ...bridgeData?.x_meta };
     delete xMeta.tmux_socket;
     delete xMeta.tmux_pane;
-    Object.assign(xMeta, parseTmuxEnvironment());
+    delete xMeta.session;
+    Object.assign(xMeta, parseTmuxEnvironment(), session && { session });
     if (Object.keys(xMeta).length) record.x_meta = xMeta;
     else delete record.x_meta;
 
@@ -231,6 +233,8 @@ export default function mux15PiExtension(pi) {
     current = updateRuntime(current, { last_activity_at: nowUtc() });
     flush();
   };
+  const resumableSession = ctx =>
+    ctx.sessionManager?.getSessionFile?.() ? ctx.sessionManager.getSessionId?.() : undefined;
   const startHeartbeat = () => {
     if (!enabled || heartbeat) return;
     heartbeat = setInterval(() => {
@@ -266,6 +270,7 @@ export default function mux15PiExtension(pi) {
     goal = undefined;
     bridgeData = undefined;
     publishedTask = undefined;
+    session = undefined;
     promptSequence = 0;
     activeTaskSequence = undefined;
     goalSequence = undefined;
@@ -278,6 +283,8 @@ export default function mux15PiExtension(pi) {
         goal = entry.data;
       }
     }
+    // A fresh session already has model and thinking entries, but pi saves no file before the first message.
+    if (entries.some(entry => entry.type === "message")) session = resumableSession(ctx);
 
     current = buildBaseRecord({
       agentId,
@@ -295,6 +302,7 @@ export default function mux15PiExtension(pi) {
     const sequence = ++promptSequence;
     const currentSessionSequence = sessionSequence;
     const summarize = ctx.mux15Summarize || llmSummarize;
+    session = resumableSession(ctx);
     const contextId = ctx.sessionManager?.getSessionFile?.() ? String(ctx.sessionManager.getSessionFile()) : undefined;
 
     const summaryPromise = Promise.resolve(summarize(prompt, ctx)).catch(() => undefined);
@@ -354,6 +362,7 @@ export default function mux15PiExtension(pi) {
     goal = undefined;
     bridgeData = undefined;
     publishedTask = undefined;
+    session = undefined;
     activeTaskSequence = undefined;
     goalSequence = undefined;
     fs.rmSync(statusPath, { force: true });

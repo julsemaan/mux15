@@ -184,6 +184,20 @@ class CodexPluginTests(unittest.TestCase):
             missing.apply(self.event("UserPromptSubmit", session_id="missing", prompt="Later prompt", turn_id="2"))
             self.assertNotIn("goal", missing.payload())
 
+    def test_session_is_reported_once_it_can_be_resumed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = emitter.SessionState("codex-" + "a" * 32, 1, Path(tmp))
+            state.apply(self.event("SessionStart", source="startup"))
+            self.assertNotIn("session", state.payload()["x_meta"])
+            state.apply(self.event("UserPromptSubmit", prompt="Build thing"))
+            self.assertEqual(state.payload()["x_meta"]["session"], "session/one")
+            state.apply(self.event("SessionStart", source="clear"))
+            self.assertNotIn("session", state.payload()["x_meta"])
+
+            resumed = emitter.SessionState("codex-" + "a" * 32, 1, Path(tmp))
+            resumed.apply(self.event("SessionStart", source="resume"))
+            self.assertEqual(resumed.payload()["x_meta"]["session"], "session/one")
+
     def test_subagent_and_malformed_events_do_not_change_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = emitter.SessionState("codex-" + "a" * 32, 1, Path(tmp))
