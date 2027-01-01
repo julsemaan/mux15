@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getopt
 from pathlib import Path
 import os
 import shutil
@@ -8,7 +9,7 @@ import signal
 import subprocess
 import sys
 
-from . import __version__, agents, build_info, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, sessions, tmux
+from . import __version__, agents, build_info, config, cockpit, diagnostics, migrate_letee, open_file, operations, resurrect, runtime, sessions, tmux
 from .config import ensure_config
 from .discovery import discover
 from .entrypoint import run_warm
@@ -20,6 +21,13 @@ from .names import (
     server_socket,
     validate_server,
 )
+from .workspace import workspace_from_json, workspace_to_cli_json
+
+
+def _tmux_id(value: str) -> str:
+    if not value:
+        raise argparse.ArgumentTypeError("must not be empty")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     resurrect_parser = sub.add_parser("resurrect", help=argparse.SUPPRESS)
     resurrect_parser.add_argument("action", choices=("restore", "save", "forget"))
     resurrect_parser.add_argument("--no-pane-contents", action="store_true")
-    sub.add_parser("tmux", help="run mux15's tmux with the given arguments", add_help=False)
+    sub.add_parser("tmux", help="run mux15's tmux with the given arguments, on another host with --target <target> first", add_help=False)
     sub.add_parser("find-work", help="find a session, window, pane, or agent")
     sub.add_parser("add-session", help="open the Sessions popup to manage sessions and hosts")
     attachment_exit = sub.add_parser("attachment-exited", help=argparse.SUPPRESS)
@@ -72,12 +80,17 @@ def build_parser() -> argparse.ArgumentParser:
         default="sessions",
     )
     sub.add_parser("init", help="create missing config files")
-    sub.add_parser("list", help="list discovered targets")
+    list_parser = sub.add_parser("list", help="list discovered targets")
+    list_parser.add_argument("--json", action="store_true",
+                             help="print tracked sessions with their windows and agents, as the sidebar last saw them")
     sub.add_parser("list-servers", help="list running mux15 servers")
     sub.add_parser("kill-server", help="kill selected mux15 server")
 
     switch = sub.add_parser("switch", help="switch cockpit target")
     switch.add_argument("target")
+    exact = switch.add_mutually_exclusive_group()
+    exact.add_argument("--window", metavar="WINDOW_ID", type=_tmux_id, help="open this window, such as @3")
+    exact.add_argument("--pane", metavar="PANE_ID", type=_tmux_id, help="open this pane, such as %%5")
 
     switch_star = sub.add_parser("switch-session", help="switch to numbered tracked target")
     switch_star.add_argument("slot", type=int, choices=range(1, 10))
@@ -88,6 +101,26 @@ def build_parser() -> argparse.ArgumentParser:
     rename_parser = sub.add_parser("rename", help="rename target tmux session")
     rename_parser.add_argument("target")
     rename_parser.add_argument("new_name")
+
+    track = sub.add_parser("track", help="track target without switching, creating it if missing")
+    track.add_argument("target")
+
+    untrack = sub.add_parser("untrack", help="stop tracking target without killing it")
+    untrack.add_argument("target")
+
+    move = sub.add_parser("move", help="move tracked target to a numbered slot")
+    move.add_argument("target")
+    move.add_argument("slot", type=int)
+
+    kill_agent = sub.add_parser("kill-agent", help="terminate the foreground job in a target's pane")
+    kill_agent.add_argument("target")
+    kill_agent.add_argument("pane", metavar="pane-id")
+
+    host = sub.add_parser("host", help="manage configured SSH hosts")
+    host_sub = host.add_subparsers(dest="host_action", required=True)
+    for action, text in (("add", "add an SSH alias or user@host"), ("remove", "remove a host")):
+        host_sub.add_parser(action, help=text).add_argument("host")
+    host_sub.add_parser("list", help="list configured hosts")
 
     create = sub.add_parser("create", help="create target then switch")
     create_sub = create.add_subparsers(dest="create_kind", required=True)
@@ -191,14 +224,32 @@ def _tmux_arguments(argv: list[str]) -> list[str] | None:
     return argv[index + 1:] if index < len(argv) and argv[index] == "tmux" else None
 
 
+def _reject_socket_options(args: list[str]) -> None:
+    """Refuse -L and -S among tmux's global options: they would override the target's server."""
+    try:
+        # tmux's own getopt string. Parsing stops at the tmux command, whose options are its own.
+        options, _ = getopt.getopt(args, "2c:CDdf:hlL:NqS:T:uUvV")
+    except getopt.GetoptError as error:
+        raise SystemExit(f"mux15 tmux --target: {error}") from None
+    if any(option in ("-L", "-S") for option, _ in options):
+        raise SystemExit("mux15 tmux --target always uses mux15.inner. Drop -L and -S, or omit --target.")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if (status := run_warm(argv)) is not None:
         return status
     if (tmux_args := _tmux_arguments(argv)) is not None:
-        executable = tmux.tmux_executable()
+        command = [tmux.tmux_executable(), *tmux_args]
+        if tmux_args[:1] == ["--target"]:
+            if len(tmux_args) < 2:
+                raise SystemExit("Usage: mux15 tmux --target <target> [tmux args...]")
+            target = parse_target(tmux_args[1])
+            _reject_socket_options(tmux_args[2:])
+            # ponytail: no TTY on the ssh hop, so no remote attach. `switch` covers that.
+            command = sessions.host_command(target, sessions.inner_argv(target.host, *tmux_args[2:]))
         diagnostics.flush()
-        os.execvpe(executable, [executable, *tmux_args], sessions.bundle_env())
+        os.execvpe(command[0], command, sessions.bundle_env())
     args = build_parser().parse_args(argv)
     if args.command == "open-file":
         return open_file.dispatch(args, tmux=tmux.tmux_executable())
@@ -316,6 +367,16 @@ def main(argv: list[str] | None = None) -> int:
                 result.stderr,
             )
         return 0
+    if args.command == "list" and args.json:
+        try:
+            print(workspace_to_cli_json(workspace_from_json(runtime.read_workspace())))
+        except (OSError, subprocess.CalledProcessError) as error:
+            diagnostics.error(error, handling="exit", operation="read_workspace")
+            raise SystemExit(f"No running sidebar in cockpit {config.current_server()}") from error
+        except ValueError as error:
+            diagnostics.error(error, handling="exit", operation="workspace_from_json")
+            raise SystemExit(f"Sidebar in cockpit {config.current_server()} runs another mux15 version. Restart the cockpit.") from error
+        return 0
     if args.command == "list":
         snapshot = discover()
         if not snapshot.local.available:
@@ -333,7 +394,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "switch":
         target = parse_target(args.target)
-        operations.navigate(target)
+        if args.window or args.pane:
+            operations.switch_exact(target, window_id=args.window or "", pane_id=args.pane or "")
+        else:
+            operations.navigate(target)
         return 0
     if args.command == "switch-session":
         operations.navigate(slot=args.slot)
@@ -345,6 +409,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "rename":
         target = parse_target(args.target)
         operations.rename(target, args.new_name)
+        return 0
+    if args.command == "track":
+        operations.track(parse_target(args.target))
+        return 0
+    if args.command == "untrack":
+        operations.untrack(parse_target(args.target))
+        return 0
+    if args.command == "move":
+        operations.move(parse_target(args.target), args.slot)
+        return 0
+    if args.command == "kill-agent":
+        operations.kill_agent(parse_target(args.target), args.pane)
+        return 0
+    if args.command == "host":
+        if args.host_action == "list":
+            for host in config.load_hosts():
+                print(host)
+        else:
+            {"add": config.add_host, "remove": operations.remove_host}[args.host_action](args.host)
         return 0
     if args.command == "create":
         target = Target("local", args.session) if args.create_kind == "local" else Target("ssh", args.session, args.host)

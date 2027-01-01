@@ -165,8 +165,8 @@ class SessionOperationsTest(unittest.TestCase):
 
     def test_remote_helper_uses_supplied_local_deadline_for_both_subprocesses(self):
         with (
-            patch.object(sys, "argv", ["-c", "--", "/opt/mux15/tmux", "/tmp/tmux", "%7", "0.25"]),
-            patch("subprocess.run", side_effect=[Mock(stdout="123\t/dev/null"), Mock(stdout="456")]) as run,
+            patch.object(sys, "argv", ["-c", "--", "/opt/mux15/tmux", "/tmp/tmux", "=work:@3.%7", "0.25"]),
+            patch("subprocess.run", side_effect=[Mock(stdout="@3.%7\t123\t/dev/null"), Mock(stdout="456")]) as run,
             patch("os.getpgid", return_value=123),
             patch("os.killpg") as killpg,
             redirect_stdout(io.StringIO()) as metadata,
@@ -328,7 +328,7 @@ class SessionOperationsTest(unittest.TestCase):
             patch.dict("mux15.sessions.os.environ", {"TMUX": "/tmp/outer", "PATH": "x"}, clear=True),
             patch(
                 "mux15.sessions.subprocess.run",
-                side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="456\n")],
+                side_effect=[Mock(stdout="@3.%7\t123\t/dev/pts/7\n"), Mock(stdout="456\n")],
             ) as run,
             patch("mux15.sessions.os.open") as open_tty,
             patch("mux15.sessions.os.tcgetpgrp") as tcgetpgrp,
@@ -340,7 +340,8 @@ class SessionOperationsTest(unittest.TestCase):
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
             [
-                ("tmux", "-S", "/tmp/tmux socket", "display-message", "-p", "-t", "%7", "#{pane_pid}\t#{pane_tty}"),
+                ("tmux", "-S", "/tmp/tmux socket", "display-message", "-p", "-t", "=work:@3.%7",
+                 "#{window_id}.#{pane_id}\t#{pane_pid}\t#{pane_tty}"),
                 ("ps", "-o", "tpgid=", "-p", "123"),
             ],
         )
@@ -354,7 +355,7 @@ class SessionOperationsTest(unittest.TestCase):
         with (
             patch(
                 "mux15.sessions.subprocess.run",
-                side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="123\n")],
+                side_effect=[Mock(stdout="@3.%7\t123\t/dev/pts/7\n"), Mock(stdout="123\n")],
             ),
             patch("mux15.sessions.os.getpgid", return_value=123),
             patch("mux15.sessions.os.killpg") as killpg,
@@ -368,7 +369,7 @@ class SessionOperationsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             directory_path = Path(directory)
             for name, body in {
-                "tmux": "#!/bin/sh\nprintf '%s\\t/dev/null\\n' \"$PPID\"\n",
+                "tmux": "#!/bin/sh\nprintf '@3.%%7\\t%s\\t/dev/null\\n' \"$PPID\"\n",
                 "ps": "#!/bin/sh\nprintf '0\\n'\n",
             }.items():
                 command = directory_path / name
@@ -385,7 +386,7 @@ class SessionOperationsTest(unittest.TestCase):
                     "--",
                     "tmux",
                     "/tmp/tmux-test",
-                    "%7",
+                    "=work:@3.%7",
                     "2",
                 ),
                 check=False,
@@ -413,10 +414,24 @@ class SessionOperationsTest(unittest.TestCase):
         self.assertEqual(command[-2], "dev")
         self.assertIn("python3 -c", command[-1])
         self.assertEqual(command[-1].count(" -- "), 1)
-        self.assertTrue(command[-1].endswith(" -- tmux '/tmp/tmux socket; echo unsafe' %7 2"))
+        self.assertTrue(command[-1].endswith(" -- tmux '/tmp/tmux socket; echo unsafe' =work:@3.%7 2"))
         self.assertIn("/tmp/tmux socket; echo unsafe", command[-1])
         self.assertNotIn("kill-pane", command[-1])
         self.assertEqual(run.call_args.kwargs["timeout"], 7)
+
+    def test_remote_commands_leave_caller_stdin_alone(self):
+        target = Target("ssh", "work", "dev")
+        pane = PaneTarget(target, "@3", "%7", "/tmp/tmux")
+        for call in (lambda: sessions._run_inner("find", target, ("tmux", "list-panes")), lambda: kill_agent(pane)):
+            with patch("mux15.sessions.subprocess.run") as run:
+                call()
+            self.assertEqual(run.call_args.args[0][0], "ssh")
+            self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+        with patch("mux15.sessions.subprocess.run") as run:
+            sessions._install_overlay(target)
+        self.assertIn("input", run.call_args.kwargs)
+        self.assertNotIn("stdin", run.call_args.kwargs)
 
     def test_kill_agent_tmux_lookup_failure_includes_operation_and_target(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
@@ -433,12 +448,37 @@ class SessionOperationsTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, r"^kill agent local:work failed: invalid pane information$"):
                 kill_agent(pane)
 
+    def test_kill_agent_refuses_when_tmux_resolves_another_pane_or_none(self):
+        # tmux exits 0 in both cases: a fallback pane, or empty fields.
+        pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
+        for output in ("@3.%8\t123\t/dev/pts/8\n", "@4.%7\t123\t/dev/pts/7\n", ".\t\t\n", "@3.%7\t\t\n", "\n", ""):
+            with (
+                self.subTest(output=output, path="local"),
+                patch("mux15.sessions.subprocess.run", return_value=Mock(stdout=output)) as run,
+                patch("mux15.sessions.os.killpg") as killpg,
+                self.assertRaises(SystemExit),
+            ):
+                kill_agent(pane)
+            run.assert_called_once()
+            killpg.assert_not_called()
+            with (
+                self.subTest(output=output, path="remote"),
+                patch.object(sys, "argv", ["-c", "--", "tmux", "/tmp/tmux", "=work:@3.%7", "2"]),
+                patch("subprocess.run", return_value=Mock(stdout=output)) as run,
+                patch("os.killpg") as killpg,
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                exec(sessions._KILL_AGENT_HELPER, {})
+            run.assert_called_once()
+            killpg.assert_not_called()
+
     def test_kill_agent_signal_failure_includes_operation_and_target(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux")
         with (
             patch(
                 "mux15.sessions.subprocess.run",
-                side_effect=[Mock(stdout="123\t/dev/pts/7\n"), Mock(stdout="456\n")],
+                side_effect=[Mock(stdout="@3.%7\t123\t/dev/pts/7\n"), Mock(stdout="456\n")],
             ),
             patch("mux15.sessions.os.getpgid", return_value=123),
             patch("mux15.sessions.os.killpg", side_effect=PermissionError(1, "not permitted")),
@@ -460,6 +500,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_create_mutates_without_cockpit_dependency(self):
@@ -478,6 +519,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_remote_create_and_kill_use_configured_persistence(self):
@@ -521,6 +563,7 @@ class SessionOperationsTest(unittest.TestCase):
             text=True,
             timeout=2,
             env={"PATH": "x"},
+            stdin=subprocess.DEVNULL,
         )
 
     def test_rename_remote_session_uses_configured_persistence(self):
@@ -891,20 +934,20 @@ class SessionDiagnosticsTest(unittest.TestCase):
             ([subprocess.CalledProcessError(1, ["SECRET"], stderr="SECRET")], None, None,
              "pane_lookup", "CalledProcessError", 1, 0),
             ([Mock(stdout="SECRET")], None, None, "pane_lookup", "ValueError", 1, 0),
-            ([Mock(stdout="123\t/dev/null"), subprocess.TimeoutExpired(["SECRET"], 2)], None, None,
+            ([Mock(stdout="@3.%7\t123\t/dev/null"), subprocess.TimeoutExpired(["SECRET"], 2)], None, None,
              "foreground_lookup", "TimeoutExpired", 2, 0),
-            ([Mock(stdout="123\t/dev/null"), Mock(stdout="456")], OSError("SECRET"), None,
+            ([Mock(stdout="@3.%7\t123\t/dev/null"), Mock(stdout="456")], OSError("SECRET"), None,
              "pane_group", "OSError", 2, 0),
-            ([Mock(stdout="123\t/dev/null"), Mock(stdout="123")], None, None,
+            ([Mock(stdout="@3.%7\t123\t/dev/null"), Mock(stdout="123")], None, None,
              "foreground_validate", "RuntimeError", 2, 0),
-            ([Mock(stdout="123\t/dev/null"), Mock(stdout="456")], None, OSError("SECRET"),
+            ([Mock(stdout="@3.%7\t123\t/dev/null"), Mock(stdout="456")], None, OSError("SECRET"),
              "signal", "OSError", 2, 1),
         )
         for results, group_error, signal_error, stage, category, queries, signals in cases:
             stdout, stderr = io.StringIO(), io.StringIO()
             with (
                 self.subTest(stage=stage, category=category),
-                patch.object(sys, "argv", ["-c", "--", "tmux", "/SECRET_SOCKET", "%7", "2"]),
+                patch.object(sys, "argv", ["-c", "--", "tmux", "/SECRET_SOCKET", "=work:@3.%7", "2"]),
                 patch("subprocess.run", side_effect=results),
                 patch("os.getpgid", return_value=123, side_effect=group_error),
                 patch("os.killpg", side_effect=signal_error),
@@ -1075,7 +1118,7 @@ class SessionDiagnosticsTest(unittest.TestCase):
     def test_pane_parse_failures_are_observable(self):
         pane = PaneTarget(Target("local", "work"), "@3", "%7", "/SECRET_SOCKET")
         for output, stage, action in (
-            ("SECRET\t/dev/null", "pane_pid_parse", lambda: sessions._pane_process_info(pane)),
+            ("@3.%7\tSECRET\t/dev/null", "pane_pid_parse", lambda: sessions._pane_process_info(pane)),
             ("SECRET", "foreground_pgid_parse", lambda: sessions._foreground_pgid(pane.target, 123)),
         ):
             with (

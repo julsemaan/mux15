@@ -52,6 +52,12 @@ def panes_argv(tmux_path: str) -> tuple[str, ...]:
     return server_argv(tmux_path, "list-panes", "-a", "-F", PANES_FORMAT)
 
 
+def live_panes(target: Target) -> tuple[PaneTarget, ...]:
+    """Panes on target's host from tmux alone, so agent records cannot fail the lookup."""
+    text = sessions._run_inner("find", target, panes_argv(sessions.inner_tmux(target.host)))
+    return _parse_source_snapshot(text, kind=target.kind, host=target.host).panes
+
+
 def remote_command(tmux_path: str) -> str:
     return (
         f"{shell_join(panes_argv(tmux_path))}; rc=$?; printf '\\n{REMOTE_SEPARATOR}\\n'; "

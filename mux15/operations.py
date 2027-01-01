@@ -9,8 +9,8 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from . import cockpit, config, diagnostics, errors, parking, sessions
-from .names import PaneTarget, Target, validate_session_name
+from . import cockpit, config, diagnostics, discovery, errors, parking, sessions
+from .names import PaneTarget, Target, WindowTarget, validate_session_name
 
 
 @dataclass(frozen=True)
@@ -72,19 +72,24 @@ def capture(effect: Effect) -> Effect:
     return effect
 
 
-def _advance(state: dict, invalidated: Target | None = None, explicit: Target | None = None, *, new_launch: bool = True) -> None:
+def _advance(state: dict, invalidated: Target | None = None, explicit: Target | None = None, *,
+             tracked: Target | None = None, new_launch: bool = True) -> None:
+    """tracked only lifts an invalidation; explicit also supersedes pending navigation to the target."""
     original = state
-    state = {**state, "revisions": dict(state.get("revisions", {})), "invalidated": list(state["invalidated"])}
+    state = {**state, "revisions": dict(state.get("revisions", {})), "removals": dict(state.get("removals", {})),
+             "invalidated": list(state["invalidated"])}
     if new_launch:
         state["launch"] = uuid.uuid4().hex
     if invalidated is not None:
-        state.setdefault("revisions", {})[invalidated.format()] = uuid.uuid4().hex
+        state["revisions"][invalidated.format()] = uuid.uuid4().hex
+        state["removals"][invalidated.format()] = uuid.uuid4().hex
         if invalidated.format() not in state["invalidated"]:
             state["invalidated"].append(invalidated.format())
     if explicit is not None:
-        state.setdefault("revisions", {})[explicit.format()] = uuid.uuid4().hex
-        if explicit.format() in state["invalidated"]:
-            state["invalidated"].remove(explicit.format())
+        state["revisions"][explicit.format()] = uuid.uuid4().hex
+    for target in (explicit, tracked):
+        if target is not None and target.format() in state["invalidated"]:
+            state["invalidated"].remove(target.format())
     config.save_operations(state)
     original.update(state)
     if invalidated and invalidated.host:
@@ -102,7 +107,8 @@ def renamed_target(effect: Effect) -> Target | None:
 
 
 def planned_favorites(effect: Effect, favorites: tuple[Target, ...]) -> tuple[Target, ...]:
-    if (effect.kind == "add_switch" or (effect.kind == "create" and effect.track)) and isinstance(effect.target, Target):
+    if ((effect.kind == "add_switch" or (effect.kind == "create" and effect.track) or _explicit_background(effect))
+            and isinstance(effect.target, Target)):
         return favorites if effect.target in favorites else (*favorites, effect.target)
     if effect.kind == "kill" and isinstance(effect.target, Target):
         return tuple(target for target in favorites if target != effect.target)
@@ -165,9 +171,20 @@ def needs_remote_recovery(effect: Effect) -> bool:
             and config.load_session_restore())
 
 
+def _explicit_background(effect: Effect) -> bool:
+    """A requested create that leaves the right pane, and so its launch, alone."""
+    return effect.kind == "ensure_created" and not effect.automatic
+
+
+def _recovery_revision(effect: Effect, state: dict, target: Target) -> str:
+    # Navigation renews "revisions" too; only a kill, rename or untrack renews "removals".
+    revisions = state.get("removals" if _explicit_background(effect) else "revisions", {})
+    return revisions.get(target.format(), "")
+
+
 def _recovery_current(effect: Effect, state: dict, target: Target) -> bool:
-    return (effect.recovery_launch == state["launch"]
-            and effect.recovery_revision == state.get("revisions", {}).get(target.format(), ""))
+    return ((_explicit_background(effect) or effect.recovery_launch == state["launch"])
+            and effect.recovery_revision == _recovery_revision(effect, state, target))
 
 
 def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors: bool = False) -> EffectResult:
@@ -193,7 +210,8 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     if effect.navigation_current is not None and not effect.navigation_current():
                         return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     if not effect.automatic:
-                        _advance(state, explicit=target)
+                        if not _explicit_background(effect):
+                            _advance(state, explicit=target)
                     else:
                         revision = state.get("revisions", {}).get(target.format(), "")
                         if (effect.launch_id != state["launch"] or effect.target_revision != revision
@@ -207,7 +225,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                         if effect.kind == "ensure_created" and target not in config.load_sessions() and cockpit.current_target() != target:
                             return EffectResult(effect, tuple(config.load_sessions()), stale_navigation=True)
                     effect = replace(effect, recovery_launch=state["launch"],
-                                     recovery_revision=state.get("revisions", {}).get(target.format(), ""))
+                                     recovery_revision=_recovery_revision(effect, state, target))
                 remote = sessions.remote_state(target)
                 remote_exists = remote.ready and remote.session_exists
                 with config.sessions_lock():
@@ -238,7 +256,7 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     try:
                         result = _perform_unlocked(effect, favorites, state, raise_errors=raise_errors,
                                                    remote_exists=remote_exists)
-                        if result.error and cockpit.current_target() == target:
+                        if result.error and not _explicit_background(effect) and cockpit.current_target() == target:
                             cockpit.show_unavailable(target, result.error)
                         if restore_outcome and restore_outcome.error and not result.error:
                             reason = effect_error(effect, SystemExit(restore_outcome.error))
@@ -256,7 +274,8 @@ def perform(effect: Effect, favorites: tuple[Target, ...] = (), *, raise_errors:
                     if _recovery_current(effect, _state(), target):
                         cockpit.reset_to_help(target)
     except (Exception, SystemExit) as error:
-        if effect.recovery_launch is not None and cockpit.current_target() == target:
+        if (effect.recovery_launch is not None and not _explicit_background(effect)
+                and cockpit.current_target() == target):
             cockpit.show_unavailable(target, effect_error(effect, error))
         diagnostics.error(error, handling="reraise" if raise_errors else "status", operation="perform_effect", effect=effect.kind)
         if raise_errors:
@@ -314,8 +333,7 @@ def _perform_unlocked(
         if effect.kind in ("switch", "add_switch", "switch_pane", "create") and isinstance(target, Target):
             if installs_mux15(effect):
                 # Discovery creates the session once mux15 is installed.
-                if planned != favorites:
-                    config.save_sessions(list(planned))
+                _save_added(planned, favorites, target)
                 _show_reconnecting(state, target, sessions.MUX15_MISSING)
                 return result()
             if effect.kind == "create":
@@ -326,8 +344,7 @@ def _perform_unlocked(
                 if effect.navigation_current is not None and not effect.navigation_current():
                     planned = favorites  # Cancelled during create; perform() clears any placeholder it showed.
                     return result(stale=True)
-            if planned != favorites:
-                config.save_sessions(list(planned))
+            _save_added(planned, favorites, target)
             # Ensure creation under the lock; delayed pane commands must not recreate renamed targets.
             # Automatic preparation must leave the current overlay in place on failure.
             command = effect.attach_command
@@ -358,8 +375,14 @@ def _perform_unlocked(
             else:
                 cockpit.switch(target, command if command is not None else lambda: sessions.attach_command(target), launch_id=state["launch"], **options)
         elif effect.kind == "ensure_created" and isinstance(target, Target):
+            if _explicit_background(effect) and target.host:
+                _require_configured(target.host)  # The host may have been removed during the restore.
             if not remote_exists:
                 sessions.ensure_created(target)
+            if _explicit_background(effect):
+                _save_added(planned, favorites, target)
+                # An earlier untrack or kill blocks automatic recreation until this clears it.
+                _advance(state, tracked=target, new_launch=False)
         elif effect.kind == "kill_agent" and isinstance(effect.target, PaneTarget):
             sessions.kill_agent(effect.target)
         elif effect.kind == "rename" and isinstance(target, Target):
@@ -503,14 +526,93 @@ def rename(target: Target, name: str) -> None:
     perform(Effect("rename", target, message=name), raise_errors=True)
 
 
+def track(target: Target) -> None:
+    """Create the session if missing and track it, leaving the right pane alone."""
+    # Discovery only polls configured hosts, so a session tracked elsewhere would stay unavailable.
+    if target.host:
+        _require_configured(target.host)
+    result = perform(Effect("ensure_created", target), raise_errors=True)
+    if result.stale_navigation:
+        raise SystemExit(f"{target.format()} changed while it was being created")
+    _report(result)
+
+
+def _require_configured(host: str) -> None:
+    if host not in config.load_hosts():
+        raise SystemExit(f"Host not configured: {host}")
+
+
+def _save_added(planned: tuple[Target, ...], favorites: tuple[Target, ...], target: Target) -> None:
+    """Save planned if it adds target, unless any cockpit has removed target's host."""
+    if planned == favorites:
+        return
+    if not target.host:
+        config.save_sessions(list(planned))
+        return
+    with config.hosts_lock():
+        _require_configured(target.host)
+        config.save_sessions(list(planned))
+
+
+def _require_tracked(target: Target) -> list[Target]:
+    favorites = config.load_sessions()
+    if target not in favorites:
+        raise SystemExit(f"Session not tracked: {target.format()}")
+    return favorites
+
+
+def untrack(target: Target) -> None:
+    with config.sessions_lock():
+        favorites = _require_tracked(target)
+        _perform_unlocked(Effect("save_favorites", target), tuple(favorites), _state(), raise_errors=True)
+
+
+def move(target: Target, slot: int) -> None:
+    with config.sessions_lock():
+        favorites = _require_tracked(target)
+        if not 1 <= slot <= len(favorites):
+            raise SystemExit(f"Slot must be from 1 to {len(favorites)}")
+        _perform_unlocked(Effect("save_favorites", favorite_move=(target, favorites[slot - 1])),
+                          tuple(favorites), _state(), raise_errors=True)
+
+
+def _find_pane(target: Target, *, window_id: str = "", pane_id: str = "") -> PaneTarget:
+    """Resolve a window or pane ID through a fresh tmux query on the target's own host."""
+    for pane in discovery.live_panes(target):
+        if pane.target == target and (pane.pane_id == pane_id if pane_id else pane.window_id == window_id):
+            return pane
+    raise SystemExit(f"{pane_id or window_id} not found in {target.format()}")
+
+
+def switch_exact(target: Target, *, window_id: str = "", pane_id: str = "") -> None:
+    pane = _find_pane(target, window_id=window_id, pane_id=pane_id)
+
+    def prepare() -> str:
+        if pane_id:
+            return sessions.existing_pane_attach_command(pane)
+        return sessions.window_attach_command(WindowTarget(target, pane.session_id, pane.window_id, pane.socket_path))
+
+    navigate(pane if pane_id else target, attach_command=prepare if parking.candidate(target) else prepare(),
+             session_id=pane.session_id, socket_path=pane.socket_path, window_id=pane.window_id)
+
+
+def kill_agent(target: Target, pane_id: str) -> None:
+    perform(Effect("kill_agent", _find_pane(target, pane_id=pane_id)), raise_errors=True)
+
+
 def remove_host(host: str) -> None:
     """Remove host from the config and untrack its sessions, which keep running."""
-    with config.sessions_lock():
-        tracked = config.load_sessions()
-    for target in tracked:
-        if target.host == host and (error := perform(Effect("save_favorites", target)).error):
-            raise SystemExit(error)
-    config.remove_host(host)
+    # One hold of both locks, so this cockpit's concurrent track() commits before the untracking or fails
+    # after the removal, and a removal that loses to another cockpit fails before untracking anything.
+    # Other cockpits can't add the host's sessions after the removal, but keep those already tracked.
+    with config.sessions_lock(), config.removing_host(host):
+        favorites, state = tuple(config.load_sessions()), _state()
+        for target in favorites:
+            if target.host == host:
+                result = _perform_unlocked(Effect("save_favorites", target), favorites, state)
+                if result.error:
+                    raise SystemExit(result.error)
+                favorites = result.favorites
 
 
 def synchronize_target() -> Target | None:

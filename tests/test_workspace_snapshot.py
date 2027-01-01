@@ -8,7 +8,7 @@ from mux15.names import PaneTarget, Target
 from mux15.sessions import MUX15_MISSING
 from mux15.workspace import (
     AgentActivity, Host, build_workspace, target_status, visible_agents,
-    workspace_from_json, workspace_to_json,
+    workspace_from_json, workspace_to_cli_json, workspace_to_json,
 )
 
 
@@ -166,6 +166,29 @@ class WorkspaceSnapshotTest(unittest.TestCase):
         pane = restored.sessions[0].windows[0].agents[0].pane_target
         self.assertEqual((pane.session_id, pane.window_index, pane.pane_index), ("$17", 3, 2))
         self.assertEqual((pane.window_id, pane.pane_id, pane.window_name), ("@42", "%100", "編集"))
+
+    def test_cli_json_is_the_documented_public_format(self):
+        missing = Target("local", "missing")
+        workspace = build_workspace(self.snapshot(), [self.target, missing], self.target, self.agent.agent_id)
+        self.assertEqual(json.loads(workspace_to_cli_json(workspace)), {
+            "version": 1,
+            "current": {"target": "ssh:dev:work", "window_id": "@42"},
+            "sessions": [{
+                "target": "ssh:dev:work", "kind": "ssh", "host": "dev", "session": "work",
+                "session_id": "$17", "socket_path": "/tmp/tmux/東京", "available": True,
+                "windows": [{
+                    "window_id": "@42", "index": 3, "name": "編集",
+                    "agents": [{"pane_id": "%100", "name": "Fix café", "state": "idle"}],
+                }],
+            }, {
+                "target": "local:missing", "kind": "local", "host": None, "session": "missing",
+                "session_id": None, "socket_path": None, "available": False, "windows": [],
+            }],
+        })
+        on_missing = build_workspace(self.snapshot(), [missing], missing)
+        self.assertEqual(json.loads(workspace_to_cli_json(on_missing))["current"],
+                         {"target": "local:missing", "window_id": None})
+        self.assertIsNone(json.loads(workspace_to_cli_json(build_workspace(self.snapshot(), [])))["current"])
 
     def test_rejects_malformed_shapes_types_ids_and_current(self):
         valid = json.loads(workspace_to_json(build_workspace(self.snapshot(), [self.target])))

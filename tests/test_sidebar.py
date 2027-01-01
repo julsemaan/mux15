@@ -4429,6 +4429,7 @@ class SidebarStateTest(OperationTestCase):
         state = SidebarState()
         poller = unittest.mock.Mock(launch_id=None, )
         with (
+            patch.object(config, "load_hosts", return_value=["dev"]),
             patch("mux15.sidebar.sessions.create") as create,
             patch("mux15.config.save_sessions"),
             patch("mux15.sidebar.sessions.attach_command", return_value="attach") as attach_command,

@@ -14,6 +14,7 @@ from mux15 import __version__, diagnostics
 from mux15.__main__ import _tmux_socket_dir, main
 from mux15.discovery import SessionSnapshot, SourceSnapshot
 from mux15.names import Target
+from mux15.workspace import Session, Workspace, workspace_to_json
 from tests import disable_session_restore
 
 
@@ -155,6 +156,62 @@ class MainTest(unittest.TestCase):
         audit.assert_called_once_with(
             handling="fallback", operation="server_clients_probe", returncode=9, server="work",
         )
+
+    def test_tmux_passthrough_runs_on_the_target_host(self):
+        remote = sessions.ssh_command("dev", sessions.shell_join(
+            ("/opt/mux15/tmux", "-L", "mux15.inner", "send-keys", "-t", "%12", "make test", "Enter")), batch=True)
+        self.assertIn("'make test'", remote[-1])
+        cases = (
+            (["--target", "ssh:dev:work", "send-keys", "-t", "%12", "make test", "Enter"], remote),
+            (["--target", "here:work", "list-panes", "-a"], ("tmux", "-L", "mux15.inner", "list-panes", "-a")),
+            (["-L", "mux15.inner", "ls"], ["tmux", "-L", "mux15.inner", "ls"]),
+            (["--target"], None),
+        )
+        for arguments, expected in cases:
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(MAIN_MODULE.os, "execvpe", side_effect=SystemExit(0)) as execute,
+                patch.object(sessions, "remote_tmux", return_value="/opt/mux15/tmux"),
+                patch("mux15.tmux.tmux_executable", return_value="tmux"),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main(["tmux", *arguments])
+            if expected is None:
+                execute.assert_not_called()
+                self.assertIn("Usage: mux15 tmux --target", str(raised.exception))
+            else:
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args[:2], (expected[0], expected))
+
+    def test_targeted_tmux_passthrough_rejects_socket_options(self):
+        cases = (
+            ("-L x ls", "always uses mux15.inner"),
+            ("-Lx ls", "always uses mux15.inner"),
+            ("-S /p ls", "always uses mux15.inner"),
+            ("-S/p ls", "always uses mux15.inner"),
+            ("-uLx ls", "always uses mux15.inner"),
+            ("-c sh -S /p ls", "always uses mux15.inner"),
+            ("-f /dev/null -L x ls", "always uses mux15.inner"),
+            ("-Z -L x ls", "option -Z not recognized"),
+            ("capture-pane -p -t %12 -S -100", None),
+            ("-f /dev/null -T clipboard ls", None),
+            ("-c -L ls", None),
+            ("-- ls", None),
+        )
+        for arguments, error in cases:
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(MAIN_MODULE.os, "execvpe", side_effect=SystemExit(0)) as execute,
+                patch("mux15.tmux.tmux_executable", return_value="tmux"),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main(["tmux", "--target", "here:work", *arguments.split()])
+            if error:
+                execute.assert_not_called()
+                self.assertIn(error, str(raised.exception))
+            else:
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args[1], ("tmux", "-L", "mux15.inner", *arguments.split()))
 
     def test_version_prints_without_configuring_or_starting_cockpit(self):
         output = StringIO()
@@ -644,6 +701,72 @@ class MainTest(unittest.TestCase):
             [call.args[0] for call in print_.call_args_list],
             ["local unavailable: permission denied", "ssh:dev:work", "ssh:off unavailable: offline"],
         )
+
+    def test_session_commands_dispatch_to_operations(self):
+        work = Target("local", "work")
+        cases = (
+            (["track", "here:work"], "track", (work,), {}),
+            (["untrack", "ssh:dev:work"], "untrack", (Target("ssh", "work", "dev"),), {}),
+            (["move", "local:work", "2"], "move", (work, 2), {}),
+            (["kill-agent", "local:work", "%4"], "kill_agent", (work, "%4"), {}),
+            (["switch", "local:work", "--window", "@3"], "switch_exact", (work,), {"window_id": "@3", "pane_id": ""}),
+            (["switch", "local:work", "--pane", "%4"], "switch_exact", (work,), {"window_id": "", "pane_id": "%4"}),
+        )
+        for argv, name, args, kwargs in cases:
+            with self.subTest(argv=argv), patch.object(MAIN_MODULE.operations, name) as operation:
+                self.assertEqual(main(argv), 0)
+                operation.assert_called_once_with(*args, **kwargs)
+
+    def test_switch_accepts_only_one_exact_destination(self):
+        with patch.object(MAIN_MODULE.operations, "switch_exact") as switch, self.assertRaises(SystemExit):
+            main(["switch", "local:work", "--window", "@3", "--pane", "%4"])
+        switch.assert_not_called()
+
+    def test_switch_rejects_an_empty_exact_destination(self):
+        for flag in ("--window", "--pane"):
+            with (
+                self.subTest(flag=flag),
+                patch.object(MAIN_MODULE.operations, "navigate") as navigate,
+                patch.object(MAIN_MODULE.operations, "switch_exact") as switch,
+            ):
+                with self.assertRaises(SystemExit):
+                    main(["switch", "local:work", flag, ""])
+                navigate.assert_not_called()
+                switch.assert_not_called()
+
+    def test_host_commands_edit_and_list_configured_hosts(self):
+        main(["host", "add", "dev"])
+        main(["host", "add", "me@prod"])
+        kept = Target("ssh", "work", "me@prod")
+        MAIN_MODULE.config.save_sessions([Target("ssh", "work", "dev"), kept])
+        with patch.object(MAIN_MODULE.cockpit, "current_target", return_value=None):
+            main(["host", "remove", "dev"])
+        self.assertEqual(MAIN_MODULE.config.load_sessions(), [kept])
+        output = StringIO()
+        with redirect_stdout(output):
+            main(["host", "list"])
+        self.assertEqual(output.getvalue(), "me@prod\n")
+
+    def test_list_json_prints_the_public_format(self):
+        published = workspace_to_json(Workspace((Session(Target("local", "work"), "$1", "/tmp/sock"),)))
+        output = StringIO()
+        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value=published), redirect_stdout(output):
+            main(["list", "--json"])
+        decoded = json.loads(output.getvalue())
+        self.assertEqual(decoded["version"], 1)
+        self.assertEqual([session["target"] for session in decoded["sessions"]], ["local:work"])
+
+    def test_list_json_from_another_sidebar_version_asks_for_a_restart(self):
+        with patch.object(MAIN_MODULE.runtime, "read_workspace", return_value='{"version":1}'), \
+             self.assertRaisesRegex(SystemExit, "^Sidebar in cockpit work runs another mux15 version. Restart the cockpit.$"):
+            main(["-L", "work", "list", "--json"])
+
+    def test_list_json_without_a_sidebar_names_the_cockpit(self):
+        # No server, and a server whose sidebar has not published yet.
+        for result in ({"side_effect": subprocess.CalledProcessError(1, ["tmux"])}, {"return_value": ""}):
+            with self.subTest(**result), patch.object(MAIN_MODULE.tmux, "out", **result), \
+                 self.assertRaisesRegex(SystemExit, "^No running sidebar in cockpit work$"):
+                main(["-L", "work", "list", "--json"])
 
     def test_list_servers_shows_only_verified_servers_and_attachment_state(self):
         with tempfile.TemporaryDirectory() as tempdir:

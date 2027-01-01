@@ -496,13 +496,18 @@ def config_revision() -> tuple[int, ...] | None:
         return None
 
 
+def hosts_lock():
+    """Serialize host edits and new remote favorites across cockpits. Take sessions_lock first."""
+    return file_lock(paths()[0].with_suffix(".lock"))
+
+
 @contextmanager
 def _edit_hosts():
     """Yield the `hosts` array and write config.toml back atomically, keeping comments and layout."""
     cfg = paths()[0]
     try:
         ensure_config()
-        with file_lock(cfg.with_suffix(".lock")):
+        with hosts_lock():
             try:
                 document = tomlkit.parse(cfg.read_text())
             except ParseError as error:
@@ -532,13 +537,21 @@ def add_host(host: str) -> None:
         hosts.append(host)
 
 
-def remove_host(host: str) -> None:
+@contextmanager
+def removing_host(host: str):
+    """Hold the shared config lock while the body runs, then remove host unless the body raised."""
     host = validate_host(host)
     with _edit_hosts() as hosts:
         if host not in hosts:
             raise SystemExit(f"Host not configured: {host}")
+        yield
         while host in hosts:
             hosts.remove(host)
+
+
+def remove_host(host: str) -> None:
+    with removing_host(host):
+        pass
 
 
 def load_sessions(server: str | None = None) -> list[Target]:

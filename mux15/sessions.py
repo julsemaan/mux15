@@ -77,7 +77,7 @@ category = "success"
 query_count = 0
 signal_count = 0
 try:
-    tmux_path, socket_path, pane_id, timeout = sys.argv[2:]
+    tmux_path, socket_path, pane_target, timeout = sys.argv[2:]
     timeout = float(timeout)
     stage = "pane_lookup"
     query_count += 1
@@ -89,8 +89,8 @@ try:
             "display-message",
             "-p",
             "-t",
-            pane_id,
-            "#{pane_pid}\t#{pane_tty}",
+            pane_target,
+            "#{window_id}.#{pane_id}\t#{pane_pid}\t#{pane_tty}",
         ),
         check=True,
         capture_output=True,
@@ -98,7 +98,9 @@ try:
         timeout=timeout,
         env={key: value for key, value in os.environ.items() if key != "TMUX"},
     )
-    pane_pid, pane_tty = result.stdout.strip().split("\t", 1)
+    location, pane_pid, pane_tty = result.stdout.rstrip("\n").split("\t")
+    if not pane_target.endswith(":" + location):
+        raise RuntimeError("pane is no longer in the session")
     pane_pid = int(pane_pid)
     if pane_pid <= 0:
         raise ValueError("invalid pane PID")
@@ -776,10 +778,15 @@ def _inner_server_env() -> dict[str, str]:
     return env
 
 
+def host_command(target: Target, argv: tuple[str, ...]) -> tuple[str, ...]:
+    """argv as run on target's host: unchanged locally, wrapped in ssh for a remote one."""
+    return argv if target.kind == "local" else ssh_command(target.host or "", shell_join(argv), batch=True)
+
+
 def _run_inner(operation: str, target: Target, argv: tuple[str, ...], **kwargs: object) -> str:
     if target.kind == "local":
         return _run(operation, target, argv, env=_inner_server_env(), **kwargs)
-    return _run(operation, target, ssh_command(target.host or "", shell_join(argv), batch=True), **kwargs)
+    return _run(operation, target, host_command(target, argv), **kwargs)
 
 
 def _remote_overlay_contents() -> str:
@@ -1016,6 +1023,9 @@ def _run(
                 timing = load_timing()
                 timeout = timing.remote_command_timeout if target.kind == "ssh" else timing.local_command_timeout
             span.fields["timeout"] = timeout
+            if "input" not in kwargs:
+                # ssh would otherwise drain the caller's stdin, e.g. a `while read` loop.
+                kwargs["stdin"] = subprocess.DEVNULL
             result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout, **kwargs)
         except subprocess.TimeoutExpired as error:
             _remote_metadata(operation, target, error)
@@ -1198,14 +1208,27 @@ def kill(target: Target) -> None:
         diagnostics.error(error, handling="ignore", stage="remote_forget")
 
 
+def _pane_location(pane_target: PaneTarget) -> str:
+    return f"{pane_target.window_id}.{pane_target.pane_id}"
+
+
+def _exact_pane(pane_target: PaneTarget) -> str:
+    """Scope a pane to its session. display-message exits 0 and falls back to
+    another pane when this no longer resolves, so callers must check the location."""
+    return f"={pane_target.target.session}:{_pane_location(pane_target)}"
+
+
 @_session_operation("sessions.pane_process_info")
 def _pane_process_info(pane_target: PaneTarget) -> tuple[int, str]:
     target = pane_target.target
     output = _run_inner("kill agent", target, socket_argv(
         target.host, pane_target.socket_path, "display-message", "-p",
-        "-t", pane_target.pane_id, "#{pane_pid}\t#{pane_tty}",
+        "-t", _exact_pane(pane_target), "#{window_id}.#{pane_id}\t#{pane_pid}\t#{pane_tty}",
     ))
-    fields = output.strip().split("\t", 1)
+    location, *fields = output.rstrip("\n").split("\t")
+    if len(fields) == 2 and location != _pane_location(pane_target):
+        diagnostics.log("sessions.kill_agent.rejected", reason="pane_moved")
+        raise SystemExit(f"kill agent {target.format()} failed: pane is no longer in the session")
     if len(fields) != 2 or not fields[1]:
         diagnostics.log("sessions.kill_agent.rejected", reason="invalid_pane_information")
         raise SystemExit(f"kill agent {target.format()} failed: invalid pane information")
@@ -1266,7 +1289,7 @@ def kill_agent(pane_target: PaneTarget) -> None:
     command = (
         "python3 -c "
         f"{shlex.quote(_KILL_AGENT_HELPER)} -- {shlex.quote(remote_tmux(target.host or ''))} "
-        f"{shlex.quote(pane_target.socket_path)} {shlex.quote(pane_target.pane_id)} "
+        f"{shlex.quote(pane_target.socket_path)} {shlex.quote(_exact_pane(pane_target))} "
         f"{timing.local_command_timeout}"
     )
     _run(

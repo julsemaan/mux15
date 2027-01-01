@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests import disable_session_restore, use_bare_inner_tmux
 from mux15 import config, cockpit, errors, operations
-from mux15.names import PaneTarget, Target
+from mux15.names import PaneTarget, Target, WindowTarget
 
 
 
@@ -103,6 +103,7 @@ class OperationsTest(unittest.TestCase):
                 runner.close()
 
     def test_explicit_remote_switch_has_no_preflight_commands(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         for kind in ("switch", "add_switch"):
             with self.subTest(kind=kind), \
@@ -149,6 +150,7 @@ class OperationsTest(unittest.TestCase):
             self.assertNotEqual(launched.launch_id, recovered.launch_id)
 
     def test_existing_ready_remote_attaches_without_creation(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.return_value = operations.sessions.RemoteState(ready=True, session_exists=True)
         for kind in ("switch_pane", "create", "ensure_created"):
@@ -186,6 +188,7 @@ class OperationsTest(unittest.TestCase):
             self.assertNotIn("resurrect restore", command)
 
     def test_ready_remote_skips_restore_and_progress_without_caching(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.side_effect = [operations.sessions.RemoteState(True, True), operations.sessions.RemoteState()]
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -206,6 +209,7 @@ class OperationsTest(unittest.TestCase):
             ensure.assert_called_once_with(target)
 
     def test_ready_remote_with_missing_session_still_prepares_creation(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         self.ready.return_value = operations.sessions.RemoteState(ready=True)
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -259,6 +263,7 @@ class OperationsTest(unittest.TestCase):
             switch.assert_not_called()
 
     def test_restore_failure_is_reported_after_fallback(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "_run", side_effect=RuntimeError("restore broke")), \
@@ -408,6 +413,7 @@ class OperationsTest(unittest.TestCase):
             self.assertFalse(sessions.remote_restoring(target))
 
     def test_remote_restore_precedes_creation_and_attaches_only(self):
+        config.add_host("dev")
         target = Target("ssh", "work", "dev")
         order = []
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -434,6 +440,7 @@ class OperationsTest(unittest.TestCase):
         switch.assert_not_called()
 
     def test_existing_legacy_navigation_uses_attach_only(self):
+        config.add_host("dev")
         for kind in ("switch", "add_switch"):
             for target in (Target("local", "work.one"), Target("ssh", "work.one", "dev")):
                 with self.subTest(kind=kind, target=target):
@@ -553,6 +560,30 @@ class OperationsTest(unittest.TestCase):
         reset.assert_called_once_with(active)
         kill.assert_not_called()
 
+    def test_remove_host_keeps_tracking_when_the_host_is_not_configured(self):
+        tracked = [self.work, Target("ssh", "work", "gone")]
+        config.save_sessions(tracked)
+        with patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"), \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: gone$"):
+            operations.remove_host("gone")
+        self.assertEqual(config.load_sessions(), tracked)
+
+    def test_remove_host_holds_the_shared_config_lock_while_untracking(self):
+        config.add_host("dev")
+        config.save_sessions([Target("ssh", "work", "dev")])
+        acquired = []
+
+        def current_target(*_args, **_kwargs):
+            with config.file_lock(config.paths()[0].with_suffix(".lock"), blocking=False) as held:
+                acquired.append(held)
+
+        with patch.object(cockpit, "current_target", side_effect=current_target), \
+             patch.object(operations.parking, "invalidate"):
+            operations.remove_host("dev")
+        self.assertTrue(acquired)
+        self.assertFalse(any(acquired))
+
     def test_remove_host_can_be_retried_after_untracking_fails(self):
         remote = Target("ssh", "work", "dev")
         config.add_host("dev")
@@ -596,6 +627,7 @@ class OperationsTest(unittest.TestCase):
         self.assertEqual(switch.call_args.args, (target, "mux15 missing"))
 
     def test_create_on_mux15_missing_host_only_tracks_and_shows_install_screen(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
         with patch.object(config, "load_session_restore", return_value=True), \
              patch.object(operations.sessions, "create") as create, \
@@ -1003,6 +1035,7 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
                             unavailable.assert_not_called()
 
     def test_cancel_after_remote_create_attached_keeps_the_new_session(self):
+        config.add_host("dev")
         target = Target("ssh", "new", "dev")
         closed = []
         with patch.object(config, "load_session_restore", return_value=True), \
@@ -1035,3 +1068,305 @@ with patch.object(cockpit, 'current_target', return_value=None), \\
             operations.create_and_switch(target)
         ensure.assert_called_once_with(target)
         self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_rejects_an_unconfigured_host(self):
+        config.add_host("dev")
+        with patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: prod$"):
+            operations.track(Target("ssh", "new", "prod"))
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_creates_and_appends_without_touching_the_right_pane(self):
+        config.add_host("dev")
+        launch = operations.launch_identity()
+        for restore in (False, True):
+            for target in (Target("local", f"new-{restore}"), Target("ssh", f"new-{restore}", "dev")):
+                with self.subTest(target=target, restore=restore), \
+                     patch.object(config, "load_session_restore", return_value=restore), \
+                     patch.object(operations.sessions, "remote_state", return_value=operations.sessions.RemoteState()), \
+                     patch.object(operations.sessions, "restore_remote", return_value=operations.sessions.RestoreOutcome()), \
+                     patch.object(operations.sessions, "ensure_created") as ensure, \
+                     patch.object(cockpit, "current_target", return_value=self.work), \
+                     patch.object(cockpit, "show_reconnecting") as overlay, \
+                     patch.object(cockpit, "switch") as switch:
+                    operations.track(target)
+                    operations.track(target)
+                self.assertEqual(config.load_sessions().count(target), 1)
+                self.assertEqual(config.load_sessions()[-1], target)
+                ensure.assert_called_with(target)
+                switch.assert_not_called()
+                overlay.assert_not_called()
+        # A new launch would discard the active attachment's failure and startup state.
+        self.assertEqual(operations.launch_identity(), launch)
+
+    def test_track_survives_navigation_elsewhere_during_remote_restore(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+
+        def navigate_away(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), explicit=self.work)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=navigate_away), \
+             patch.object(operations.sessions, "ensure_created") as ensure:
+            operations.track(target)
+        ensure.assert_called_once_with(target)
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
+    def test_track_survives_navigation_to_the_same_target_during_remote_restore(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+
+        def navigate_to_target(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), explicit=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=navigate_to_target), \
+             patch.object(operations.sessions, "ensure_created") as ensure:
+            operations.track(target)
+        ensure.assert_called_once_with(target)
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
+    def test_track_aborts_when_the_target_is_invalidated_during_remote_restore(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+
+        def invalidate(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), invalidated=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=invalidate), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "changed while it was being created"):
+            operations.track(target)
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_aborts_when_its_host_is_removed_during_remote_restore(self):
+        config.add_host("dev")
+
+        def remove_host(_target):
+            operations.remove_host("dev")
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.parking, "invalidate"), \
+             patch.object(operations.sessions, "restore_remote", side_effect=remove_host), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: dev$"):
+            operations.track(Target("ssh", "new", "dev"))
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+        self.assertEqual(config.load_hosts(), [])
+
+    def test_track_aborts_when_another_cockpit_removes_its_host_during_creation(self):
+        config.add_host("dev")
+        # Another cockpit holds its own sessions lock, so only the config lock is shared.
+        with patch.object(operations.sessions, "ensure_created", side_effect=lambda _target: config.remove_host("dev")) as ensure, \
+             self.assertRaisesRegex(SystemExit, "^Host not configured: dev$"):
+            operations.track(Target("ssh", "new", "dev"))
+        ensure.assert_called_once()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_tracked_create_fails_when_its_host_is_removed_during_remote_restore(self):
+        config.add_host("dev")
+
+        def remove_host(_target):
+            operations.remove_host("dev")
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(operations.sessions, "restore_remote", side_effect=remove_host), \
+             patch.object(operations.sessions, "ensure_created"), \
+             patch.object(cockpit, "switch_reconnecting"), \
+             patch.object(cockpit, "switch") as switch:
+            result = operations.perform(operations.Effect("create", Target("ssh", "new", "dev")))
+        self.assertEqual(result.error, "Host not configured: dev")
+        switch.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_aborts_when_navigation_follows_an_untrack_during_remote_restore(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+
+        def untrack_then_switch(_target):
+            with config.sessions_lock():
+                operations._advance(operations._state(), invalidated=target)
+                operations._advance(operations._state(), explicit=target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", side_effect=untrack_then_switch), \
+             patch.object(operations.sessions, "ensure_created") as ensure, \
+             self.assertRaisesRegex(SystemExit, "changed while it was being created"):
+            operations.track(target)
+        ensure.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_track_does_not_cancel_a_concurrent_create_of_the_same_target(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+        restores = []
+
+        def track_during_create(_target):
+            restores.append(_target)
+            if len(restores) == 1:
+                operations.track(target)
+            return operations.sessions.RestoreOutcome()
+
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "remote_state", return_value=operations.sessions.RemoteState()), \
+             patch.object(operations.sessions, "restore_remote", side_effect=track_during_create), \
+             patch.object(operations.sessions, "ensure_created"), \
+             patch.object(operations.sessions, "attach_command", return_value="attach"), \
+             patch.object(cockpit, "switch_reconnecting"), \
+             patch.object(cockpit, "switch") as switch:
+            result = operations.perform(operations.Effect("create", target, track=False), raise_errors=True)
+        self.assertEqual(len(restores), 2)
+        self.assertFalse(result.stale_navigation)
+        switch.assert_called_once()
+        self.assertEqual(config.load_sessions(), [self.work, target])
+
+    def test_track_allows_recreation_again_after_untrack(self):
+        with patch.object(operations.sessions, "ensure_created"), \
+             patch.object(cockpit, "current_target", return_value=None):
+            operations.untrack(self.work)
+            self.assertEqual(config.load_sessions(), [])
+            operations.track(self.work)
+            recreated = operations.perform(operations.Effect("ensure_created", self.work, automatic=True))
+        self.assertFalse(recreated.stale_navigation)
+
+    def test_track_does_not_undo_a_kill_that_follows_creation(self):
+        perform = operations.perform
+
+        def kill_after_creation(effect, *args, **kwargs):
+            result = perform(effect, *args, **kwargs)
+            perform(operations.Effect("kill", self.work), raise_errors=True)
+            return result
+
+        with patch.object(operations.sessions, "ensure_created"), \
+             patch.object(operations.sessions, "kill"), \
+             patch.object(cockpit, "current_target", return_value=None), \
+             patch.object(cockpit, "reset_to_help", return_value=False), \
+             patch.object(operations, "perform", side_effect=kill_after_creation):
+            operations.track(self.work)
+        self.assertNotIn(self.work, config.load_sessions())
+        self.assertIn(self.work.format(), operations._state()["invalidated"])
+
+    def test_failed_track_does_not_save_the_target(self):
+        with patch.object(operations.sessions, "ensure_created", side_effect=SystemExit("create failed")), \
+             self.assertRaisesRegex(SystemExit, "create failed"):
+            operations.track(Target("local", "new"))
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_failed_track_of_the_active_target_keeps_the_right_pane(self):
+        config.add_host("dev")
+        target = Target("ssh", "new", "dev")
+        with patch.object(config, "load_session_restore", return_value=True), \
+             patch.object(operations.sessions, "restore_remote", return_value=operations.sessions.RestoreOutcome()), \
+             patch.object(operations.sessions, "ensure_created", side_effect=SystemExit("create failed")), \
+             patch.object(cockpit, "current_target", return_value=target), \
+             patch.object(cockpit, "show_unavailable") as show_unavailable:
+            with self.subTest("raised error"):
+                with self.assertRaisesRegex(SystemExit, "create failed"):
+                    operations.track(target)
+                show_unavailable.assert_not_called()
+            show_unavailable.reset_mock()
+            with self.subTest("error result"):
+                result = operations.perform(operations.Effect("ensure_created", target))
+                self.assertEqual(result.error, "create failed")
+                show_unavailable.assert_not_called()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_move_places_the_target_in_the_requested_slot(self):
+        a, b, c = targets = [Target("local", name) for name in "abc"]
+        for target, slot, expected in ((a, 3, [b, c, a]), (c, 1, [c, a, b]), (a, 2, [b, a, c]), (b, 2, [a, b, c])):
+            with self.subTest(target=target, slot=slot):
+                config.save_sessions(targets)
+                operations.move(target, slot)
+                self.assertEqual(config.load_sessions(), expected)
+        for slot in (0, 4):
+            with self.subTest(slot=slot), self.assertRaisesRegex(SystemExit, "^Slot must be from 1 to 3$"):
+                operations.move(a, slot)
+
+    def test_move_resolves_the_slot_under_the_lock(self):
+        a, b, c = [Target("local", name) for name in "abc"]
+        config.save_sessions([a, b, c])
+        sessions_lock = config.sessions_lock
+
+        @contextmanager
+        def lock_after_reorder(*, blocking=True):
+            with sessions_lock(blocking=blocking) as acquired:
+                config.save_sessions([a, c, b])
+                yield acquired
+
+        with patch.object(config, "sessions_lock", lock_after_reorder):
+            operations.move(a, 2)
+        self.assertEqual(config.load_sessions(), [c, a, b])
+
+    def test_untrack_checks_membership_under_the_lock(self):
+        sessions_lock = config.sessions_lock
+
+        @contextmanager
+        def lock_after_untrack(*, blocking=True):
+            with sessions_lock(blocking=blocking) as acquired:
+                config.save_sessions([])
+                yield acquired
+
+        with patch.object(config, "sessions_lock", lock_after_untrack), \
+             patch.object(operations.cockpit, "current_target", return_value=self.work), \
+             patch.object(operations.cockpit, "reset_to_help") as reset, \
+             self.assertRaisesRegex(SystemExit, "^Session not tracked: local:work$"):
+            operations.untrack(self.work)
+        reset.assert_not_called()
+        self.assertNotIn(self.work.format(), operations._state()["invalidated"])
+
+    def test_untracked_targets_cannot_be_untracked_or_moved(self):
+        other = Target("local", "other")
+        for action in (lambda: operations.untrack(other), lambda: operations.move(other, 1)):
+            with self.assertRaisesRegex(SystemExit, "^Session not tracked: local:other$"):
+                action()
+        self.assertEqual(config.load_sessions(), [self.work])
+
+    def test_exact_window_and_pane_resolve_on_the_targets_own_host(self):
+        for target in (self.work, Target("ssh", "work", "dev")):
+            panes = (
+                PaneTarget(Target("local", "decoy"), "@2", "%5", "/tmp/inner", session_id="$1"),
+                PaneTarget(target, "@2", "%4", "/tmp/inner", session_id="$3"),
+                PaneTarget(target, "@2", "%5", "/tmp/inner", session_id="$3"),
+            )
+            with self.subTest(target=target), \
+                 patch.object(operations.discovery, "live_panes", return_value=panes) as live_panes, \
+                 patch.object(operations.sessions, "validate_destination") as validate, \
+                 patch.object(operations.sessions, "existing_pane_attach_command", return_value="pane") as pane_command, \
+                 patch.object(operations.sessions, "window_attach_command", return_value="window") as window_command, \
+                 patch.object(operations.parking, "candidate", return_value=False), \
+                 patch.object(operations.sessions, "kill_agent") as kill_agent, \
+                 patch.object(cockpit, "require_cockpit"), \
+                 patch.object(cockpit, "switch") as switch:
+                operations.switch_exact(target, pane_id="%5")
+                pane_command.assert_called_once_with(panes[2])
+                self.assertEqual(switch.call_args.args[:2], (target, "pane"))
+                validate.assert_called_with(target, session_id="$3", socket_path="/tmp/inner", window_id="@2", pane_id="%5")
+                operations.switch_exact(target, window_id="@2")
+                window_command.assert_called_once_with(WindowTarget(target, "$3", "@2", "/tmp/inner"))
+                self.assertEqual(switch.call_args.args[:2], (target, "window"))
+                operations.kill_agent(target, "%5")
+                kill_agent.assert_called_once_with(panes[2])
+                with self.assertRaisesRegex(SystemExit, "^%9 not found in "):
+                    operations.kill_agent(target, "%9")
+                live_panes.assert_called_with(target)
+
+    def test_exact_navigation_reports_an_unavailable_host(self):
+        with patch.object(operations.discovery, "live_panes", side_effect=SystemExit("find ssh:dev:work timed out")), \
+             self.assertRaisesRegex(SystemExit, "^find ssh:dev:work timed out$"):
+            operations.switch_exact(Target("ssh", "work", "dev"), window_id="@1")

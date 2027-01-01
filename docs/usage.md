@@ -90,6 +90,7 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 build-info` | Print the version, commit, commit date, branch, and whether this is a release or dev build. |
 | `mux15 init` | Create missing `config.toml` and `wrapper.tmux.conf` files. |
 | `mux15 list` | List discovered local and remote targets. |
+| `mux15 list --json` | Print tracked sessions with their windows and agents, as the sidebar last saw them. |
 | `mux15 find-work` | Open Find in an existing cockpit. |
 | `mux15 add-session` | Open the Sessions popup in an existing cockpit. |
 | `mux15 list-servers` | List running verified mux15 outer servers. |
@@ -98,14 +99,19 @@ The default prefix for these examples is `C-s`. `-L <name>` selects a named oute
 | `mux15 agents prune` | Delete agent status files not updated for a day. |
 | `mux15 migrate-letee` | Copy letee's settings and saved sessions. See [migrating from letee](https://github.com/julsemaan/mux15/blob/main/docs/migrating-from-letee.md). |
 | `mux15 focus-sidebar [region]` | Focus or reopen the sidebar and inject a sidebar action. With no region, focus Sessions. |
-| `mux15 switch <target>` | Switch the right pane to a target. |
+| `mux15 switch <target>` | Switch the right pane to a target. Add `--window @N` or `--pane %N` for an exact window or pane. |
 | `mux15 switch-session <1-9>` | Switch to a numbered tracked target. |
 | `mux15 create local <session>` | Create a local tmux session, then switch to it. |
 | `mux15 create ssh <host> <session>` | Create a remote tmux session, then switch to it. |
 | `mux15 kill <target>` | Kill a target tmux session and remove it from the selected server's tracked list. |
 | `mux15 rename <target> <new-session>` | Rename a tracked target and update that target in the selected server. |
+| `mux15 track <target>` | Track a target without switching to it, creating it if missing. |
+| `mux15 untrack <target>` | Stop tracking a target without killing it. |
+| `mux15 move <target> <slot>` | Move a tracked target to a slot, counting from 1. |
+| `mux15 kill-agent <target> <pane-id>` | Send `SIGTERM` to the foreground job of a pane. The shell survives. |
+| `mux15 host add <host>` / `host remove <host>` / `host list` | Edit or print `hosts` in `config.toml`. `remove` also untracks the host's sessions. |
 | `mux15 kill-server` | Kill the selected outer mux15 server. |
-| `mux15 tmux [args...]` | Run mux15's tmux with the arguments unchanged, for example `mux15 tmux -L mux15.inner ls`. `-L` after `tmux` goes to tmux. |
+| `mux15 tmux [args...]` | Run mux15's tmux with the arguments unchanged, for example `mux15 tmux -L mux15.inner ls`. `-L` after `tmux` goes to tmux. `--target <target>` right after `tmux` runs the command on that target's host against `mux15.inner`. |
 
 The optional `region` for `focus-sidebar` is `sessions`, `agents`, `add`, `remove`, `kill`, `alert`, `previous_agent`, `next_agent`, `previous_session`, or `next_session`.
 
@@ -116,7 +122,10 @@ Targets use one of these forms:
 ```text
 local:<session>
 ssh:<host>:<session>
+here:<session>
 ```
+
+`here:` is the machine you run the command on. See [mux15 from a coding agent](agent-cli.md) for scripting examples.
 
 New session names and rename destinations must match `[A-Za-z0-9_-]{1,64}`: 1–64 ASCII letters, digits, underscores, or hyphens. Leading hyphens are allowed. Invalid names are rejected, never sanitized, because tmux changes dots in session names.
 
