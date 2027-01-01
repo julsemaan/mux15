@@ -22,6 +22,7 @@ from .operations import (
     renamed_target as _renamed_target,
 )
 from .discovery import DiscoveryPoller, SessionSnapshot, SourceSnapshot
+from .link import LinkPool
 from .config import (
     DEFAULT_SIDEBAR_KEYBINDINGS,
     load_agent_panel_resize_step,
@@ -2852,6 +2853,7 @@ def run(stdscr: curses.window) -> None:
     status_timeout = load_status_timeout()
     agent_panel_resize_step = load_agent_panel_resize_step()
     sidebar_keys = load_sidebar_keybindings()
+    agent_commands = config.load_agent_commands()
     initial_target = _current_target()
     tracking_revision = config.sessions_revision()
     state = SidebarState(favorites=list(config.load_sessions()), selected_target=initial_target)
@@ -3539,6 +3541,7 @@ def run(stdscr: curses.window) -> None:
         cancel_move()
         rebuild()
 
+    links = LinkPool(runtime.RequestServer(agent_commands).attach)
     publisher = runtime.WorkspacePublisher()
     published_workspace: workspace.Workspace | None = None
     published_state: tuple[object, ...] | None = None
@@ -3839,6 +3842,8 @@ def run(stdscr: curses.window) -> None:
                             # Startup skips the agent without hosts; discovery's ssh inherits it from here.
                             sessions.ensure_ssh_agent()
                         poller.set_hosts(hosts)
+                if agent_commands == "all":
+                    links.sync(host for host, source in poller.snapshot.remotes.items() if source and source.available)
             if not burst_count and not actions.busy:
                 tracking = operations.tracking_snapshot(tracking_revision)
                 if tracking is not None:
@@ -4790,6 +4795,7 @@ def run(stdscr: curses.window) -> None:
         actions.close()
         poller.close()
         publisher.close()
+        links.close()
         if popup_process is not None:
             # Reap a finished launcher without closing an active popup.
             popup_process.poll()

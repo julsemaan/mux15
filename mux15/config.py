@@ -31,6 +31,7 @@ DEFAULT_TMUX_CONFIG_OVERLAY = True
 DEFAULT_SESSION_RESTORE = True
 DEFAULT_SESSION_RESTORE_PANE_CONTENTS = True
 DEFAULT_EXPERIMENTAL_NATIVE_CODEX = True
+DEFAULT_AGENT_COMMANDS = "local"
 CONFIG_TEXT = f'''hosts = []
 prefix = "{DEFAULT_PREFIX}"
 sidebar_width = {DEFAULT_SIDEBAR_WIDTH}
@@ -45,6 +46,7 @@ tmux_config_overlay = true
 session_restore = true
 session_restore_pane_contents = true
 experimental_native_codex = {str(DEFAULT_EXPERIMENTAL_NATIVE_CODEX).lower()}
+agent_commands = "{DEFAULT_AGENT_COMMANDS}"
 '''
 
 
@@ -401,6 +403,15 @@ def load_sidebar_collapse_mode() -> str:
     if mode not in ("compact", "hidden"):
         diagnostics.error(handling="exit", reason="invalid_sidebar_collapse_mode")
         raise SystemExit(f"Invalid config {cfg}: sidebar_collapse_mode must be 'compact' or 'hidden'")
+    return mode
+
+
+def load_agent_commands() -> str:
+    cfg, data = _load_config()
+    mode = data.get("agent_commands", DEFAULT_AGENT_COMMANDS)
+    if mode not in ("off", "local", "all"):
+        diagnostics.error(handling="exit", reason="invalid_agent_commands")
+        raise SystemExit(f"Invalid config {cfg}: agent_commands must be 'off', 'local' or 'all'")
     return mode
 
 

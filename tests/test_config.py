@@ -324,6 +324,19 @@ class ConfigTest(unittest.TestCase):
                 ):
                     config.load_agent_panel_resize_step()
 
+    def test_agent_commands_defaults_and_allowed_values(self):
+        self.write_config("hosts = []\n")
+        self.assertEqual(config.load_agent_commands(), "local")
+        self.assertEqual(config.tomllib.loads(config.CONFIG_TEXT)["agent_commands"], "local")
+        for mode in ("off", "local", "all"):
+            self.write_config(f'agent_commands = "{mode}"\n')
+            self.assertEqual(config.load_agent_commands(), mode)
+        for value in ('"remote"', "true", '["all"]'):
+            with self.subTest(value=value):
+                self.write_config(f"agent_commands = {value}\n")
+                with self.assertRaisesRegex(SystemExit, "agent_commands must be 'off', 'local' or 'all'"):
+                    config.load_agent_commands()
+
     def test_remote_session_cache_limits(self):
         for name, default in (("remote_session_cache_size", 20), ("remote_session_cache_size_per_host", 6)):
             load = getattr(config, f"load_{name}")

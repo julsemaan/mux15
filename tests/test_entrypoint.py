@@ -57,6 +57,16 @@ assert not {'mux15.__main__', 'mux15.config', 'tomlkit'} & set(sys.modules)
 """
         subprocess.run([sys.executable, "-c", script], timeout=5, check=True)
 
+    def test_link_avoids_full_cli_imports_and_exits_on_eof(self):
+        script = """
+import sys
+from mux15 import entrypoint
+assert entrypoint.run_cli(['link']) == 0
+assert not {'mux15.__main__', 'mux15.config', 'mux15.sessions', 'tomlkit'} & set(sys.modules)
+"""
+        subprocess.run([sys.executable, "-c", script], stdin=subprocess.DEVNULL, timeout=5, check=True)
+        subprocess.run([sys.executable, "-m", "mux15", "link"], stdin=subprocess.DEVNULL, timeout=5, check=True)
+
     def test_prepare_matches_existing_server_identity(self):
         from mux15 import clipboard, entrypoint, paste_paths
         with tempfile.TemporaryDirectory() as directory:

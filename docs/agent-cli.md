@@ -26,7 +26,7 @@ The target only picks the host and its `mux15.inner` server, so `-L` and `-S` be
 
 ## Tracked sessions
 
-Run these on the machine that runs the cockpit. For a named cockpit, put `-L <name>` before the command.
+These work from any mux15 session on the cockpit's machine, and [from elsewhere](#from-the-sandbox-and-remote-hosts) with some setup. For a named cockpit, put `-L <name>` before the command.
 
 | Command | Action |
 | --- | --- |
@@ -82,6 +82,18 @@ mux15 tmux --target ssh:dev:work list-panes -a -F '#{session_name} #{pane_id} #{
 - An unreachable session has `available: false` and keeps its last known windows.
 
 `version` changes only when a field is removed, renamed or changes type. New fields can appear at any time, so ignore fields you don't know.
+
+## From the sandbox and remote hosts
+
+Inside a mux15 session, the commands above are handed to the cockpit's sidebar. It runs them and returns their output and exit code, usually in under a second.
+
+- The cockpit's sidebar must be running. Otherwise the command fails after 5 seconds and doesn't run later.
+- Commands run one at a time per machine, and each has 45 seconds to finish.
+- By default, only sessions on the cockpit's machine can do this. That includes a sandbox that mounts mux15's agents directory. To allow your SSH hosts too, set [`agent_commands = "all"`](configuration.md#options) and rerun `mux15`.
+- Both ends need a mux15 version with this feature, so rebuild your sandbox image and update remote hosts.
+- If a remote host also runs its own cockpit with the same name, either cockpit may answer. Use `here:` targets there, or name one cockpit with `-L`.
+
+`mux15 tmux` commands never go through the cockpit, so on a remote host `local:` can mean two machines. In `list` output it is the cockpit's machine, but in `mux15 tmux --target` it is the one you type on. Don't pass a `local:` target from `list` to `--target` there.
 
 ## Finding yourself
 
