@@ -6,7 +6,7 @@ Writes highlight-NN.svg to the current directory, one per HIGHLIGHTS entry.
 import json
 from pathlib import Path
 
-WIDTH, HEIGHT, PADDING = 1920, 1080, 20  # keep in sync with demo.tape
+WIDTH, HEIGHT, PADDING = 1920, 1080, 20  # keep in sync with render.sh
 GLIDE, LINGER, FADE = 0.4, 0.9, 0.25
 RING_SIZE, RING_SECONDS = 72, 0.35
 CAPTION_ROWS = 3  # keep in sync with frame.tmux.conf
