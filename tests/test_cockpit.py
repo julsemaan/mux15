@@ -1694,6 +1694,26 @@ class CockpitLayoutTest(unittest.TestCase):
         self.assertIn("Preparing%s", events[0][1])
         self.assertEqual(events[2], ("respawn", "attach work"))
 
+    def test_deferred_switch_skips_spinner_when_attaching_is_fast(self):
+        events = []
+
+        def prepare():
+            events.append("prepare")
+            return "attach work"
+
+        def tmux_call(*args, **kwargs):
+            if args[0] in ("respawn-pane", "select-pane"):
+                events.append(args[0])
+
+        with (
+            patch.object(cockpit, "right_pane", return_value="%2"),
+            patch.object(cockpit.sessions, "slow_to_attach", return_value=False),
+            patch.object(cockpit.tmux, "tmux", side_effect=tmux_call),
+        ):
+            cockpit.switch(Target("local", "work"), prepare)
+
+        self.assertEqual(events, ["prepare", "respawn-pane", "select-pane"])
+
     def test_deferred_switch_renews_startup_deadline_after_slow_preparation(self):
         target = Target("ssh", "work", "dev")
         marker = None

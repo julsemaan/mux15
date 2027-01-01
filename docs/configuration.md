@@ -281,7 +281,7 @@ Your normal system and user tmux configuration loads first, exactly as without m
 
 Apart from mouse bindings, no keybindings, prefix, indexes, history settings, or `status-left`/`status-right` content are changed. The overlay is a plain tmux configuration file with native settings only. It uses no TPM plugins, fonts, scripts, or network access. The full effect needs tmux 3.4 or newer. Older tmux reports an error for the few newer options and applies the rest.
 
-Tmux configuration is server-wide. Once applied to `mux15.inner`, the overlay covers all sessions there, including sessions created outside mux15. It does not apply to the ordinary tmux default server. For local servers the packaged file is sourced directly. For SSH hosts it is copied to `~/.config/mux15/tmux-overlay.conf` on the remote machine with private permissions, then sourced on create, attach, and exact-pane jumps.
+Tmux configuration is server-wide. Once applied to `mux15.inner`, the overlay covers all sessions there, including sessions created outside mux15. It does not apply to the ordinary tmux default server. For local servers the packaged file is sourced directly, once per server start or overlay update. If you reload your own tmux configuration in that server, the overlay returns when the server restarts, not on the next switch. For SSH hosts it is copied to `~/.config/mux15/tmux-overlay.conf` on the remote machine with private permissions, then sourced on create, attach, and exact-pane jumps.
 
 Like `set-clipboard on` generally, the overlay permits processes in local and remote panes to set the system clipboard through OSC 52. See the clipboard security warning below.
 

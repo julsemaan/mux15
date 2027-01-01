@@ -74,6 +74,15 @@ def _server_state() -> tuple[bool, bool]:
     return result.returncode == 0, result.returncode == 0 and result.stdout.strip() == "1"
 
 
+def ready() -> bool:
+    """Whether the local server already had its restore check, so attaching will not run one."""
+    try:
+        return _server_state()[1]
+    except (OSError, subprocess.SubprocessError) as error:
+        diagnostics.error(error, handling="fallback", stage="resurrect_ready")
+        return False
+
+
 def _mark_ready() -> None:
     _tmux("set", "-g", READY_OPTION, "1")
 

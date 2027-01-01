@@ -306,7 +306,7 @@ class SessionOperationsTest(unittest.TestCase):
                     self.assertNotIn("new-session", tokens)
                     self.assertIn("attach-session", tokens)
                     self.assertEqual(tokens[tokens.index("-t") + 1], "=work")
-                    self.assertEqual("source-file" in tokens, overlay)
+                    self.assertEqual("source-file" in tmux_command, overlay)
 
     def test_pane_attach_commands_select_exact_local_and_remote_pane(self):
         local = PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")
@@ -1562,15 +1562,19 @@ class SSHPreparationTest(unittest.TestCase):
 
 class TmuxOverlayTest(unittest.TestCase):
     def test_overlay_enabled_sources_packaged_file_for_local_commands(self):
-        source = shlex.quote(str(sessions.OVERLAY_FILE))
+        key = sessions.OVERLAY_FILE.stat().st_mtime_ns
+        guard = shlex.join((
+            "if-shell", "-F", f"#{{!=:#{{@mux15_overlay}},{key}}}",
+            f"source-file {shlex.quote(str(sessions.OVERLAY_FILE))} ; set -g @mux15_overlay {key}",
+        ))
         with patch("mux15.sessions.load_tmux_config_overlay", return_value=True):
             self.assertEqual(
                 attach_command(Target("local", "work")),
-                f"env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work \\; source-file {source}",
+                f"env -u TMUX tmux -L mux15.inner -T clipboard new-session -A -s work \\; {guard}",
             )
             self.assertEqual(
                 pane_attach_command(PaneTarget(Target("local", "work"), "@3", "%7", "/tmp/tmux socket")),
-                f"env -u TMUX tmux -S '/tmp/tmux socket' -T clipboard source-file {source} \\; select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work",
+                f"env -u TMUX tmux -S '/tmp/tmux socket' -T clipboard {guard} \\; select-window -t work:@3 \\; select-pane -t %7 \\; attach-session -t work",
             )
             with patch("mux15.sessions.subprocess.run") as run:
                 create(Target("local", "work"))
