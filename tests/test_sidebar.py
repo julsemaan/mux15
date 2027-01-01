@@ -1440,6 +1440,28 @@ class AutomaticSessionEffectTest(OperationTestCase):
         finally:
             runner.close()
 
+    def test_automatic_remote_switch_recovery_does_not_block_favorite_changes(self):
+        from concurrent.futures import Future
+
+        target = Target("ssh", "work", "dev")
+        effect = sidebar.Effect("switch", target, automatic=True)
+        runner = sidebar.EffectRunner()
+        future = Future()
+        try:
+            with (
+                patch.object(operations, "needs_remote_recovery", return_value=True),
+                patch.object(runner._recovery_executor, "submit", return_value=future),
+            ):
+                self.assertTrue(runner.submit(effect, (target,)))
+            self.assertTrue(runner.recovery_switching)
+            self.assertFalse(runner.blocks_favorite_changes)
+            self.assertFalse(runner.busy)
+            future.set_result(sidebar.EffectResult(effect, (target,)))
+            runner.poll()
+            self.assertFalse(runner.recovery_switching)
+        finally:
+            runner.close()
+
     def test_ensure_created_blocks_favorite_changes_but_queues_navigation(self):
         from concurrent.futures import Future
 
@@ -1728,7 +1750,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         self.assertEqual(launch.call_count, 6)
 
     @patch.object(sidebar, "load_timing", return_value=config.Timing())
-    def test_clean_detach_does_not_retry_but_failure_markers_do(self, _timing):
+    def test_only_failure_markers_retry(self, _timing):
         for target, healthy in (
             (Target("local", "work"), snapshot(local=("work",))),
             (Target("ssh", "work", "dev"), snapshot(
@@ -1764,10 +1786,10 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
         cockpit = sidebar.cockpit
         target = Target("local", "work")
         for exit_status, signal, generation, attachment_target, expected, preparation, failed in (
-            ("0", "", "123", target.format(), "", False, False),
+            ("0", "", "123", target.format(), "", False, True),
             ("1", "", "123", target.format(), "", False, True),
             ("0", "TERM", "123", target.format(), "", False, True),
-            ("1", "", "122", target.format(), "", False, False),
+            ("1", "", "", target.format(), "", False, False),
             ("1", "", "123", "local:other", "", False, False),
             ("1", "", "123", target.format(), "123", False, False),
             ("0", "", "123", target.format(), "", True, True),
@@ -1776,7 +1798,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                               attachment_target=attachment_target, expected=expected,
                               preparation=preparation):
                 options = {
-                    "hook_pane": "%2", "pane_dead": "1", "pane_pid": "123",
+                    "hook_pane": "%2", "pane_dead": "1", "pane_pid": "",
                     "window_name": "cockpit", cockpit.RIGHT_PANE_OPTION: "%2",
                     "pane_dead_status": exit_status, "pane_dead_signal": signal,
                     cockpit.CURRENT_TARGET_OPTION: target.format(),
@@ -1981,7 +2003,7 @@ class ActiveSessionAvailabilityTest(OperationTestCase):
                     cockpit._install_right_pane_reset("%1", "%2", "C-x")
                 hook = command.call_args.args[-1]
                 condition = re.search(
-                    r"if-shell -F '([^']+)' \{ set-option -F -t 'mux15:cockpit\.\{right\}' @mux15_attachment_failure_target", hook,
+                    r"if-shell -F '([^']+)' \{ set-option -F -t '' @mux15_attachment_failure_target", hook,
                 )[1]
                 options["pane_dead"] = "1"
                 failure = (new, "123") if expand(condition) == "1" else None
@@ -2879,7 +2901,7 @@ class CompactSidebarTest(OperationTestCase):
                 return True
 
             poller.tick.side_effect = tick
-        actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False)
+        actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=False)
         actions.submit.return_value = True
         actions.poll.return_value = None
         compact = True
@@ -6828,6 +6850,33 @@ class SidebarDrawTest(OperationTestCase):
 
         sync_active_session.assert_not_called()
 
+    def test_automatic_session_actions_wait_while_rename_is_open(self):
+        old = Target("local", "old")
+        for keys, recovers in (([ord("e"), -1, -1], False), ([ord("e"), -1, 27, -1, -1], True)):
+            with self.subTest(keys=keys):
+                poller = unittest.mock.Mock(launch_id=None,
+                    snapshot=snapshot(local=("old",)), current_target=old, bell_target=None,
+                    current_agent=None, pane_active=True, refresh_pending=False,
+                    startup_deadline=0,
+                )
+                poller.tick.return_value = False
+                screen = FakeScreen([*keys, STOP], size=(10, 40))
+                with (
+                    patch("mux15.sidebar.AsyncStatusPoller", return_value=poller),
+                    patch("mux15.sidebar.DiscoveryPoller"),
+                    patch("mux15.sidebar.load_hosts", return_value=[]),
+                    patch("mux15.config.load_sessions", return_value=[old]),
+                    patch("mux15.cockpit.current_target", return_value=old),
+                    patch("mux15.sidebar.curses.curs_set"),
+                    patch("mux15.sidebar._mouse_mask"),
+                    patch("mux15.sidebar._init_colors"),
+                    patch("mux15.sidebar._sync_active_session", return_value=None) as sync_active_session,
+                ):
+                    run(screen)
+
+                self.assertTrue(any(call[0] == "addnstr" and "mux15 / Rename" in call[3] for call in screen.calls))
+                self.assertEqual(sync_active_session.called, recovers)
+
     def test_rename_refresh_does_not_recover_active_session_from_stale_snapshot(self):
         for old, renamed, stale in (
             (
@@ -10193,6 +10242,49 @@ class PrefixActionTest(OperationTestCase):
             for call in screen.calls
             if call[0] == "addnstr"
         ))
+
+    def test_remote_recovery_skips_every_kill_confirmation(self):
+        target = Target("local", "work")
+        pane = PaneTarget(target, "@1", "%2", "/tmp/tmux")
+        data = SessionSnapshot(
+            SourceSnapshot(True, (target,), frozenset(), agents=(AgentEntry(pane, "id", "pi", "working"),)),
+            {},
+        )
+        for name, keys in (
+            ("prefix", [curses.KEY_F6, curses.KEY_F9]),
+            ("agent", [curses.KEY_F7, curses.KEY_DOWN, ord("x")]),
+            ("session", [curses.KEY_F6, ord("x")]),
+        ):
+            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=True)
+            actions.poll.return_value = None
+            with (
+                self.subTest(name),
+                patch.object(sidebar, "EffectRunner", return_value=actions),
+                patch.object(sidebar, "_read_key") as read_key,
+            ):
+                screen = self._run([*keys, STOP], [target], target, data)
+
+                read_key.assert_not_called()
+                self.assertTrue(any(
+                    "another action is still" in call[3]
+                    for call in screen.calls
+                    if call[0] == "addnstr"
+                ))
+
+    def test_remove_reaches_runner_during_remote_recovery(self):
+        target = Target("local", "work")
+        for name, keys in (
+            ("prefix", [curses.KEY_F6, curses.KEY_F8]),
+            ("session", [curses.KEY_F6, ord("r")]),
+        ):
+            actions = unittest.mock.Mock(busy=False, blocks_favorite_changes=False, recovery_switching=True)
+            actions.poll.return_value = None
+            with self.subTest(name), patch.object(sidebar, "EffectRunner", return_value=actions):
+                self._run([*keys, STOP], [target], target, snapshot(local=("work",)))
+
+                actions.submit.assert_called_once()
+                effect = actions.submit.call_args.args[0]
+                self.assertEqual((effect.kind, effect.target), ("save_favorites", target))
 
     def test_prefix_actions_never_fall_back_when_active_target_is_missing_or_untracked(self):
         tracked = Target("local", "tracked")

@@ -1356,6 +1356,11 @@ class EffectRunner:
             or (self._effect.automatic and self._effect.kind == "switch")
         )
 
+    @property
+    def recovery_switching(self) -> bool:
+        # Automatic switches focus the right pane. Removing a session must stay possible, it cancels the recovery.
+        return any(effect.automatic and effect.kind == "switch" for effect in self._recovery_effects.values())
+
     def submit(
         self,
         effect: Effect,
@@ -3378,7 +3383,7 @@ def run(stdscr: curses.window) -> None:
             if entry.target not in poller.snapshot.sessions:
                 show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
                 return None
-            if actions.busy:
+            if actions.busy or actions.recovery_switching:
                 show_status(_ACTION_RUNNING)
                 return None
             if read_prompt(f"kill {current_target.format()}? y/N").key_code != ord("y"):
@@ -3860,6 +3865,8 @@ def run(stdscr: curses.window) -> None:
                 and not actions.busy
                 and getattr(poller, "refresh_pending", False) is not True
                 and not awaiting_navigation_sample
+                # Recovery focuses the right pane, which would receive the rest of the name.
+                and state.add_view is None
             ):
                 try:
                     if (
@@ -4663,7 +4670,7 @@ def run(stdscr: curses.window) -> None:
                 if agent_entries:
                     entry = agent_entries[state.agent_selected_index]
                     if entry.kind == "agent" and entry.pane_target:
-                        if actions.busy:
+                        if actions.busy or actions.recovery_switching:
                             show_status(_ACTION_RUNNING, "agents")
                         else:
                             confirmation = read_prompt(
@@ -4723,7 +4730,7 @@ def run(stdscr: curses.window) -> None:
             elif key == ord(sidebar_keys["rename"]) and state.focused_region == "sessions" and entries:
                 entry = entries[state.selected_index]
                 if entry.kind == "session" and entry.target and entry.tracked:
-                    if actions.blocks_favorite_changes:
+                    if actions.blocks_favorite_changes or actions.recovery_switching:
                         show_status(_SESSIONS_CHANGING)
                     elif entry.target not in poller.snapshot.sessions:
                         show_status(_RENAME_UNAVAILABLE)
@@ -4764,6 +4771,9 @@ def run(stdscr: curses.window) -> None:
                     continue
                 if entry.target not in poller.snapshot.sessions:
                     show_status(_KILL_UNAVAILABLE.format(sidebar_keys['remove']))
+                    continue
+                if actions.busy or actions.recovery_switching:
+                    show_status(_ACTION_RUNNING)
                     continue
                 if read_prompt(f"kill {entry.target.format()}? y/N").key_code != ord("y"):
                     continue
